@@ -108,3 +108,39 @@ stations:
 		t.Errorf("expected older chunk full + show='Morning Show', got %+v", chunks[1])
 	}
 }
+
+func TestBuildFFmpegArgsIncludesOggFlush(t *testing.T) {
+	cfg, err := config.Parse([]byte(`
+timezone: "America/Toronto"
+stations:
+  - id: "station-a"
+    stream_url: "https://stream.example.invalid/a.aac"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := buildFFmpegArgs(cfg, cfg.Stations[0], "/tmp/staging/station-a")
+	joined := ""
+	for i, a := range args {
+		if i > 0 {
+			joined += " "
+		}
+		joined += a
+	}
+	if want := "-segment_format ogg -segment_format_options page_duration=2000000:flush_packets=1"; !containsSubstr(joined, want) {
+		t.Fatalf("expected ffmpeg args to contain %q, got %q", want, joined)
+	}
+}
+
+func containsSubstr(s, sub string) bool {
+	return len(sub) == 0 || (len(s) >= len(sub) && indexSubstr(s, sub) >= 0)
+}
+
+func indexSubstr(s, sub string) int {
+	for i := 0; i <= len(s)-len(sub); i++ {
+		if s[i:i+len(sub)] == sub {
+			return i
+		}
+	}
+	return -1
+}

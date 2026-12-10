@@ -88,6 +88,8 @@ func buildFFmpegArgs(cfg *config.Config, st config.Station, stationStagingDir st
 		"-vbr", "on",
 		"-application", "audio",
 		"-f", "segment",
+		"-segment_format", "ogg",
+		"-segment_format_options", "page_duration=2000000:flush_packets=1",
 		"-segment_time", strconv.Itoa(chunkSec),
 		"-reset_timestamps", "1",
 		"-strftime", "1",
