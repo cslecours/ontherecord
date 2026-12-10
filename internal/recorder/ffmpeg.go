@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,7 +45,7 @@ func (t *tailBuffer) String() string {
 	return strings.TrimSpace(string(t.buf))
 }
 
-func buildFFmpegArgs(cfg *config.Config, st config.Station, stationStagingDir string) []string {
+func buildFFmpegArgs(cfg *config.Config, st config.Station, inputURL, stationStagingDir string) []string {
 	bitrate := cfg.EffectiveBitrateKbps(st)
 	channels := cfg.EffectiveChannels(st)
 	chunkSec := cfg.Encoding.ChunkMinutes * 60
@@ -80,7 +81,8 @@ func buildFFmpegArgs(cfg *config.Config, st config.Station, stationStagingDir st
 		"-reconnect_streamed", "1",
 		"-reconnect_delay_max", "30",
 		"-rw_timeout", "30000000",
-		"-i", st.StreamURL,
+		"-i", inputURL,
+		"-map", "0:a:0",
 		"-vn",
 		"-c:a", cfg.Encoding.Codec,
 		"-b:a", fmt.Sprintf("%dk", bitrate),
@@ -98,11 +100,12 @@ func buildFFmpegArgs(cfg *config.Config, st config.Station, stationStagingDir st
 	return args
 }
 
-func startFFmpegProcess(cfg *config.Config, st config.Station, stationStagingDir string) (*exec.Cmd, *tailBuffer, error) {
+func startFFmpegProcess(ctx context.Context, cfg *config.Config, st config.Station, stationStagingDir string, log *slog.Logger) (*exec.Cmd, *tailBuffer, error) {
 	if err := os.MkdirAll(stationStagingDir, 0o755); err != nil {
 		return nil, nil, fmt.Errorf("create station staging dir: %w", err)
 	}
-	args := buildFFmpegArgs(cfg, st, stationStagingDir)
+	inputURL := resolveStreamInput(ctx, cfg, st, log)
+	args := buildFFmpegArgs(cfg, st, inputURL, stationStagingDir)
 	cmd := exec.Command(cfg.Encoding.FFmpegPath, args...)
 	// Force TZ=UTC so ffmpeg's -strftime filenames are always exact UTC timestamps.
 	cmd.Env = append(os.Environ(), "TZ=UTC")

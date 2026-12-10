@@ -119,7 +119,7 @@ stations:
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := buildFFmpegArgs(cfg, cfg.Stations[0], "/tmp/staging/station-a")
+	args := buildFFmpegArgs(cfg, cfg.Stations[0], cfg.Stations[0].StreamURL, "/tmp/staging/station-a")
 	joined := ""
 	for i, a := range args {
 		if i > 0 {

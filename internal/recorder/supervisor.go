@@ -149,7 +149,7 @@ func (m *Manager) superviseStation(ctx context.Context, st config.Station) {
 		}
 
 		m.log.Info("starting recorder session", "station", st.ID, "show", dec.ShowName)
-		cmd, stderrTail, err := startFFmpegProcess(m.cfg, st, stationDir)
+		cmd, stderrTail, err := startFFmpegProcess(ctx, m.cfg, st, stationDir, m.log)
 		if err != nil {
 			reconnects++
 			m.log.Error("failed to launch ffmpeg", "station", st.ID, "err", err)
