@@ -1,0 +1,154 @@
+package recorder
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/cslecours/ontherecord/internal/config"
+)
+
+// tailBuffer keeps the last N bytes written (used for capturing recent ffmpeg stderr).
+type tailBuffer struct {
+	mu  sync.Mutex
+	max int
+	buf []byte
+}
+
+func newTailBuffer(max int) *tailBuffer {
+	return &tailBuffer{max: max}
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.buf = append(t.buf, p...)
+	if len(t.buf) > t.max {
+		t.buf = append([]byte(nil), t.buf[len(t.buf)-t.max:]...)
+	}
+	return len(p), nil
+}
+
+func (t *tailBuffer) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return strings.TrimSpace(string(t.buf))
+}
+
+func buildFFmpegArgs(cfg *config.Config, st config.Station, stationStagingDir string) []string {
+	bitrate := cfg.EffectiveBitrateKbps(st)
+	channels := cfg.EffectiveChannels(st)
+	chunkSec := cfg.Encoding.ChunkMinutes * 60
+	outPattern := filepath.Join(stationStagingDir, "%Y%m%dT%H%M%SZ.part.ogg")
+
+	args := []string{
+		"-hide_banner",
+		"-loglevel", "warning",
+		"-nostdin",
+	}
+
+	if cfg.Encoding.UserAgent != "" {
+		args = append(args, "-user_agent", cfg.Encoding.UserAgent)
+	}
+	if len(st.Headers) > 0 {
+		keys := make([]string, 0, len(st.Headers))
+		for k := range st.Headers {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		var hb strings.Builder
+		for _, k := range keys {
+			hb.WriteString(k)
+			hb.WriteString(": ")
+			hb.WriteString(st.Headers[k])
+			hb.WriteString("\r\n")
+		}
+		args = append(args, "-headers", hb.String())
+	}
+
+	args = append(args,
+		"-reconnect", "1",
+		"-reconnect_streamed", "1",
+		"-reconnect_delay_max", "30",
+		"-rw_timeout", "30000000",
+		"-i", st.StreamURL,
+		"-vn",
+		"-c:a", cfg.Encoding.Codec,
+		"-b:a", fmt.Sprintf("%dk", bitrate),
+		"-ac", strconv.Itoa(channels),
+		"-vbr", "on",
+		"-application", "audio",
+		"-f", "segment",
+		"-segment_time", strconv.Itoa(chunkSec),
+		"-reset_timestamps", "1",
+		"-strftime", "1",
+		outPattern,
+	)
+	return args
+}
+
+func startFFmpegProcess(cfg *config.Config, st config.Station, stationStagingDir string) (*exec.Cmd, *tailBuffer, error) {
+	if err := os.MkdirAll(stationStagingDir, 0o755); err != nil {
+		return nil, nil, fmt.Errorf("create station staging dir: %w", err)
+	}
+	args := buildFFmpegArgs(cfg, st, stationStagingDir)
+	cmd := exec.Command(cfg.Encoding.FFmpegPath, args...)
+	// Force TZ=UTC so ffmpeg's -strftime filenames are always exact UTC timestamps.
+	cmd.Env = append(os.Environ(), "TZ=UTC")
+
+	stderrTail := newTailBuffer(4096)
+	cmd.Stderr = stderrTail
+
+	if err := cmd.Start(); err != nil {
+		return nil, stderrTail, fmt.Errorf("start ffmpeg: %w", err)
+	}
+	return cmd, stderrTail, nil
+}
+
+// stopFFmpegGracefully sends SIGINT so ffmpeg flushes Ogg Opus headers cleanly,
+// escalating to SIGKILL if it does not exit within grace.
+func stopFFmpegGracefully(cmd *exec.Cmd, waitCh <-chan error, grace time.Duration) error {
+	if cmd == nil || cmd.Process == nil {
+		return nil
+	}
+	_ = cmd.Process.Signal(syscall.SIGINT)
+	select {
+	case err := <-waitCh:
+		return err
+	case <-time.After(grace):
+		_ = cmd.Process.Kill()
+		return <-waitCh
+	}
+}
+
+// probeDurationSec uses ffprobe to measure exact audio duration in seconds.
+func probeDurationSec(ctx context.Context, ffprobePath, filePath string) (float64, error) {
+	pCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	cmd := exec.CommandContext(pCtx, ffprobePath,
+		"-v", "error",
+		"-show_entries", "format=duration",
+		"-of", "default=noprint_wrappers=1:nokey=1",
+		filePath,
+	)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if err := cmd.Run(); err != nil {
+		return 0, err
+	}
+	raw := strings.TrimSpace(out.String())
+	if raw == "" || raw == "N/A" {
+		return 0, fmt.Errorf("ffprobe returned %q", raw)
+	}
+	return strconv.ParseFloat(raw, 64)
+}

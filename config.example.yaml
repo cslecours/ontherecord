@@ -1,0 +1,74 @@
+# Generic example configuration for ontherecord.
+# Copy to config.yaml (gitignored) and replace with your own stations & schedules.
+
+timezone: "America/Toronto"
+
+server:
+  listen_addr: ":8080"
+
+storage:
+  backend: "local"
+  path: "/audio"
+  staging_path: "/audio/.tmp"
+  quota_gb: 500
+  soft_cap_gb: 475
+  low_watermark_gb: 450
+  retention_interval: "1h"
+
+database:
+  path: "/data/ontherecord.db"
+
+encoding:
+  codec: "libopus"
+  bitrate_kbps: 32          # 32 kbps Opus mono (~14.4 MB/hour)
+  channels: 1
+  chunk_minutes: 15
+  pad_before_seconds: 60
+  pad_after_seconds: 120
+  stall_timeout_seconds: 60
+  user_agent: "Mozilla/5.0 (compatible; ontherecord/0.1)"
+
+alerts:
+  enabled: false
+  stream_down_after_minutes: 15
+  smtp_host: "smtp.mx.cloudflare.net"
+  smtp_port: 465
+  smtp_tls: "implicit"      # "implicit" (:465 SMTPS) | "starttls" (:587) | "none"
+  smtp_user: "api_token"
+  smtp_password_env: "SMTP_PASSWORD"
+  from: "ontherecord@example.com"
+  to: "you@example.com"
+
+stations:
+  - id: "station-alpha"
+    name: "Example Daytime Talk"
+    stream_url: "https://stream.example.invalid/alpha/master.m3u8"
+    recording_mode: "scheduled_shows_only"
+    shows:
+      - id: "daytime-block"
+        name: "Daytime Live Programming"
+        days: ["daily"]
+        start: "05:00"
+        end: "22:00"
+        record: true
+
+  - id: "station-beta"
+    name: "Example Regional Feed"
+    stream_url: "https://stream.example.invalid/beta.aac"
+    recording_mode: "scheduled_shows_only"
+    # Optional per-station overrides:
+    # bitrate_kbps: 64
+    # channels: 2
+    shows:
+      - id: "morning-drive"
+        name: "Regional Morning"
+        days: ["weekdays"]
+        start: "05:30"
+        end: "09:00"
+        record: true
+      - id: "afternoon-drive"
+        name: "Regional Afternoon"
+        days: ["weekdays"]
+        start: "15:00"
+        end: "18:00"
+        record: true

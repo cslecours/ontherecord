@@ -1,0 +1,9 @@
+dist/
+samples/
+*.db
+*.db-wal
+*.db-shm
+streams.txt
+streams.json
+config.yaml
+.DS_Store

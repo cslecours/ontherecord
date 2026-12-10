@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="refresh" content="30">
+  <title>ontherecord — Status</title>
+  <style>
+    :root { --bg: #0f1117; --card: #181b24; --border: #262b38; --text: #e6e9f0; --muted: #8b93a7; --accent: #60a5fa; --green: #22c55e; --amber: #f59e0b; --red: #ef4444; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+    header { display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.5rem; border-bottom: 1px solid var(--border); background: var(--card); }
+    header h1 { margin: 0; font-size: 1.15rem; letter-spacing: 0.02em; }
+    nav a { color: var(--muted); text-decoration: none; margin-left: 1.25rem; font-weight: 500; }
+    nav a.active, nav a:hover { color: var(--text); }
+    main { max-width: 1120px; margin: 1.5rem auto; padding: 0 1.25rem; display: grid; gap: 1.25rem; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 1.25rem; }
+    .card h2 { margin: 0 0 0.85rem; font-size: 1rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+    .stat-val { font-size: 1.45rem; font-weight: 700; }
+    .stat-lbl { font-size: 0.8rem; color: var(--muted); }
+    .bar-track { height: 10px; background: #232836; border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--accent); transition: width 0.3s; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    th, td { text-align: left; padding: 0.65rem 0.6rem; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; }
+    tr:last-child td { border-bottom: none; }
+    .badge { display: inline-block; padding: 0.18rem 0.55rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; }
+    .badge-green { background: rgba(34,197,94,0.16); color: var(--green); }
+    .badge-muted { background: rgba(139,147,167,0.16); color: var(--muted); }
+    .badge-amber { background: rgba(245,158,11,0.16); color: var(--amber); }
+    .badge-red { background: rgba(239,68,68,0.16); color: var(--red); }
+    .err { color: var(--red); font-size: 0.82rem; max-width: 320px; word-break: break-word; }
+    .meta { color: var(--muted); font-size: 0.82rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>ontherecord</h1>
+    <nav>
+      <a href="/" class="active">Status</a>
+      <a href="/chunks">Recordings</a>
+    </nav>
+  </header>
+  <main>
+    <section class="card">
+      <h2>Storage ({{.Timezone}} &middot; {{.NowLocal}})</h2>
+      <div class="stats-grid">
+        <div>
+          <div class="stat-val">{{fmtBytes .Stats.TotalBytes}}</div>
+          <div class="stat-lbl">Used of {{fmtBytes .QuotaBytes}} quota (soft cap {{fmtBytes .SoftCapBytes}})</div>
+        </div>
+        <div>
+          <div class="stat-val">{{.Stats.ActiveChunks}}</div>
+          <div class="stat-lbl">Active chunks ({{.Stats.DeletedChunks}} pruned)</div>
+        </div>
+        <div>
+          <div class="stat-val">{{fmtBytes .Stats.BytesLast24h}}</div>
+          <div class="stat-lbl">Recorded last 24h</div>
+        </div>
+        <div>
+          <div class="stat-val">{{.EstDaysLeft}}</div>
+          <div class="stat-lbl">Est. headroom to soft cap</div>
+        </div>
+      </div>
+      <div class="bar-track"><div class="bar-fill" style="width: {{printf "%.1f" .UsagePct}}%"></div></div>
+      <p class="meta" style="margin: 0.6rem 0 0;">Oldest active chunk: {{fmtLocal .Stats.OldestChunkUTC}} &middot; Newest: {{fmtLocal .Stats.NewestChunkUTC}}</p>
+    </section>
+
+    <section class="card">
+      <h2>Stations</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Station</th>
+            <th>Status</th>
+            <th>Current Show</th>
+            <th>Encoding</th>
+            <th>Stored</th>
+            <th>Last Chunk</th>
+            <th>Reconnects</th>
+            <th>Last Error</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Stations}}
+          <tr>
+            <td>
+              <strong>{{.Name}}</strong><br>
+              <span class="meta">{{.ID}} &middot; {{.RecordingMode}}</span>
+            </td>
+            <td><span class="badge {{statusClass .State.Status}}">{{.State.Status}}</span></td>
+            <td>{{if .State.CurrentShowName}}{{.State.CurrentShowName}}{{else}}<span class="meta">—</span>{{end}}</td>
+            <td class="meta">{{.BitrateKbps}} kbps / {{.Channels}}ch</td>
+            <td>{{fmtBytes .Usage.TotalBytes}}<br><span class="meta">{{.Usage.ChunkCount}} chunks</span></td>
+            <td class="meta">{{fmtLocal .State.LastChunkAtUTC}}</td>
+            <td>{{.State.ReconnectCount}}</td>
+            <td class="err">{{if .State.LastError}}{{.State.LastError}}{{else}}<span class="meta">—</span>{{end}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </section>
+  </main>
+</body>
+</html>

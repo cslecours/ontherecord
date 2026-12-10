@@ -1,0 +1,9 @@
+# Copy to streams.txt (gitignored) and replace with your own stream URLs.
+# Format: <station-id>=<stream-url>
+# Supports Icecast/Shoutcast (MP3/AAC/Ogg), HLS (.m3u8), and .pls / .m3u playlist wrappers.
+#
+# If any station needs custom HTTP headers (e.g. Referer or Origin), use a JSON array instead:
+# [{"id":"station-alpha","url":"https://stream.example.invalid/live.m3u8","headers":{"Referer":"https://example.invalid"}}]
+
+station-alpha=https://stream.example.invalid/live/alpha.m3u8
+station-beta=https://stream.example.invalid/live/beta.aac

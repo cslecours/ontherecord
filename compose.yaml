@@ -1,0 +1,29 @@
+# Local development stack for testing ontherecord.
+# Copy config.example.yaml -> config.yaml before running `docker compose up --build`.
+
+services:
+  ontherecord:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=64m
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      TZ: America/Toronto
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    volumes:
+      - ./config.yaml:/etc/ontherecord/config.yaml:ro
+      - ontherecord_audio:/audio
+      - ontherecord_data:/data
+
+volumes:
+  ontherecord_audio:
+  ontherecord_data:
