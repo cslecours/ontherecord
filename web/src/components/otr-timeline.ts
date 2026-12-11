@@ -1,5 +1,6 @@
 import { formatClock, type ShowBlock, type TimelineChunk } from '../api';
 import { emit } from '../dom';
+import { createSheet } from '../shared-styles';
 
 export interface TimelineState {
   timezone: string;
@@ -25,6 +26,216 @@ const SHOW_COLORS = [
 
 type DragMode = 'none' | 'seek' | 'trim-start' | 'trim-end' | 'trim-move';
 
+interface ParsedChunk {
+  startMs: number;
+  endMs: number;
+  key: string;
+}
+
+interface ParsedShowBlock {
+  startMs: number;
+  endMs: number;
+  key: string;
+  showName: string;
+}
+
+const timelineSheet = createSheet(`
+  :host {
+    display: block;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .wrap {
+    position: relative;
+    padding-top: 26px;
+  }
+  .tooltip {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+    background: #0b0e14;
+    border: 1px solid #334155;
+    color: #f1f5f9;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.1s;
+    z-index: 20;
+  }
+  .tooltip.visible {
+    opacity: 1;
+  }
+  .track {
+    position: relative;
+    height: 56px;
+    background: #0e131d;
+    border: 1px solid #262f42;
+    border-radius: 10px;
+    cursor: pointer;
+    overflow: visible;
+    touch-action: none;
+  }
+  .segments {
+    position: absolute;
+    inset: 0;
+    border-radius: 9px;
+    overflow: hidden;
+  }
+  .seg {
+    position: absolute;
+    top: 8px;
+    bottom: 8px;
+    border-radius: 3px;
+    opacity: 0.85;
+    pointer-events: none;
+  }
+  .playhead {
+    position: absolute;
+    top: -4px;
+    bottom: -4px;
+    width: 2px;
+    background: #f8fafc;
+    box-shadow: 0 0 8px rgba(248, 250, 252, 0.8);
+    pointer-events: none;
+    z-index: 12;
+    display: none;
+  }
+  .playhead::before {
+    content: '';
+    position: absolute;
+    top: -4px;
+    left: -4px;
+    width: 10px;
+    height: 10px;
+    border-radius: 999px;
+    background: #f8fafc;
+  }
+  .hover-line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: rgba(255, 255, 255, 0.35);
+    pointer-events: none;
+    display: none;
+    z-index: 9;
+  }
+  .trim-box {
+    position: absolute;
+    top: -2px;
+    bottom: -2px;
+    background: rgba(245, 158, 11, 0.24);
+    border-top: 2px solid #f59e0b;
+    border-bottom: 2px solid #f59e0b;
+    z-index: 14;
+    display: none;
+    cursor: grab;
+  }
+  .trim-box:active {
+    cursor: grabbing;
+  }
+  .trim-handle {
+    position: absolute;
+    top: -3px;
+    bottom: -3px;
+    width: 14px;
+    background: #f59e0b;
+    cursor: ew-resize;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 16;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  }
+  .trim-handle::after {
+    content: '';
+    width: 2px;
+    height: 18px;
+    background: #1c1917;
+    border-radius: 1px;
+  }
+  .trim-left {
+    left: -14px;
+    border-radius: 6px 0 0 6px;
+  }
+  .trim-right {
+    right: -14px;
+    border-radius: 0 6px 6px 0;
+  }
+  .ticks {
+    position: relative;
+    height: 22px;
+    margin-top: 4px;
+    font-size: 11px;
+    color: #8c96ad;
+    font-variant-numeric: tabular-nums;
+  }
+  .tick {
+    position: absolute;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+  .tick::before {
+    content: '';
+    position: absolute;
+    top: -5px;
+    left: 50%;
+    width: 1px;
+    height: 4px;
+    background: #334155;
+  }
+  :host([compact]) .wrap {
+    padding-top: 0;
+  }
+  :host([compact]) .tooltip {
+    top: -28px;
+    z-index: 30;
+  }
+  :host([compact]) .track {
+    height: 28px;
+    border-radius: 7px;
+  }
+  :host([compact]) .segments {
+    border-radius: 6px;
+  }
+  :host([compact]) .seg {
+    top: 4px;
+    bottom: 4px;
+    border-radius: 2px;
+  }
+  :host([compact]) .playhead {
+    top: -3px;
+    bottom: -3px;
+  }
+  :host([compact]) .playhead::before {
+    top: -3px;
+    left: -3px;
+    width: 8px;
+    height: 8px;
+  }
+  :host([compact]) .trim-handle {
+    width: 12px;
+  }
+  :host([compact]) .trim-handle::after {
+    height: 12px;
+  }
+  :host([compact]) .trim-left {
+    left: -12px;
+  }
+  :host([compact]) .trim-right {
+    right: -12px;
+  }
+  :host([compact]) .ticks {
+    height: 16px;
+    margin-top: 2px;
+    font-size: 10px;
+  }
+`);
+
 export class OtrTimeline extends HTMLElement {
   private root: ShadowRoot;
   private state: TimelineState = {
@@ -39,6 +250,10 @@ export class OtrTimeline extends HTMLElement {
     trimStartMs: null,
     trimEndMs: null,
   };
+
+  private parsedChunks: ParsedChunk[] = [];
+  private parsedShowBlocks: ParsedShowBlock[] = [];
+  private cachedWindow = { start: 0, end: 86_400_000 };
 
   private trackEl!: HTMLDivElement;
   private segmentsEl!: HTMLDivElement;
@@ -57,203 +272,8 @@ export class OtrTimeline extends HTMLElement {
   constructor() {
     super();
     this.root = this.attachShadow({ mode: 'open' });
+    this.root.adoptedStyleSheets = [timelineSheet];
     this.root.innerHTML = `
-      <style>
-        :host {
-          display: block;
-          user-select: none;
-          -webkit-user-select: none;
-        }
-        .wrap {
-          position: relative;
-          padding-top: 26px;
-        }
-        .tooltip {
-          position: absolute;
-          top: 0;
-          transform: translateX(-50%);
-          background: #0b0e14;
-          border: 1px solid #334155;
-          color: #f1f5f9;
-          padding: 2px 8px;
-          border-radius: 6px;
-          font-size: 12px;
-          font-variant-numeric: tabular-nums;
-          white-space: nowrap;
-          pointer-events: none;
-          opacity: 0;
-          transition: opacity 0.1s;
-          z-index: 20;
-        }
-        .tooltip.visible {
-          opacity: 1;
-        }
-        .track {
-          position: relative;
-          height: 56px;
-          background: #0e131d;
-          border: 1px solid #262f42;
-          border-radius: 10px;
-          cursor: pointer;
-          overflow: visible;
-          touch-action: none;
-        }
-        .segments {
-          position: absolute;
-          inset: 0;
-          border-radius: 9px;
-          overflow: hidden;
-        }
-        .seg {
-          position: absolute;
-          top: 8px;
-          bottom: 8px;
-          border-radius: 3px;
-          opacity: 0.85;
-          pointer-events: none;
-        }
-        .playhead {
-          position: absolute;
-          top: -4px;
-          bottom: -4px;
-          width: 2px;
-          background: #f8fafc;
-          box-shadow: 0 0 8px rgba(248, 250, 252, 0.8);
-          pointer-events: none;
-          z-index: 12;
-          display: none;
-        }
-        .playhead::before {
-          content: '';
-          position: absolute;
-          top: -4px;
-          left: -4px;
-          width: 10px;
-          height: 10px;
-          border-radius: 999px;
-          background: #f8fafc;
-        }
-        .hover-line {
-          position: absolute;
-          top: 0;
-          bottom: 0;
-          width: 1px;
-          background: rgba(255, 255, 255, 0.35);
-          pointer-events: none;
-          display: none;
-          z-index: 9;
-        }
-        .trim-box {
-          position: absolute;
-          top: -2px;
-          bottom: -2px;
-          background: rgba(245, 158, 11, 0.24);
-          border-top: 2px solid #f59e0b;
-          border-bottom: 2px solid #f59e0b;
-          z-index: 14;
-          display: none;
-          cursor: grab;
-        }
-        .trim-box:active {
-          cursor: grabbing;
-        }
-        .trim-handle {
-          position: absolute;
-          top: -3px;
-          bottom: -3px;
-          width: 14px;
-          background: #f59e0b;
-          cursor: ew-resize;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          z-index: 16;
-          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
-        }
-        .trim-handle::after {
-          content: '';
-          width: 2px;
-          height: 18px;
-          background: #1c1917;
-          border-radius: 1px;
-        }
-        .trim-left {
-          left: -14px;
-          border-radius: 6px 0 0 6px;
-        }
-        .trim-right {
-          right: -14px;
-          border-radius: 0 6px 6px 0;
-        }
-        .ticks {
-          position: relative;
-          height: 22px;
-          margin-top: 4px;
-          font-size: 11px;
-          color: #8c96ad;
-          font-variant-numeric: tabular-nums;
-        }
-        .tick {
-          position: absolute;
-          transform: translateX(-50%);
-          white-space: nowrap;
-        }
-        .tick::before {
-          content: '';
-          position: absolute;
-          top: -5px;
-          left: 50%;
-          width: 1px;
-          height: 4px;
-          background: #334155;
-        }
-        :host([compact]) .wrap {
-          padding-top: 0;
-        }
-        :host([compact]) .tooltip {
-          top: -28px;
-          z-index: 30;
-        }
-        :host([compact]) .track {
-          height: 28px;
-          border-radius: 7px;
-        }
-        :host([compact]) .segments {
-          border-radius: 6px;
-        }
-        :host([compact]) .seg {
-          top: 4px;
-          bottom: 4px;
-          border-radius: 2px;
-        }
-        :host([compact]) .playhead {
-          top: -3px;
-          bottom: -3px;
-        }
-        :host([compact]) .playhead::before {
-          top: -3px;
-          left: -3px;
-          width: 8px;
-          height: 8px;
-        }
-        :host([compact]) .trim-handle {
-          width: 12px;
-        }
-        :host([compact]) .trim-handle::after {
-          height: 12px;
-        }
-        :host([compact]) .trim-left {
-          left: -12px;
-        }
-        :host([compact]) .trim-right {
-          right: -12px;
-        }
-        :host([compact]) .ticks {
-          height: 16px;
-          margin-top: 2px;
-          font-size: 10px;
-        }
-      </style>
       <div class="wrap">
         <div class="tooltip"></div>
         <div class="track">
@@ -284,34 +304,75 @@ export class OtrTimeline extends HTMLElement {
 
   public setState(next: Partial<TimelineState>): void {
     const prevChunks = this.state.chunks;
+    const prevShowBlocks = this.state.showBlocks;
     const prevZoomed = this.state.zoomed;
     const prevStart = this.state.dayStartMs;
     const prevEnd = this.state.dayEndMs;
+    const prevTz = this.state.timezone;
+    const prevPlayhead = this.state.playheadMs;
+    const prevTrimEnabled = this.state.trimEnabled;
+    const prevTrimStart = this.state.trimStartMs;
+    const prevTrimEnd = this.state.trimEndMs;
+
     this.state = { ...this.state, ...next };
 
-    if (
-      this.state.chunks !== prevChunks ||
+    const chunksChanged = this.state.chunks !== prevChunks;
+    const showsChanged = this.state.showBlocks !== prevShowBlocks;
+
+    if (chunksChanged) {
+      this.parsedChunks = this.state.chunks.map((c) => ({
+        startMs: Date.parse(c.started_at_utc),
+        endMs: Date.parse(c.ended_at_utc),
+        key: c.show_id || c.show_name || 'Recorded Broadcast',
+      }));
+    }
+
+    if (showsChanged) {
+      this.parsedShowBlocks = this.state.showBlocks.map((b) => ({
+        startMs: Date.parse(b.started_at_utc),
+        endMs: Date.parse(b.ended_at_utc),
+        key: b.show_id || b.show_name,
+        showName: b.show_name,
+      }));
+    }
+
+    const windowChanged =
+      chunksChanged ||
       this.state.zoomed !== prevZoomed ||
       this.state.dayStartMs !== prevStart ||
-      this.state.dayEndMs !== prevEnd
-    ) {
+      this.state.dayEndMs !== prevEnd;
+
+    if (windowChanged) {
+      this.cachedWindow = this.computeViewWindow();
+    }
+
+    if (windowChanged || showsChanged || this.state.timezone !== prevTz) {
       this.renderTrack();
     }
-    this.renderPlayhead();
-    this.renderTrim();
+
+    if (windowChanged || this.state.playheadMs !== prevPlayhead) {
+      this.renderPlayhead();
+    }
+
+    if (
+      windowChanged ||
+      this.state.trimEnabled !== prevTrimEnabled ||
+      this.state.trimStartMs !== prevTrimStart ||
+      this.state.trimEndMs !== prevTrimEnd
+    ) {
+      this.renderTrim();
+    }
   }
 
-  private viewWindow(): { start: number; end: number } {
-    if (!this.state.zoomed || this.state.chunks.length === 0) {
+  private computeViewWindow(): { start: number; end: number } {
+    if (!this.state.zoomed || this.parsedChunks.length === 0) {
       return { start: this.state.dayStartMs, end: this.state.dayEndMs };
     }
     let minMs = Infinity;
     let maxMs = -Infinity;
-    for (const c of this.state.chunks) {
-      const s = Date.parse(c.started_at_utc);
-      const e = Date.parse(c.ended_at_utc);
-      if (s < minMs) minMs = s;
-      if (e > maxMs) maxMs = e;
+    for (const c of this.parsedChunks) {
+      if (c.startMs < minMs) minMs = c.startMs;
+      if (c.endMs > maxMs) maxMs = c.endMs;
     }
     if (!Number.isFinite(minMs) || !Number.isFinite(maxMs) || maxMs <= minMs) {
       return { start: this.state.dayStartMs, end: this.state.dayEndMs };
@@ -323,37 +384,36 @@ export class OtrTimeline extends HTMLElement {
   }
 
   private msToPct(ms: number): number {
-    const { start, end } = this.viewWindow();
+    const { start, end } = this.cachedWindow;
     return ((ms - start) / (end - start)) * 100;
   }
 
-  private clientXToMs(clientX: number): number {
-    const rect = this.trackEl.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
-    const { start, end } = this.viewWindow();
+  private clientXToMs(clientX: number, rect?: DOMRect): number {
+    const r = rect ?? this.trackEl.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width)));
+    const { start, end } = this.cachedWindow;
     return Math.round(start + ratio * (end - start));
   }
 
   private findShowNameAt(ms: number): string {
-    for (const b of this.state.showBlocks) {
-      if (ms >= Date.parse(b.started_at_utc) && ms <= Date.parse(b.ended_at_utc)) {
-        return b.show_name;
+    for (const b of this.parsedShowBlocks) {
+      if (ms >= b.startMs && ms <= b.endMs) {
+        return b.showName;
       }
     }
     return '';
   }
 
   private renderTrack(): void {
-    const { start, end } = this.viewWindow();
+    const { start, end } = this.cachedWindow;
     const spanMs = end - start;
 
     // Assign stable colors to shows.
     const showColorMap = new Map<string, string>();
     let colorIdx = 0;
-    for (const b of this.state.showBlocks) {
-      const key = b.show_id || b.show_name;
-      if (!showColorMap.has(key)) {
-        showColorMap.set(key, SHOW_COLORS[colorIdx % SHOW_COLORS.length]);
+    for (const b of this.parsedShowBlocks) {
+      if (!showColorMap.has(b.key)) {
+        showColorMap.set(b.key, SHOW_COLORS[colorIdx % SHOW_COLORS.length]);
         colorIdx++;
       }
     }
@@ -365,12 +425,11 @@ export class OtrTimeline extends HTMLElement {
       color: string;
     }
     const spans: VisualSpan[] = [];
-    for (const c of this.state.chunks) {
-      const s = Math.max(start, Date.parse(c.started_at_utc));
-      const e = Math.min(end, Date.parse(c.ended_at_utc));
+    for (const c of this.parsedChunks) {
+      const s = Math.max(start, c.startMs);
+      const e = Math.min(end, c.endMs);
       if (e <= s) continue;
-      const key = c.show_id || c.show_name || 'Recorded Broadcast';
-      const color = showColorMap.get(key) || SHOW_COLORS[0];
+      const color = showColorMap.get(c.key) || SHOW_COLORS[0];
       const prev = spans[spans.length - 1];
       if (prev && prev.color === color && s - prev.endMs <= 10_000) {
         prev.endMs = Math.max(prev.endMs, e);
@@ -379,7 +438,7 @@ export class OtrTimeline extends HTMLElement {
       }
     }
 
-    this.segmentsEl.innerHTML = '';
+    const segFrag = document.createDocumentFragment();
     for (const sp of spans) {
       const leftPct = ((sp.startMs - start) / spanMs) * 100;
       const widthPct = Math.max(0.25, ((sp.endMs - sp.startMs) / spanMs) * 100);
@@ -388,11 +447,11 @@ export class OtrTimeline extends HTMLElement {
       div.style.left = `${leftPct}%`;
       div.style.width = `${widthPct}%`;
       div.style.background = sp.color;
-      this.segmentsEl.appendChild(div);
+      segFrag.appendChild(div);
     }
+    this.segmentsEl.replaceChildren(segFrag);
 
     // Render clock ticks.
-    this.ticksEl.innerHTML = '';
     const spanHours = spanMs / 3_600_000;
     let stepMin = 60;
     if (spanHours > 16) stepMin = 120;
@@ -401,6 +460,7 @@ export class OtrTimeline extends HTMLElement {
 
     const stepMs = stepMin * 60_000;
     const firstTick = Math.ceil(start / stepMs) * stepMs;
+    const tickFrag = document.createDocumentFragment();
     for (let t = firstTick; t <= end; t += stepMs) {
       const pct = ((t - start) / spanMs) * 100;
       if (pct < 2 || pct > 98) continue;
@@ -408,8 +468,9 @@ export class OtrTimeline extends HTMLElement {
       el.className = 'tick';
       el.style.left = `${pct}%`;
       el.textContent = formatClock(t, this.state.timezone, false);
-      this.ticksEl.appendChild(el);
+      tickFrag.appendChild(el);
     }
+    this.ticksEl.replaceChildren(tickFrag);
   }
 
   private renderPlayhead(): void {
@@ -462,8 +523,8 @@ export class OtrTimeline extends HTMLElement {
     this.trackEl.addEventListener('pointerdown', (e) => startDrag('seek', e));
 
     this.trackEl.addEventListener('pointermove', (e) => {
-      const ms = this.clientXToMs(e.clientX);
       const rect = this.trackEl.getBoundingClientRect();
+      const ms = this.clientXToMs(e.clientX, rect);
       const relX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
       this.hoverLineEl.style.display = 'block';
       this.hoverLineEl.style.left = `${relX}px`;
@@ -476,7 +537,7 @@ export class OtrTimeline extends HTMLElement {
 
       if (this.dragMode === 'none') return;
 
-      const { start: winStart, end: winEnd } = this.viewWindow();
+      const { start: winStart, end: winEnd } = this.cachedWindow;
       const maxTrimMs = 60 * 60_000;
       const minTrimMs = 5_000;
 

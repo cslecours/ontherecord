@@ -1,4 +1,4 @@
-import { formatClock, formatHumanDuration } from '../api';
+import { formatClock, formatHumanDuration, type StationView, type TimelineResponse } from '../api';
 import type { PlaybackSnapshot } from '../audio-engine';
 import { esc } from '../dom';
 import { iconLocate, iconTranscript } from '../icons';
@@ -208,6 +208,8 @@ const playerViewSheet = createSheet(`
     border-radius: 0 9px 9px 0;
     border-left: 3px solid transparent;
     transition: background 0.14s, border-color 0.14s;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 96px;
   }
   .tx-turn.turn-change {
     margin-top: 0.68rem;
@@ -389,12 +391,33 @@ export class OtrPlayer extends HTMLElement {
   private root: ShadowRoot;
   private initialized = false;
   private segmentById = new Map<number, IndexedSegment>();
+  private segElById = new Map<number, HTMLElement>();
+  private visibleSegments: IndexedSegment[] = [];
+  private maxSegDurationMs = 0;
+  private inTrimSegIds = new Set<number>();
   private turnBlocks = new Map<number, Extract<TranscriptBlock, { kind: 'turn' }>>();
   private highlightedSegId: number | null = null;
   private suppressNextAutoScroll = false;
   private lastTrimKey = '';
+  private lastStationsRef: StationView[] | null = null;
+  private lastSelectedStation = '';
+  private lastTimelineRef: TimelineResponse | null = null;
+  private filterTimer: number | null = null;
+  private trimRafId: number | null = null;
+
+  private stationBarEl!: HTMLElement;
+  private dateSelectEl!: HTMLSelectElement;
+  private showsBarEl!: HTMLElement;
+  private toolbarEl!: HTMLElement;
+  private followBtn!: HTMLButtonElement;
+  private filterInput!: HTMLInputElement;
+  private activeClipPill!: HTMLElement;
+  private activeClipTs!: HTMLElement;
+  private streamEl!: HTMLElement;
+  private countsEl!: HTMLElement;
 
   private onState = () => this.syncAll();
+  private onTrim = () => this.scheduleTrimHighlights();
   private onTranscript = () => this.renderTranscript();
   private onPlayback = (e: Event) => this.syncPlayback((e as CustomEvent<PlaybackSnapshot>).detail);
   private onLocate = (e: Event) => {
@@ -415,6 +438,7 @@ export class OtrPlayer extends HTMLElement {
       this.initialized = true;
     }
     playerController.addEventListener('state', this.onState);
+    playerController.addEventListener('trim', this.onTrim);
     playerController.addEventListener('transcript', this.onTranscript);
     playerController.addEventListener('playback', this.onPlayback);
     playerController.addEventListener('locate-segment', this.onLocate);
@@ -427,9 +451,18 @@ export class OtrPlayer extends HTMLElement {
 
   disconnectedCallback(): void {
     playerController.removeEventListener('state', this.onState);
+    playerController.removeEventListener('trim', this.onTrim);
     playerController.removeEventListener('transcript', this.onTranscript);
     playerController.removeEventListener('playback', this.onPlayback);
     playerController.removeEventListener('locate-segment', this.onLocate);
+    if (this.filterTimer != null) {
+      window.clearTimeout(this.filterTimer);
+      this.filterTimer = null;
+    }
+    if (this.trimRafId != null) {
+      window.cancelAnimationFrame(this.trimRafId);
+      this.trimRafId = null;
+    }
   }
 
   private renderShell(): void {
@@ -474,6 +507,17 @@ export class OtrPlayer extends HTMLElement {
         </section>
       </div>
     `;
+
+    this.stationBarEl = this.root.querySelector<HTMLElement>('#station-bar')!;
+    this.dateSelectEl = this.root.querySelector<HTMLSelectElement>('#date-select')!;
+    this.showsBarEl = this.root.querySelector<HTMLElement>('#shows-bar')!;
+    this.toolbarEl = this.root.querySelector<HTMLElement>('#tx-toolbar')!;
+    this.followBtn = this.root.querySelector<HTMLButtonElement>('#btn-tx-follow')!;
+    this.filterInput = this.root.querySelector<HTMLInputElement>('#tx-filter')!;
+    this.activeClipPill = this.root.querySelector<HTMLElement>('#tx-active-clip')!;
+    this.activeClipTs = this.root.querySelector<HTMLElement>('#tx-active-ts')!;
+    this.streamEl = this.root.querySelector<HTMLElement>('#tx-stream')!;
+    this.countsEl = this.root.querySelector<HTMLElement>('#tx-counts')!;
   }
 
   private bindEvents(): void {
@@ -510,9 +554,20 @@ export class OtrPlayer extends HTMLElement {
       playerController.jumpToLocalTime(hh, mm);
     });
 
-    const filterInput = this.root.querySelector<HTMLInputElement>('#tx-filter')!;
-    filterInput.addEventListener('input', (e) => {
-      playerController.setTranscriptFilter((e.target as HTMLInputElement).value);
+    this.filterInput.addEventListener('input', () => {
+      const value = this.filterInput.value;
+      if (this.filterTimer != null) {
+        window.clearTimeout(this.filterTimer);
+        this.filterTimer = null;
+      }
+      if (value === '') {
+        playerController.setTranscriptFilter('');
+      } else {
+        this.filterTimer = window.setTimeout(() => {
+          this.filterTimer = null;
+          playerController.setTranscriptFilter(this.filterInput.value);
+        }, 150);
+      }
     });
 
     this.root.querySelector('#btn-locate')!.addEventListener('click', () => {
@@ -580,54 +635,60 @@ export class OtrPlayer extends HTMLElement {
   }
 
   private syncAll(): void {
-    this.renderStations();
-    this.renderDateControls();
-    this.renderShowPills();
-    this.syncToolbarControls();
-
-    const trimKey = playerController.trimEnabled
-      ? `${playerController.trimStartMs}:${playerController.trimEndMs}`
-      : 'off';
-    if (trimKey !== this.lastTrimKey) {
-      this.lastTrimKey = trimKey;
-      this.syncTrimHighlights();
+    if (
+      this.lastStationsRef !== playerController.stations ||
+      this.lastSelectedStation !== playerController.selectedStation
+    ) {
+      this.lastStationsRef = playerController.stations;
+      this.lastSelectedStation = playerController.selectedStation;
+      this.renderStations();
     }
+
+    if (this.lastTimelineRef !== playerController.timeline) {
+      this.lastTimelineRef = playerController.timeline;
+      this.renderDateControls();
+      this.renderShowPills();
+    }
+
+    this.syncToolbarControls();
+  }
+
+  private scheduleTrimHighlights(): void {
+    if (this.trimRafId != null) return;
+    this.trimRafId = window.requestAnimationFrame(() => {
+      this.trimRafId = null;
+      this.syncTrimHighlights();
+    });
   }
 
   private syncToolbarControls(): void {
-    const followBtn = this.root.querySelector<HTMLButtonElement>('#btn-tx-follow');
-    if (followBtn) {
-      followBtn.classList.toggle('active', playerController.autoFollow);
-      followBtn.textContent = `Auto-follow: ${playerController.autoFollow ? 'On' : 'Off'}`;
-    }
+    this.followBtn.classList.toggle('active', playerController.autoFollow);
+    this.followBtn.textContent = `Auto-follow: ${playerController.autoFollow ? 'On' : 'Off'}`;
 
-    const filterInput = this.root.querySelector<HTMLInputElement>('#tx-filter');
-    if (filterInput && filterInput.value !== playerController.transcriptFilter) {
-      filterInput.value = playerController.transcriptFilter;
+    if (
+      this.filterTimer == null &&
+      this.root.activeElement !== this.filterInput &&
+      this.filterInput.value !== playerController.transcriptFilter
+    ) {
+      this.filterInput.value = playerController.transcriptFilter;
     }
 
     this.syncActiveClipPill();
   }
 
   private syncActiveClipPill(): void {
-    const pill = this.root.querySelector<HTMLElement>('#tx-active-clip');
-    const tsEl = this.root.querySelector<HTMLElement>('#tx-active-ts');
-    if (!pill || !tsEl) return;
-
     const seg = playerController.getActiveSegment();
     if (!seg) {
-      pill.classList.add('hidden');
+      this.activeClipPill.classList.add('hidden');
       return;
     }
     const tz = playerController.timeline?.timezone || playerController.timezone;
-    tsEl.textContent = formatClock(seg.startMs, tz, true);
-    pill.classList.remove('hidden');
+    this.activeClipTs.textContent = formatClock(seg.startMs, tz, true);
+    this.activeClipPill.classList.remove('hidden');
   }
 
   private renderStations(): void {
-    const el = this.root.querySelector('#station-bar');
-    if (!el) return;
-    el.innerHTML = playerController.stations
+    this.stationBarEl.innerHTML = playerController.stations
       .map(
         (st) =>
           `<button class="station-pill ${st.ID === playerController.selectedStation ? 'active' : ''}" data-station="${esc(st.ID)}">
@@ -639,24 +700,21 @@ export class OtrPlayer extends HTMLElement {
   }
 
   private renderDateControls(): void {
-    const select = this.root.querySelector<HTMLSelectElement>('#date-select');
     const tl = playerController.timeline;
-    if (!select || !tl) return;
+    if (!tl) return;
     const dates = Array.from(new Set([...tl.available_dates, tl.date])).sort().reverse();
-    select.innerHTML = dates
+    this.dateSelectEl.innerHTML = dates
       .map((d) => `<option value="${esc(d)}" ${d === tl.date ? 'selected' : ''}>${esc(d)}</option>`)
       .join('');
   }
 
   private renderShowPills(): void {
-    const el = this.root.querySelector('#shows-bar');
     const tl = playerController.timeline;
-    if (!el) return;
     if (!tl || tl.show_blocks.length === 0) {
-      el.innerHTML = '';
+      this.showsBarEl.innerHTML = '';
       return;
     }
-    el.innerHTML = tl.show_blocks
+    this.showsBarEl.innerHTML = tl.show_blocks
       .map((b, i) => {
         const s = formatClock(Date.parse(b.started_at_utc), tl.timezone, false);
         const e = formatClock(Date.parse(b.ended_at_utc), tl.timezone, false);
@@ -666,30 +724,30 @@ export class OtrPlayer extends HTMLElement {
   }
 
   private renderTranscript(): void {
-    const streamEl = this.root.querySelector<HTMLElement>('#tx-stream');
-    const countsEl = this.root.querySelector<HTMLElement>('#tx-counts');
-    if (!streamEl) return;
-
     this.segmentById.clear();
+    this.segElById.clear();
+    this.inTrimSegIds.clear();
+    this.visibleSegments = [];
+    this.maxSegDurationMs = 0;
     this.turnBlocks.clear();
     this.highlightedSegId = null;
 
     if (playerController.transcriptStatus === 'loading' || playerController.transcriptStatus === 'idle') {
-      if (countsEl) countsEl.textContent = '';
-      streamEl.innerHTML = `<div class="tx-empty">Loading transcript…</div>`;
+      this.countsEl.textContent = '';
+      this.streamEl.innerHTML = `<div class="tx-empty">Loading transcript…</div>`;
       return;
     }
 
     if (playerController.transcriptStatus === 'error') {
-      if (countsEl) countsEl.textContent = '';
-      streamEl.innerHTML = `<div class="tx-empty">Transcript unavailable: ${esc(playerController.transcriptError)}</div>`;
+      this.countsEl.textContent = '';
+      this.streamEl.innerHTML = `<div class="tx-empty">Transcript unavailable: ${esc(playerController.transcriptError)}</div>`;
       return;
     }
 
     const allSegments = playerController.segments;
     if (allSegments.length === 0) {
-      if (countsEl) countsEl.textContent = '0 segments';
-      streamEl.innerHTML = `<div class="tx-empty">No transcript available for this day yet. Pending chunks are transcribed automatically in the background.</div>`;
+      this.countsEl.textContent = '0 segments';
+      this.streamEl.innerHTML = `<div class="tx-empty">No transcript available for this day yet. Pending chunks are transcribed automatically in the background.</div>`;
       return;
     }
 
@@ -700,22 +758,23 @@ export class OtrPlayer extends HTMLElement {
       : allSegments;
 
     if (visible.length === 0) {
-      if (countsEl) countsEl.textContent = `0 / ${allSegments.length} segments`;
-      streamEl.innerHTML = `<div class="tx-empty">No sentences match "${esc(rawFilter)}".</div>`;
+      this.countsEl.textContent = `0 / ${allSegments.length} segments`;
+      this.streamEl.innerHTML = `<div class="tx-empty">No sentences match "${esc(rawFilter)}".</div>`;
       return;
     }
 
+    this.visibleSegments = visible;
     for (const item of visible) {
       this.segmentById.set(item.seg.id, item);
+      const dur = item.endMs - item.startMs;
+      if (dur > this.maxSegDurationMs) this.maxSegDurationMs = dur;
     }
 
     const blocks = buildTranscriptBlocks(visible, { filtered: Boolean(filterNorm) });
     const turnCount = blocks.filter((b) => b.kind === 'turn' && b.isTurnChange).length || 1;
-    if (countsEl) {
-      countsEl.textContent = filterNorm
-        ? `${visible.length} of ${allSegments.length} matching`
-        : `${allSegments.length} segments · ${turnCount} turns`;
-    }
+    this.countsEl.textContent = filterNorm
+      ? `${visible.length} of ${allSegments.length} matching`
+      : `${allSegments.length} segments · ${turnCount} turns`;
 
     const tz = playerController.timeline?.timezone || playerController.timezone;
     const activeId = playerController.activeSegmentId;
@@ -725,6 +784,7 @@ export class OtrPlayer extends HTMLElement {
       playerController.trimEndMs != null;
     const trimStart = playerController.trimStartMs ?? 0;
     const trimEnd = playerController.trimEndMs ?? 0;
+    this.lastTrimKey = trimActive ? `${trimStart}:${trimEnd}` : 'off';
 
     const htmlParts: string[] = [];
     for (const blk of blocks) {
@@ -768,6 +828,7 @@ export class OtrPlayer extends HTMLElement {
         .map((seg, i) => {
           const isActive = seg.item.seg.id === activeId;
           const inTrim = trimActive && seg.item.endMs >= trimStart && seg.item.startMs <= trimEnd;
+          if (inTrim) this.inTrimSegIds.add(seg.item.seg.id);
           const cls = ['tx-seg', isActive ? 'active' : '', inTrim ? 'in-trim' : ''].filter(Boolean).join(' ');
           const tsLabel = formatClock(seg.item.startMs, tz, true);
           const dashPrefix = i === 0 && blk.hasDialogueDash ? `<span class="tx-dash" aria-hidden="true">—</span>` : '';
@@ -794,7 +855,10 @@ export class OtrPlayer extends HTMLElement {
       `);
     }
 
-    streamEl.innerHTML = htmlParts.join('');
+    this.streamEl.innerHTML = htmlParts.join('');
+    for (const el of this.streamEl.querySelectorAll<HTMLElement>('.tx-seg')) {
+      this.segElById.set(Number(el.dataset.segId), el);
+    }
     this.highlightedSegId = activeId;
     this.syncActiveClipPill();
   }
@@ -807,12 +871,11 @@ export class OtrPlayer extends HTMLElement {
 
   private applyActiveHighlight(nextId: number | null, shouldScroll: boolean, forceScroll: boolean): void {
     if (nextId === this.highlightedSegId && !forceScroll) {
-      this.syncActiveClipPill();
       return;
     }
 
     if (this.highlightedSegId != null) {
-      const prevEl = this.root.querySelector<HTMLElement>(`.tx-seg[data-seg-id="${this.highlightedSegId}"]`);
+      const prevEl = this.segElById.get(this.highlightedSegId);
       if (prevEl) {
         prevEl.classList.remove('active');
         prevEl.closest('.tx-turn')?.classList.remove('active-turn');
@@ -823,7 +886,7 @@ export class OtrPlayer extends HTMLElement {
     this.syncActiveClipPill();
 
     if (nextId != null) {
-      const nextEl = this.root.querySelector<HTMLElement>(`.tx-seg[data-seg-id="${nextId}"]`);
+      const nextEl = this.segElById.get(nextId);
       if (nextEl) {
         nextEl.classList.add('active');
         nextEl.closest('.tx-turn')?.classList.add('active-turn');
@@ -836,7 +899,7 @@ export class OtrPlayer extends HTMLElement {
 
   private scrollToSegment(segId: number | null, smooth: boolean, force: boolean): void {
     if (segId == null) return;
-    const el = this.root.querySelector<HTMLElement>(`.tx-seg[data-seg-id="${segId}"]`);
+    const el = this.segElById.get(segId);
     if (el) {
       this.scrollElementIntoSafeBand(el, smooth, force);
     }
@@ -846,8 +909,7 @@ export class OtrPlayer extends HTMLElement {
     const rootStyles = getComputedStyle(document.documentElement);
     const headerH = parseFloat(rootStyles.getPropertyValue('--header-height')) || 56;
     const dockH = parseFloat(rootStyles.getPropertyValue('--dock-height')) || 128;
-    const toolbarEl = this.root.querySelector<HTMLElement>('#tx-toolbar');
-    const toolbarH = toolbarEl ? toolbarEl.getBoundingClientRect().height : 56;
+    const toolbarH = this.toolbarEl.getBoundingClientRect().height || 56;
 
     const safeTop = headerH + toolbarH + 24;
     const safeBottom = Math.max(safeTop + 80, window.innerHeight - dockH - 28);
@@ -869,12 +931,52 @@ export class OtrPlayer extends HTMLElement {
       playerController.trimEndMs != null;
     const trimStart = playerController.trimStartMs ?? 0;
     const trimEnd = playerController.trimEndMs ?? 0;
+    const trimKey = trimActive ? `${trimStart}:${trimEnd}` : 'off';
 
-    this.root.querySelectorAll<HTMLElement>('.tx-seg').forEach((el) => {
-      const item = this.segmentById.get(Number(el.dataset.segId));
-      const inTrim = Boolean(trimActive && item && item.endMs >= trimStart && item.startMs <= trimEnd);
-      el.classList.toggle('in-trim', inTrim);
-    });
+    if (trimKey === this.lastTrimKey) return;
+    this.lastTrimKey = trimKey;
+
+    if (!trimActive || this.visibleSegments.length === 0) {
+      for (const id of this.inTrimSegIds) {
+        this.segElById.get(id)?.classList.remove('in-trim');
+      }
+      this.inTrimSegIds.clear();
+      return;
+    }
+
+    // Binary search for the earliest segment whose endMs can overlap trimStart.
+    const minCandidateStart = trimStart - this.maxSegDurationMs;
+    let lo = 0;
+    let hi = this.visibleSegments.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this.visibleSegments[mid].startMs < minCandidateStart) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+
+    const nextIds = new Set<number>();
+    for (let i = lo; i < this.visibleSegments.length; i++) {
+      const item = this.visibleSegments[i];
+      if (item.startMs > trimEnd) break;
+      if (item.endMs >= trimStart) {
+        nextIds.add(item.seg.id);
+      }
+    }
+
+    for (const id of this.inTrimSegIds) {
+      if (!nextIds.has(id)) {
+        this.segElById.get(id)?.classList.remove('in-trim');
+      }
+    }
+    for (const id of nextIds) {
+      if (!this.inTrimSegIds.has(id)) {
+        this.segElById.get(id)?.classList.add('in-trim');
+      }
+    }
+    this.inTrimSegIds = nextIds;
   }
 }
 

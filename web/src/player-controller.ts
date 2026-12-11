@@ -46,6 +46,7 @@ export class PlayerController extends EventTarget {
   public transcriptError = '';
   public autoFollow = true;
   public transcriptFilter = '';
+  public activeSegment: IndexedSegment | null = null;
   public activeSegmentId: number | null = null;
 
   private initialized = false;
@@ -76,8 +77,7 @@ export class PlayerController extends EventTarget {
   }
 
   public getActiveSegment(): IndexedSegment | null {
-    if (this.activeSegmentId == null) return null;
-    return this.segments.find((s) => s.seg.id === this.activeSegmentId) ?? null;
+    return this.activeSegment;
   }
 
   public async ensureInitialized(): Promise<void> {
@@ -195,6 +195,7 @@ export class PlayerController extends EventTarget {
       this.engine.loadChunks(tl.chunks, tl.timezone);
       this.pendingLocateOnTranscriptLoad = Boolean(opts.locateAfterLoad);
       this.emitState();
+      this.emitTrim();
 
       void this.loadTranscript(tl.station.id, tl.date);
 
@@ -222,6 +223,7 @@ export class PlayerController extends EventTarget {
   private async loadTranscript(station: string, date: string): Promise<void> {
     const seq = ++this.transcriptLoadSeq;
     this.segments = [];
+    this.activeSegment = null;
     this.activeSegmentId = null;
     this.transcriptStatus = 'loading';
     this.transcriptError = '';
@@ -257,6 +259,7 @@ export class PlayerController extends EventTarget {
 
   private updateActiveSegment(playheadMs: number | null): void {
     const match = findSegmentAtMs(this.segments, playheadMs);
+    this.activeSegment = match;
     this.activeSegmentId = match ? match.seg.id : null;
   }
 
@@ -326,13 +329,13 @@ export class PlayerController extends EventTarget {
         this.trimEndMs = Math.min(lastMs, firstMs + 60_000);
       }
     }
-    this.emitState();
+    this.emitTrim();
   }
 
   public setTrimRange(startMs: number, endMs: number): void {
     this.trimStartMs = startMs;
     this.trimEndMs = endMs;
-    this.emitState();
+    this.emitTrim();
   }
 
   public markTrimToPlayhead(which: 'start' | 'end'): void {
@@ -340,10 +343,10 @@ export class PlayerController extends EventTarget {
     if (p == null) return;
     if (which === 'start' && this.trimEndMs != null) {
       this.trimStartMs = Math.min(p, this.trimEndMs - 5_000);
-      this.emitState();
+      this.emitTrim();
     } else if (which === 'end' && this.trimStartMs != null) {
       this.trimEndMs = Math.max(p, this.trimStartMs + 5_000);
-      this.emitState();
+      this.emitTrim();
     }
   }
 
@@ -362,7 +365,7 @@ export class PlayerController extends EventTarget {
       if (e - this.trimStartMs > maxSpan) e = this.trimStartMs + maxSpan;
       this.trimEndMs = e;
     }
-    this.emitState();
+    this.emitTrim();
   }
 
   public snapTrimToRange(which: 'start' | 'end', startMs: number, endMs: number): void {
@@ -395,7 +398,7 @@ export class PlayerController extends EventTarget {
       }
     }
 
-    this.emitState();
+    this.emitTrim();
     this.engine.setNotice(
       `Clip ${which === 'start' ? 'In' : 'Out'} snapped to ${formatClock(
         which === 'start' ? this.trimStartMs! : this.trimEndMs!,
@@ -454,6 +457,10 @@ export class PlayerController extends EventTarget {
 
   private emitState(): void {
     this.dispatchEvent(new CustomEvent('state'));
+  }
+
+  private emitTrim(): void {
+    this.dispatchEvent(new CustomEvent('trim'));
   }
 
   private emitTranscript(): void {

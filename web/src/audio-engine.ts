@@ -10,6 +10,12 @@ export interface PlaybackSnapshot {
   notice: string;
 }
 
+interface IndexedChunk {
+  chunk: TimelineChunk;
+  startMs: number;
+  endMs: number;
+}
+
 /**
  * Pure-TS continuous DVR audio engine using dual <audio> ping-pong pre-buffering.
  * Decouples all playback, wall-clock mapping, gap skipping, and clip preview logic
@@ -20,7 +26,7 @@ export class AudioDvrEngine extends EventTarget {
   private audioB = new Audio();
   private activeSlot: 'A' | 'B' = 'A';
 
-  private chunks: TimelineChunk[] = [];
+  private chunks: IndexedChunk[] = [];
   private timezone = 'UTC';
   private currentIdx = -1;
   private preloadedIdx = -1;
@@ -67,7 +73,7 @@ export class AudioDvrEngine extends EventTarget {
       previewing: this.previewEndMs != null && !this.active.paused,
       playheadMs: this.playheadMs,
       chunkIdx: this.currentIdx,
-      currentChunk: this.currentIdx >= 0 ? this.chunks[this.currentIdx] ?? null : null,
+      currentChunk: this.currentIdx >= 0 ? this.chunks[this.currentIdx]?.chunk ?? null : null,
       playbackRate: this.playbackRate,
       notice: this.notice,
     };
@@ -76,7 +82,11 @@ export class AudioDvrEngine extends EventTarget {
   public loadChunks(chunks: TimelineChunk[], timezone: string): void {
     this.active.pause();
     this.standby.pause();
-    this.chunks = chunks;
+    this.chunks = chunks.map((chunk) => ({
+      chunk,
+      startMs: Date.parse(chunk.started_at_utc),
+      endMs: Date.parse(chunk.ended_at_utc),
+    }));
     this.timezone = timezone;
     this.currentIdx = -1;
     this.preloadedIdx = -1;
@@ -130,8 +140,8 @@ export class AudioDvrEngine extends EventTarget {
     const { idx, clampedMs, jumpedGap } = this.findChunkForMs(targetMs);
     if (idx < 0) return;
 
-    const chunk = this.chunks[idx];
-    const startMs = Date.parse(chunk.started_at_utc);
+    const entry = this.chunks[idx];
+    const { chunk, startMs } = entry;
     const offsetSec = Math.max(0, Math.min(chunk.duration_sec - 0.1, (clampedMs - startMs) / 1000));
 
     this.notice = jumpedGap
@@ -171,16 +181,24 @@ export class AudioDvrEngine extends EventTarget {
   }
 
   private findChunkForMs(ms: number): { idx: number; clampedMs: number; jumpedGap: boolean } {
-    for (let i = 0; i < this.chunks.length; i++) {
-      const s = Date.parse(this.chunks[i].started_at_utc);
-      const e = Date.parse(this.chunks[i].ended_at_utc);
-      if (ms >= s && ms <= e) return { idx: i, clampedMs: ms, jumpedGap: false };
-      if (ms < s) return { idx: i, clampedMs: s, jumpedGap: true };
+    let lo = 0;
+    let hi = this.chunks.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this.chunks[mid].endMs < ms) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    if (lo < this.chunks.length) {
+      const c = this.chunks[lo];
+      if (ms >= c.startMs) return { idx: lo, clampedMs: ms, jumpedGap: false };
+      return { idx: lo, clampedMs: c.startMs, jumpedGap: true };
     }
     const lastIdx = this.chunks.length - 1;
     const last = this.chunks[lastIdx];
-    const lastEnd = Date.parse(last.ended_at_utc);
-    const clamped = Math.max(Date.parse(last.started_at_utc), lastEnd - 1000);
+    const clamped = Math.max(last.startMs, last.endMs - 1000);
     return { idx: lastIdx, clampedMs: clamped, jumpedGap: true };
   }
 
@@ -211,10 +229,10 @@ export class AudioDvrEngine extends EventTarget {
 
     const prev = this.chunks[this.currentIdx];
     const next = this.chunks[nextIdx];
-    const gapMs = Date.parse(next.started_at_utc) - Date.parse(prev.ended_at_utc);
+    const gapMs = next.startMs - prev.endMs;
     this.notice =
       gapMs > 15_000
-        ? `Jumped off-air gap to ${formatClock(Date.parse(next.started_at_utc), this.timezone)}`
+        ? `Jumped off-air gap to ${formatClock(next.startMs, this.timezone)}`
         : '';
 
     // Seamless swap when standby element already pre-buffered the next chunk.
@@ -226,20 +244,20 @@ export class AudioDvrEngine extends EventTarget {
       this.active.currentTime = 0;
       this.active.playbackRate = this.playbackRate;
       void this.active.play().catch(() => {});
-      this.playheadMs = Date.parse(next.started_at_utc);
+      this.playheadMs = next.startMs;
       this.emitChange();
       return;
     }
 
-    this.seek(Date.parse(next.started_at_utc), true);
+    this.seek(next.startMs, true);
   }
 
   private onTick(): void {
     if (this.currentIdx < 0 || this.active.paused) return;
-    const chunk = this.chunks[this.currentIdx];
-    if (!chunk || Number.isNaN(this.active.currentTime)) return;
+    const entry = this.chunks[this.currentIdx];
+    if (!entry || Number.isNaN(this.active.currentTime)) return;
 
-    this.playheadMs = Date.parse(chunk.started_at_utc) + Math.round(this.active.currentTime * 1000);
+    this.playheadMs = entry.startMs + Math.round(this.active.currentTime * 1000);
 
     if (this.previewEndMs != null && this.playheadMs >= this.previewEndMs) {
       this.active.pause();
@@ -247,10 +265,10 @@ export class AudioDvrEngine extends EventTarget {
       this.notice = 'Clip preview finished.';
     }
 
-    const remaining = chunk.duration_sec - this.active.currentTime;
+    const remaining = entry.chunk.duration_sec - this.active.currentTime;
     const nextIdx = this.currentIdx + 1;
     if (remaining <= 15 && nextIdx < this.chunks.length && this.preloadedIdx !== nextIdx) {
-      this.standby.src = this.chunks[nextIdx].audio_url;
+      this.standby.src = this.chunks[nextIdx].chunk.audio_url;
       this.standby.load();
       this.preloadedIdx = nextIdx;
     }

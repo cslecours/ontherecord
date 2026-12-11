@@ -349,34 +349,70 @@ export function buildClipURL(station: string, startMs: number, endMs: number, fo
   return `/api/clip?${params.toString()}`;
 }
 
+const clockFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const dateLongFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const dateISOFormatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function getCachedFormatter(
+  cache: Map<string, Intl.DateTimeFormat>,
+  key: string,
+  create: () => Intl.DateTimeFormat,
+): Intl.DateTimeFormat {
+  let fmt = cache.get(key);
+  if (!fmt) {
+    fmt = create();
+    cache.set(key, fmt);
+  }
+  return fmt;
+}
+
 export function formatClock(ms: number, tz: string, withSeconds = true): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: tz,
-    hour: '2-digit',
-    minute: '2-digit',
-    second: withSeconds ? '2-digit' : undefined,
-    hour12: false,
-  }).format(new Date(ms));
+  const key = `${tz}:${withSeconds ? 's' : 'm'}`;
+  const fmt = getCachedFormatter(
+    clockFormatterCache,
+    key,
+    () =>
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: tz,
+        hour: '2-digit',
+        minute: '2-digit',
+        second: withSeconds ? '2-digit' : undefined,
+        hour12: false,
+      }),
+  );
+  return fmt.format(ms);
 }
 
 export function formatDateLong(ms: number, tz: string): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: tz,
-    weekday: 'short',
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    timeZoneName: 'short',
-  }).format(new Date(ms));
+  const fmt = getCachedFormatter(
+    dateLongFormatterCache,
+    tz,
+    () =>
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: tz,
+        weekday: 'short',
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        timeZoneName: 'short',
+      }),
+  );
+  return fmt.format(ms);
 }
 
 export function formatDateISO(ms: number, tz: string): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: tz,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date(ms));
+  const fmt = getCachedFormatter(
+    dateISOFormatterCache,
+    tz,
+    () =>
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: tz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }),
+  );
+  return fmt.format(ms);
 }
 
 export function formatDateTimeShort(iso: string | undefined, tz: string): string {

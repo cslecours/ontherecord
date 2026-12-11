@@ -243,9 +243,17 @@ export class OtrPlayerDock extends HTMLElement {
   private playBtn!: HTMLButtonElement;
   private noticeEl!: HTMLElement;
   private timelineEl!: OtrTimeline;
+  private zoomBtn!: HTMLButtonElement;
+  private trimToggleBtn!: HTMLButtonElement;
+  private trimDrawerEl!: HTMLDivElement;
+  private trimStartValEl!: HTMLElement;
+  private trimEndValEl!: HTMLElement;
+  private trimDurValEl!: HTMLElement;
+  private speedBtns: HTMLButtonElement[] = [];
 
   private onPlayback = (e: Event) => this.syncPlayback((e as CustomEvent<PlaybackSnapshot>).detail);
   private onState = () => this.syncState();
+  private onTrim = () => this.syncTrim();
 
   constructor() {
     super();
@@ -261,13 +269,15 @@ export class OtrPlayerDock extends HTMLElement {
     }
     playerController.addEventListener('playback', this.onPlayback);
     playerController.addEventListener('state', this.onState);
+    playerController.addEventListener('trim', this.onTrim);
     this.syncState();
-    this.syncPlayback(playerController.getSnapshot());
+    this.syncTrim();
   }
 
   disconnectedCallback(): void {
     playerController.removeEventListener('playback', this.onPlayback);
     playerController.removeEventListener('state', this.onState);
+    playerController.removeEventListener('trim', this.onTrim);
   }
 
   private renderShell(): void {
@@ -363,6 +373,13 @@ export class OtrPlayerDock extends HTMLElement {
     this.playBtn = this.root.querySelector<HTMLButtonElement>('#btn-play')!;
     this.noticeEl = this.root.querySelector<HTMLElement>('#dock-notice')!;
     this.timelineEl = this.root.querySelector<OtrTimeline>('otr-timeline')!;
+    this.zoomBtn = this.root.querySelector<HTMLButtonElement>('#btn-zoom')!;
+    this.trimToggleBtn = this.root.querySelector<HTMLButtonElement>('#btn-trim-toggle')!;
+    this.trimDrawerEl = this.root.querySelector<HTMLDivElement>('#trim-drawer')!;
+    this.trimStartValEl = this.root.querySelector<HTMLElement>('#trim-start-val')!;
+    this.trimEndValEl = this.root.querySelector<HTMLElement>('#trim-end-val')!;
+    this.trimDurValEl = this.root.querySelector<HTMLElement>('#trim-dur-val')!;
+    this.speedBtns = Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-speed]'));
   }
 
   private bindEvents(): void {
@@ -416,47 +433,53 @@ export class OtrPlayerDock extends HTMLElement {
     const tl = playerController.timeline;
     const snap = playerController.getSnapshot();
 
-    const zoomBtn = this.root.querySelector<HTMLButtonElement>('#btn-zoom');
-    if (zoomBtn) {
-      zoomBtn.textContent = playerController.zoomed ? 'Zoomed' : '24h';
-    }
+    this.zoomBtn.textContent = playerController.zoomed ? 'Zoomed' : '24h';
 
-    this.root.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach((b) => {
+    for (const b of this.speedBtns) {
       b.classList.toggle('active', Number(b.dataset.speed) === snap.playbackRate);
-    });
-
-    const trimToggle = this.root.querySelector<HTMLButtonElement>('#btn-trim-toggle');
-    if (trimToggle) {
-      trimToggle.classList.toggle('active', playerController.trimEnabled);
     }
 
-    const drawer = this.root.querySelector<HTMLDivElement>('#trim-drawer')!;
+    if (tl) {
+      this.timelineEl.setState({
+        timezone: tl.timezone,
+        dayStartMs: Date.parse(tl.day_start_utc),
+        dayEndMs: Date.parse(tl.day_end_utc),
+        chunks: tl.chunks,
+        showBlocks: tl.show_blocks,
+        zoomed: playerController.zoomed,
+      });
+    }
+
+    this.syncPlayback(snap);
+  }
+
+  private syncTrim(): void {
+    const tl = playerController.timeline;
+    this.trimToggleBtn.classList.toggle('active', playerController.trimEnabled);
+
     if (
       playerController.trimEnabled &&
       tl &&
       playerController.trimStartMs != null &&
       playerController.trimEndMs != null
     ) {
-      drawer.style.display = 'block';
-      this.root.querySelector('#trim-start-val')!.textContent = formatClock(
-        playerController.trimStartMs,
-        tl.timezone,
-        true,
-      );
-      this.root.querySelector('#trim-end-val')!.textContent = formatClock(
-        playerController.trimEndMs,
-        tl.timezone,
-        true,
-      );
-      this.root.querySelector('#trim-dur-val')!.textContent = formatDuration(
+      this.trimDrawerEl.style.display = 'block';
+      this.trimStartValEl.textContent = formatClock(playerController.trimStartMs, tl.timezone, true);
+      this.trimEndValEl.textContent = formatClock(playerController.trimEndMs, tl.timezone, true);
+      this.trimDurValEl.textContent = formatDuration(
         (playerController.trimEndMs - playerController.trimStartMs) / 1000,
       );
     } else {
-      drawer.style.display = 'none';
+      this.trimDrawerEl.style.display = 'none';
     }
 
-    this.syncTimeline(snap.playheadMs);
-    this.syncPlayback(snap);
+    if (tl) {
+      this.timelineEl.setState({
+        trimEnabled: playerController.trimEnabled,
+        trimStartMs: playerController.trimStartMs,
+        trimEndMs: playerController.trimEndMs,
+      });
+    }
   }
 
   private syncPlayback(snap: PlaybackSnapshot): void {
@@ -492,24 +515,9 @@ export class OtrPlayerDock extends HTMLElement {
       this.noticeEl.classList.toggle('visible', Boolean(snap.notice));
     }
 
-    this.syncTimeline(snap.playheadMs);
-  }
-
-  private syncTimeline(playheadMs: number | null): void {
-    const tl = playerController.timeline;
-    if (!tl) return;
-    this.timelineEl.setState({
-      timezone: tl.timezone,
-      dayStartMs: Date.parse(tl.day_start_utc),
-      dayEndMs: Date.parse(tl.day_end_utc),
-      chunks: tl.chunks,
-      showBlocks: tl.show_blocks,
-      playheadMs,
-      zoomed: playerController.zoomed,
-      trimEnabled: playerController.trimEnabled,
-      trimStartMs: playerController.trimStartMs,
-      trimEndMs: playerController.trimEndMs,
-    });
+    if (tl) {
+      this.timelineEl.setState({ playheadMs: snap.playheadMs });
+    }
   }
 }
 
