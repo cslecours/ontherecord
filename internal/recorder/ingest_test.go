@@ -111,6 +111,8 @@ stations:
 func TestBuildFFmpegArgsIncludesOggFlush(t *testing.T) {
 	cfg, err := config.Parse([]byte(`
 timezone: "America/Toronto"
+database:
+  host: "127.0.0.1"
 stations:
   - id: "station-a"
     stream_url: "https://stream.example.invalid/a.aac"
@@ -137,6 +139,8 @@ stations:
 func TestBuildFFmpegArgsOmitsReconnectStreamedForHLS(t *testing.T) {
 	cfg, err := config.Parse([]byte(`
 timezone: "America/Toronto"
+database:
+  host: "127.0.0.1"
 stations:
   - id: "station-hls"
     stream_url: "https://stream.example.invalid/live/master.m3u8"
