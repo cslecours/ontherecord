@@ -185,7 +185,9 @@ export class OtrPlayer extends OtrElement {
   private renderDateControls(): void {
     const tl = playerController.timeline;
     if (!tl) return;
-    const dates = Array.from(new Set([...tl.available_dates, tl.date])).sort().reverse();
+    const dates = Array.from(new Set([...tl.available_dates, tl.date]))
+      .sort()
+      .reverse();
     this.dateSelectEl.innerHTML = dates
       .map((d) => `<option value="${esc(d)}" ${d === tl.date ? 'selected' : ''}>${esc(d)}</option>`)
       .join('');

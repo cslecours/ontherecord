@@ -290,7 +290,9 @@ export function fetchSettings(signal?: AbortSignal): Promise<SettingsPayload> {
   return requestJSON<SettingsPayload>('/api/settings', { signal, fallbackError: 'Settings error' });
 }
 
-export function saveStations(stations: StationConfig[]): Promise<{ status: string; count: number }> {
+export function saveStations(
+  stations: StationConfig[],
+): Promise<{ status: string; count: number }> {
   return requestJSON('/api/settings/stations', {
     method: 'PUT',
     json: { stations },

@@ -36,6 +36,7 @@ export class AudioDvrEngine extends EventTarget {
   private previewEndMs: number | null = null;
   private notice = '';
   private tickTimer: number | null = null;
+  private seekAC: AbortController | null = null;
 
   constructor() {
     super();
@@ -52,12 +53,18 @@ export class AudioDvrEngine extends EventTarget {
   }
 
   public destroy(): void {
+    this.cancelPendingSeek();
     if (this.tickTimer != null) {
       window.clearInterval(this.tickTimer);
       this.tickTimer = null;
     }
     this.audioA.pause();
     this.audioB.pause();
+  }
+
+  private cancelPendingSeek(): void {
+    this.seekAC?.abort();
+    this.seekAC = null;
   }
 
   private get active(): HTMLAudioElement {
@@ -74,13 +81,14 @@ export class AudioDvrEngine extends EventTarget {
       previewing: this.previewEndMs != null && !this.active.paused,
       playheadMs: this.playheadMs,
       chunkIdx: this.currentIdx,
-      currentChunk: this.currentIdx >= 0 ? this.chunks[this.currentIdx]?.chunk ?? null : null,
+      currentChunk: this.currentIdx >= 0 ? (this.chunks[this.currentIdx]?.chunk ?? null) : null,
       playbackRate: this.playbackRate,
       notice: this.notice,
     };
   }
 
   public loadChunks(chunks: TimelineChunk[], timezone: string): void {
+    this.cancelPendingSeek();
     this.active.pause();
     this.standby.pause();
     this.chunks = chunks.map((chunk) => ({
@@ -150,8 +158,9 @@ export class AudioDvrEngine extends EventTarget {
       : '';
 
     const audio = this.active;
-    const sameChunk = idx === this.currentIdx && audio.src.endsWith(chunk.audio_url);
+    const sameChunk = idx === this.currentIdx && audio.getAttribute('src') === chunk.audio_url;
 
+    this.cancelPendingSeek();
     this.currentIdx = idx;
     this.playheadMs = clampedMs;
     this.preloadedIdx = -1;
@@ -164,17 +173,23 @@ export class AudioDvrEngine extends EventTarget {
       audio.pause();
       audio.src = chunk.audio_url;
       audio.playbackRate = this.playbackRate;
-      const onLoaded = () => {
-        audio.removeEventListener('loadedmetadata', onLoaded);
-        try {
-          audio.currentTime = offsetSec;
-        } catch {
-          // ignore
-        }
-        audio.playbackRate = this.playbackRate;
-        if (autoplay) void audio.play().catch(() => {});
-      };
-      audio.addEventListener('loadedmetadata', onLoaded);
+      const ac = new AbortController();
+      this.seekAC = ac;
+      audio.addEventListener(
+        'loadedmetadata',
+        () => {
+          if (ac.signal.aborted) return;
+          this.seekAC = null;
+          try {
+            audio.currentTime = offsetSec;
+          } catch {
+            // ignore
+          }
+          audio.playbackRate = this.playbackRate;
+          if (autoplay) void audio.play().catch(() => {});
+        },
+        { once: true, signal: ac.signal },
+      );
       audio.load();
     }
 
@@ -232,12 +247,11 @@ export class AudioDvrEngine extends EventTarget {
     const next = this.chunks[nextIdx];
     const gapMs = next.startMs - prev.endMs;
     this.notice =
-      gapMs > 15_000
-        ? `Jumped off-air gap to ${formatClock(next.startMs, this.timezone)}`
-        : '';
+      gapMs > 15_000 ? `Jumped off-air gap to ${formatClock(next.startMs, this.timezone)}` : '';
 
     // Seamless swap when standby element already pre-buffered the next chunk.
     if (this.preloadedIdx === nextIdx && this.standby.readyState >= 2) {
+      this.cancelPendingSeek();
       this.active.pause();
       this.activeSlot = this.activeSlot === 'A' ? 'B' : 'A';
       this.currentIdx = nextIdx;

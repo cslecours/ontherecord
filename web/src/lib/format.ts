@@ -3,6 +3,7 @@
 const clockFormatterCache = new Map<string, Intl.DateTimeFormat>();
 const dateLongFormatterCache = new Map<string, Intl.DateTimeFormat>();
 const dateISOFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const partsFormatterCache = new Map<string, Intl.DateTimeFormat>();
 
 function getCachedFormatter(
   cache: Map<string, Intl.DateTimeFormat>,
@@ -71,6 +72,75 @@ export function formatDateTimeShort(iso: string | undefined, tz: string): string
   const ms = Date.parse(iso);
   if (Number.isNaN(ms)) return '—';
   return `${formatDateISO(ms, tz)} ${formatClock(ms, tz)}`;
+}
+
+function getWallMsInTimezone(utcMs: number, tz: string): number {
+  const fmt = getCachedFormatter(
+    partsFormatterCache,
+    tz,
+    () =>
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: tz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hourCycle: 'h23',
+      }),
+  );
+  let year = 0;
+  let month = 1;
+  let day = 1;
+  let hour = 0;
+  let minute = 0;
+  let second = 0;
+  for (const part of fmt.formatToParts(utcMs)) {
+    switch (part.type) {
+      case 'year':
+        year = Number(part.value);
+        break;
+      case 'month':
+        month = Number(part.value);
+        break;
+      case 'day':
+        day = Number(part.value);
+        break;
+      case 'hour':
+        hour = Number(part.value) % 24;
+        break;
+      case 'minute':
+        minute = Number(part.value);
+        break;
+      case 'second':
+        second = Number(part.value);
+        break;
+    }
+  }
+  return Date.UTC(year, month - 1, day, hour, minute, second);
+}
+
+/**
+ * Resolves a local wall-clock date ("YYYY-MM-DD") and time (hh:mm) in an IANA
+ * timezone to an exact UTC epoch millisecond timestamp, handling DST transitions.
+ */
+export function resolveLocalTimeMs(
+  dateISO: string,
+  hh: number,
+  mm: number,
+  tz: string,
+): number | null {
+  const parts = dateISO.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN) || Number.isNaN(hh) || Number.isNaN(mm)) {
+    return null;
+  }
+  const [y, m, d] = parts;
+  const targetWallMs = Date.UTC(y, m - 1, d, hh, mm, 0);
+  let utcMs = targetWallMs;
+  utcMs += targetWallMs - getWallMsInTimezone(utcMs, tz);
+  utcMs += targetWallMs - getWallMsInTimezone(utcMs, tz);
+  return utcMs;
 }
 
 export function formatDuration(totalSec: number): string {

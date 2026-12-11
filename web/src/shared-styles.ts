@@ -93,6 +93,10 @@ const sharedCSS = `
     outline: none;
     border-color: var(--accent, #60a5fa);
   }
+  :is(button, a, select, input, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--accent, #60a5fa);
+    outline-offset: 2px;
+  }
   table { width: 100%; border-collapse: collapse; font-size: 0.89rem; }
   th, td {
     text-align: left;

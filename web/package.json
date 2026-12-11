@@ -9,9 +9,14 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
+    "test": "node scripts/run-tests.mjs",
+    "lint": "biome check src tests scripts",
+    "lint:fix": "biome check --write src tests scripts",
+    "format": "biome format --write src tests scripts",
     "build": "tsc --noEmit && vite build && node -e \"require('fs').writeFileSync('../internal/web/dist/.gitkeep', '')\""
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"
   }

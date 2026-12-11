@@ -1,5 +1,5 @@
 import { fetchSearch, fetchStatus, type SearchHit, type StationView } from '../api';
-import { esc, navigateTo } from '../dom';
+import { esc, navigateTo, sanitizeHeadline } from '../dom';
 import { iconPlay, iconSearch } from '../icons';
 import { OtrElement } from '../lib/element';
 import { formatClock, formatDateISO } from '../lib/format';
@@ -190,7 +190,10 @@ export class OtrSearch extends OtrElement {
       this.stationSelect.innerHTML =
         `<option value="">All stations</option>` +
         this.stations
-          .map((s) => `<option value="${esc(s.ID)}" ${s.ID === pending ? 'selected' : ''}>${esc(s.Name)}</option>`)
+          .map(
+            (s) =>
+              `<option value="${esc(s.ID)}" ${s.ID === pending ? 'selected' : ''}>${esc(s.Name)}</option>`,
+          )
           .join('');
     } catch (err) {
       if (signal.aborted || isAbortError(err)) return;
@@ -315,7 +318,7 @@ export class OtrSearch extends OtrElement {
               </div>
               <button type="button" class="btn sm primary" data-play-idx="${idx}">${iconPlay} Play here</button>
             </div>
-            <div class="hit-text">${h.headline || esc(h.text)}</div>
+            <div class="hit-text">${h.headline ? sanitizeHeadline(h.headline) : esc(h.text)}</div>
           </article>
         `;
       })

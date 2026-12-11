@@ -173,14 +173,13 @@ export class OtrStatus extends OtrElement {
 
     this.$('#tx-speed').textContent =
       t.avg_speed_rt && t.avg_speed_rt > 0 ? `${t.avg_speed_rt.toFixed(2)}× RT` : '—';
-    this.$('#tx-speed-lbl').textContent =
-      `Avg speed · ETA ${
-        t.pending + t.processing === 0
-          ? 'caught up'
-          : t.eta_sec && t.eta_sec > 0
-            ? `~${formatHumanDuration(t.eta_sec)}`
-            : 'measuring…'
-      }`;
+    this.$('#tx-speed-lbl').textContent = `Avg speed · ETA ${
+      t.pending + t.processing === 0
+        ? 'caught up'
+        : t.eta_sec && t.eta_sec > 0
+          ? `~${formatHumanDuration(t.eta_sec)}`
+          : 'measuring…'
+    }`;
 
     const failedEl = this.$('#tx-failed');
     failedEl.textContent = t.failed.toLocaleString();

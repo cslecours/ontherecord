@@ -51,6 +51,11 @@ const appSheet = createSheet(`
   }
   nav a:hover { color: var(--text, #e8ecf5); }
   nav a.active { color: #fff; border-bottom-color: var(--accent, #60a5fa); }
+  :is(a, button):focus-visible {
+    outline: 2px solid var(--accent, #60a5fa);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
   main {
     max-width: 1140px;
     margin: 1.4rem auto 0;
@@ -94,7 +99,14 @@ export class OtrApp extends OtrElement {
   protected bindEvents(): void {
     this.root.addEventListener('click', (e) => {
       const me = e as MouseEvent;
-      if (me.defaultPrevented || me.button !== 0 || me.metaKey || me.ctrlKey || me.shiftKey || me.altKey) {
+      if (
+        me.defaultPrevented ||
+        me.button !== 0 ||
+        me.metaKey ||
+        me.ctrlKey ||
+        me.shiftKey ||
+        me.altKey
+      ) {
         return;
       }
       const link = (e.target as HTMLElement | null)?.closest<HTMLAnchorElement>('[data-route]');

@@ -1,4 +1,4 @@
-import { fetchJobs, retryFailedJobs, retryJob, type JobsResponse } from '../api';
+import { fetchJobs, type JobsResponse, retryFailedJobs, retryJob } from '../api';
 import { esc, navigateTo } from '../dom';
 import { iconPlay, iconRefresh } from '../icons';
 import { OtrElement } from '../lib/element';
@@ -350,7 +350,8 @@ export class OtrJobs extends OtrElement {
     const tz = d.timezone || 'UTC';
     const stationNames = new Map(d.by_station.map((st) => [st.id, st.name]));
 
-    const speedLabel = s.avg_speed_rt && s.avg_speed_rt > 0 ? `${s.avg_speed_rt.toFixed(2)}× RT` : '—';
+    const speedLabel =
+      s.avg_speed_rt && s.avg_speed_rt > 0 ? `${s.avg_speed_rt.toFixed(2)}× RT` : '—';
     const etaLabel =
       s.pending + s.processing === 0
         ? 'Caught up'
@@ -539,7 +540,8 @@ export class OtrJobs extends OtrElement {
                         <div class="group">
                           <button type="button" class="btn sm" data-play-station="${esc(j.station_id)}" data-play-at="${esc(j.started_at_utc)}" title="Open in Listen" aria-label="Open in Listen">${iconPlay}</button>
                           ${
-                            j.transcript_status !== 'processing' && j.transcript_status !== 'pending'
+                            j.transcript_status !== 'processing' &&
+                            j.transcript_status !== 'pending'
                               ? `<button type="button" class="btn sm" data-retry="${esc(j.id)}" title="Re-transcribe this chunk" aria-label="Re-transcribe this chunk">${iconRefresh}</button>`
                               : ''
                           }

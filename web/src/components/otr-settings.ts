@@ -1,9 +1,9 @@
 import {
   fetchSettings,
   importSettingsYAML,
+  type StationConfig,
   saveGlossary,
   saveStations,
-  type StationConfig,
 } from '../api';
 import { esc } from '../dom';
 import { iconDownload, iconPlus, iconTrash, iconUpload } from '../icons';
@@ -221,7 +221,11 @@ export class OtrSettings extends OtrElement {
         );
         await this.load();
       } catch (err) {
-        this.setFeedback('#stations-feedback', `Validation / save error: ${(err as Error).message}`, true);
+        this.setFeedback(
+          '#stations-feedback',
+          `Validation / save error: ${(err as Error).message}`,
+          true,
+        );
       }
     });
 
@@ -437,7 +441,11 @@ export class OtrSettings extends OtrElement {
       this.renderStations();
     } catch (err) {
       if (signal.aborted || isAbortError(err)) return;
-      this.setFeedback('#global-feedback', `Failed to load settings: ${(err as Error).message}`, true);
+      this.setFeedback(
+        '#global-feedback',
+        `Failed to load settings: ${(err as Error).message}`,
+        true,
+      );
     }
   }
 

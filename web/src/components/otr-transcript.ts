@@ -526,7 +526,10 @@ export class OtrTranscript extends OtrElement {
     this.turnBlocks.clear();
     this.highlightedSegId = null;
 
-    if (playerController.transcriptStatus === 'loading' || playerController.transcriptStatus === 'idle') {
+    if (
+      playerController.transcriptStatus === 'loading' ||
+      playerController.transcriptStatus === 'idle'
+    ) {
       this.countsEl.textContent = '';
       this.streamEl.innerHTML = `<div class="tx-empty">Loading transcript…</div>`;
       return;
@@ -623,9 +626,14 @@ export class OtrTranscript extends OtrElement {
           const isActive = seg.item.seg.id === activeId;
           const inTrim = trimActive && seg.item.endMs >= trimStart && seg.item.startMs <= trimEnd;
           if (inTrim) this.inTrimSegIds.add(seg.item.seg.id);
-          const cls = ['tx-seg', isActive ? 'active' : '', inTrim ? 'in-trim' : ''].filter(Boolean).join(' ');
+          const cls = ['tx-seg', isActive ? 'active' : '', inTrim ? 'in-trim' : '']
+            .filter(Boolean)
+            .join(' ');
           const tsLabel = formatClock(seg.item.startMs, tz, true);
-          const dashPrefix = i === 0 && blk.hasDialogueDash ? `<span class="tx-dash" aria-hidden="true">—</span>` : '';
+          const dashPrefix =
+            i === 0 && blk.hasDialogueDash
+              ? `<span class="tx-dash" aria-hidden="true">—</span>`
+              : '';
           const body = rawFilter ? highlightText(seg.displayText, rawFilter) : esc(seg.displayText);
           return `${dashPrefix}<span class="${cls}" data-seg-id="${seg.item.seg.id}" title="${esc(tsLabel)} — Click to play">${body}</span>`;
         })
@@ -663,7 +671,11 @@ export class OtrTranscript extends OtrElement {
     this.applyActiveHighlight(nextId, allowScroll, false);
   }
 
-  private applyActiveHighlight(nextId: number | null, shouldScroll: boolean, forceScroll: boolean): void {
+  private applyActiveHighlight(
+    nextId: number | null,
+    shouldScroll: boolean,
+    forceScroll: boolean,
+  ): void {
     if (nextId === this.highlightedSegId && !forceScroll) {
       return;
     }

@@ -7,7 +7,7 @@ import {
   type TimelineResponse,
 } from './api';
 import { AudioDvrEngine, type PlaybackSnapshot } from './audio-engine';
-import { formatClock, formatDateISO } from './lib/format';
+import { formatClock, formatDateISO, resolveLocalTimeMs } from './lib/format';
 import { isAbortError } from './lib/http';
 import { findSegmentAtMs, foldAccentLower, type IndexedSegment } from './transcript-layout';
 
@@ -25,9 +25,9 @@ export interface LocateSegmentDetail {
 export type TranscriptStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export interface PlayerEventMap {
-  state: void;
-  trim: void;
-  transcript: void;
+  state: undefined;
+  trim: undefined;
+  transcript: undefined;
   playback: PlaybackSnapshot;
   'locate-segment': LocateSegmentDetail;
 }
@@ -218,7 +218,8 @@ export class PlayerController extends EventTarget {
     if (!targetStation) return;
 
     const targetDate =
-      date || (atMs != null ? formatDateISO(atMs, this._timezone) : this._selectedDate || undefined);
+      date ||
+      (atMs != null ? formatDateISO(atMs, this._timezone) : this._selectedDate || undefined);
 
     // If the requested station & date are already loaded, seek immediately without reloading.
     if (
@@ -393,7 +394,10 @@ export class PlayerController extends EventTarget {
 
   public jumpToLocalTime(hh: number, mm: number): void {
     if (!this._timeline || Number.isNaN(hh) || Number.isNaN(mm)) return;
-    const targetMs = Date.parse(this._timeline.day_start_utc) + (hh * 60 + mm) * 60_000;
+    const tz = this._timeline.timezone || this._timezone;
+    const targetMs =
+      resolveLocalTimeMs(this._timeline.date, hh, mm, tz) ??
+      Date.parse(this._timeline.day_start_utc) + (hh * 60 + mm) * 60_000;
     this.seek(targetMs, true, { locate: true });
   }
 
@@ -402,7 +406,9 @@ export class PlayerController extends EventTarget {
     this._trimEnabled = !this._trimEnabled;
     if (this._trimEnabled) {
       const firstMs = Date.parse(this._timeline.chunks[0].started_at_utc);
-      const lastMs = Date.parse(this._timeline.chunks[this._timeline.chunks.length - 1].ended_at_utc);
+      const lastMs = Date.parse(
+        this._timeline.chunks[this._timeline.chunks.length - 1].ended_at_utc,
+      );
       const center = this.engine.getSnapshot().playheadMs ?? firstMs;
       this._trimStartMs = Math.max(firstMs, center - 30_000);
       this._trimEndMs = Math.min(lastMs, this._trimStartMs + 120_000);
@@ -439,11 +445,17 @@ export class PlayerController extends EventTarget {
     const maxSpan = 60 * 60_000;
 
     if (which === 'start') {
-      let s = Math.max(minMs, Math.min(this._trimStartMs + deltaSec * 1000, this._trimEndMs - 5_000));
+      let s = Math.max(
+        minMs,
+        Math.min(this._trimStartMs + deltaSec * 1000, this._trimEndMs - 5_000),
+      );
       if (this._trimEndMs - s > maxSpan) s = this._trimEndMs - maxSpan;
       this._trimStartMs = s;
     } else {
-      let e = Math.min(maxMs, Math.max(this._trimEndMs + deltaSec * 1000, this._trimStartMs + 5_000));
+      let e = Math.min(
+        maxMs,
+        Math.max(this._trimEndMs + deltaSec * 1000, this._trimStartMs + 5_000),
+      );
       if (e - this._trimStartMs > maxSpan) e = this._trimStartMs + maxSpan;
       this._trimEndMs = e;
     }

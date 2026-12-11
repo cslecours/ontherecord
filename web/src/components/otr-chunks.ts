@@ -1,4 +1,4 @@
-import { fetchChunks, fetchStatus, type AudioChunkRow, type StationView } from '../api';
+import { type AudioChunkRow, fetchChunks, fetchStatus, type StationView } from '../api';
 import { esc, navigateTo } from '../dom';
 import { iconPlay } from '../icons';
 import { OtrElement } from '../lib/element';
@@ -115,7 +115,10 @@ export class OtrChunks extends OtrElement {
   private async loadChunks(): Promise<void> {
     const signal = this.nextRequestSignal('chunks');
     try {
-      const rows = await fetchChunks({ station: this.station, show: this.show, date: this.date }, signal);
+      const rows = await fetchChunks(
+        { station: this.station, show: this.show, date: this.date },
+        signal,
+      );
       if (signal.aborted) return;
       this.chunks = rows;
       this.setError('');

@@ -88,11 +88,13 @@ export function buildTranscriptBlocks(
     const showKey = item.seg.show_id || showName;
 
     // 1. Show boundary header
+    let afterShowHeader = false;
     if (showName && showKey !== prevShowKey) {
       blocks.push({ kind: 'show', showName, startMs: item.startMs });
       prevShowKey = showKey;
       currentTurn = null;
       speakerBand = 0;
+      afterShowHeader = true;
     } else if (!prevItem && showKey) {
       prevShowKey = showKey;
     }
@@ -102,7 +104,7 @@ export function buildTranscriptBlocks(
 
     // 2. Long break divider (ads, music, station ID, off-air silence)
     let afterLongBreak = false;
-    if (prevItem && !isNonAdjacentFiltered && gapMs >= LONG_BREAK_MS) {
+    if (prevItem && !afterShowHeader && !isNonAdjacentFiltered && gapMs >= LONG_BREAK_MS) {
       blocks.push({
         kind: 'break',
         gapSec: Math.round(gapMs / 1000),
@@ -146,18 +148,19 @@ export function buildTranscriptBlocks(
         if (gapMs >= 1_000) pauseBeforeSec = gapMs / 1000;
       } else if (
         prevEndedSentence &&
-        (currentCharCount >= MAX_PARAGRAPH_CHARS || item.startMs - currentTurn.startMs >= MAX_PARAGRAPH_SPAN_MS)
+        (currentCharCount >= MAX_PARAGRAPH_CHARS ||
+          item.startMs - currentTurn.startMs >= MAX_PARAGRAPH_SPAN_MS)
       ) {
         // Long monologue: start a clean continuation paragraph keeping the same speaker band
         startNewBlock = true;
         isTurnChange = false;
       }
-    } else if (startNewBlock && (afterLongBreak || prevItem != null)) {
+    } else if (startNewBlock && !afterShowHeader && (afterLongBreak || prevItem != null)) {
       isTurnChange = true;
     }
 
     if (startNewBlock) {
-      if (isTurnChange && prevItem != null) {
+      if (isTurnChange && prevItem != null && !afterShowHeader) {
         speakerBand = speakerBand === 0 ? 1 : 0;
       }
       currentTurn = {

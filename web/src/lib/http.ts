@@ -21,7 +21,13 @@ async function readErrorMessage(res: Response, fallback: string): Promise<string
 }
 
 async function send(url: string, opts: RequestOptions = {}): Promise<Response> {
-  const { json, fallbackError = 'Request failed', headers: rawHeaders, body: rawBody, ...rest } = opts;
+  const {
+    json,
+    fallbackError = 'Request failed',
+    headers: rawHeaders,
+    body: rawBody,
+    ...rest
+  } = opts;
   const headers = new Headers(rawHeaders);
   let body = rawBody;
 

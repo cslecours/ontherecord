@@ -16,14 +16,7 @@ export interface TimelineState {
   trimEndMs: number | null;
 }
 
-const SHOW_COLORS = [
-  '#3b82f6',
-  '#06b6d4',
-  '#8b5cf6',
-  '#10b981',
-  '#ec4899',
-  '#6366f1',
-];
+const SHOW_COLORS = ['#3b82f6', '#06b6d4', '#8b5cf6', '#10b981', '#ec4899', '#6366f1'];
 
 type DragMode = 'none' | 'seek' | 'trim-start' | 'trim-end' | 'trim-move';
 
@@ -79,6 +72,11 @@ const timelineSheet = createSheet(`
     cursor: pointer;
     overflow: visible;
     touch-action: none;
+  }
+  .track:focus-visible,
+  .trim-handle:focus-visible {
+    outline: 2px solid var(--accent, #60a5fa);
+    outline-offset: 2px;
   }
   .segments {
     position: absolute;
@@ -277,12 +275,21 @@ export class OtrTimeline extends HTMLElement {
     this.root.innerHTML = `
       <div class="wrap">
         <div class="tooltip"></div>
-        <div class="track">
+        <div
+          class="track"
+          role="slider"
+          tabindex="0"
+          aria-label="Broadcast timeline"
+          aria-valuemin="0"
+          aria-valuemax="86400000"
+          aria-valuenow="0"
+          aria-valuetext="No time selected"
+        >
           <div class="segments"></div>
           <div class="hover-line"></div>
           <div class="trim-box">
-            <div class="trim-handle trim-left" title="Drag clip start"></div>
-            <div class="trim-handle trim-right" title="Drag clip end"></div>
+            <div class="trim-handle trim-left" role="slider" tabindex="0" aria-label="Clip start" title="Drag clip start"></div>
+            <div class="trim-handle trim-right" role="slider" tabindex="0" aria-label="Clip end" title="Drag clip end"></div>
           </div>
           <div class="playhead"></div>
         </div>
@@ -472,13 +479,21 @@ export class OtrTimeline extends HTMLElement {
       tickFrag.appendChild(el);
     }
     this.ticksEl.replaceChildren(tickFrag);
+    this.trackEl.setAttribute('aria-valuemin', String(Math.round(start)));
+    this.trackEl.setAttribute('aria-valuemax', String(Math.round(end)));
   }
 
   private renderPlayhead(): void {
     if (this.state.playheadMs == null) {
       this.playheadEl.style.display = 'none';
+      this.trackEl.setAttribute('aria-valuetext', 'No time selected');
       return;
     }
+    this.trackEl.setAttribute('aria-valuenow', String(Math.round(this.state.playheadMs)));
+    this.trackEl.setAttribute(
+      'aria-valuetext',
+      formatClock(this.state.playheadMs, this.state.timezone, true),
+    );
     const pct = this.msToPct(this.state.playheadMs);
     if (pct < 0 || pct > 100) {
       this.playheadEl.style.display = 'none';
@@ -498,6 +513,14 @@ export class OtrTimeline extends HTMLElement {
     this.trimBoxEl.style.display = 'block';
     this.trimBoxEl.style.left = `${leftPct}%`;
     this.trimBoxEl.style.width = `${Math.max(0.5, rightPct - leftPct)}%`;
+    this.trimLeftEl.setAttribute(
+      'aria-valuetext',
+      formatClock(this.state.trimStartMs, this.state.timezone, true),
+    );
+    this.trimRightEl.setAttribute(
+      'aria-valuetext',
+      formatClock(this.state.trimEndMs, this.state.timezone, true),
+    );
   }
 
   private bindEvents(): void {
@@ -581,6 +604,78 @@ export class OtrTimeline extends HTMLElement {
         this.hoverLineEl.style.display = 'none';
         this.tooltipEl.classList.remove('visible');
       }
+    });
+
+    const onTrimHandleKey = (which: 'start' | 'end', e: KeyboardEvent) => {
+      if (this.state.trimStartMs == null || this.state.trimEndMs == null) return;
+      const stepMs = e.shiftKey ? 30_000 : 5_000;
+      let delta = 0;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') delta = -stepMs;
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') delta = stepMs;
+      else return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      const { start: winStart, end: winEnd } = this.cachedWindow;
+      const maxTrimMs = 60 * 60_000;
+      const minTrimMs = 5_000;
+
+      if (which === 'start') {
+        let nextStart = Math.max(
+          winStart,
+          Math.min(this.state.trimStartMs + delta, this.state.trimEndMs - minTrimMs),
+        );
+        if (this.state.trimEndMs - nextStart > maxTrimMs)
+          nextStart = this.state.trimEndMs - maxTrimMs;
+        this.emitTrim(nextStart, this.state.trimEndMs);
+      } else {
+        let nextEnd = Math.min(
+          winEnd,
+          Math.max(this.state.trimEndMs + delta, this.state.trimStartMs + minTrimMs),
+        );
+        if (nextEnd - this.state.trimStartMs > maxTrimMs)
+          nextEnd = this.state.trimStartMs + maxTrimMs;
+        this.emitTrim(this.state.trimStartMs, nextEnd);
+      }
+    };
+
+    this.trimLeftEl.addEventListener('keydown', (e) => onTrimHandleKey('start', e));
+    this.trimRightEl.addEventListener('keydown', (e) => onTrimHandleKey('end', e));
+
+    this.trackEl.addEventListener('keydown', (e) => {
+      if (e.target !== this.trackEl) return;
+      const { start: winStart, end: winEnd } = this.cachedWindow;
+      const current = this.state.playheadMs ?? winStart;
+      let nextMs: number | null = null;
+
+      switch (e.key) {
+        case 'ArrowLeft':
+        case 'ArrowDown':
+          nextMs = current - (e.shiftKey ? 60_000 : 10_000);
+          break;
+        case 'ArrowRight':
+        case 'ArrowUp':
+          nextMs = current + (e.shiftKey ? 60_000 : 10_000);
+          break;
+        case 'PageDown':
+          nextMs = current - 5 * 60_000;
+          break;
+        case 'PageUp':
+          nextMs = current + 5 * 60_000;
+          break;
+        case 'Home':
+          nextMs = winStart;
+          break;
+        case 'End':
+          nextMs = winEnd;
+          break;
+        default:
+          return;
+      }
+
+      e.preventDefault();
+      e.stopPropagation();
+      this.emitSeek(Math.max(winStart, Math.min(winEnd, nextMs)));
     });
   }
 
