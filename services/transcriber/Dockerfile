@@ -21,7 +21,7 @@ RUN apt-get update -qq \
     && chown -R 568:568 /app /models
 
 WORKDIR /app
-COPY vad.py worker.py bench.py ./
+COPY vad.py filters.py worker.py bench.py ./
 
 ENV PYTHONUNBUFFERED=1 \
     HF_HOME=/models/hf-cache \

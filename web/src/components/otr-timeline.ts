@@ -207,6 +207,52 @@ export class OtrTimeline extends HTMLElement {
           height: 4px;
           background: #334155;
         }
+        :host([compact]) .wrap {
+          padding-top: 0;
+        }
+        :host([compact]) .tooltip {
+          top: -28px;
+          z-index: 30;
+        }
+        :host([compact]) .track {
+          height: 28px;
+          border-radius: 7px;
+        }
+        :host([compact]) .segments {
+          border-radius: 6px;
+        }
+        :host([compact]) .seg {
+          top: 4px;
+          bottom: 4px;
+          border-radius: 2px;
+        }
+        :host([compact]) .playhead {
+          top: -3px;
+          bottom: -3px;
+        }
+        :host([compact]) .playhead::before {
+          top: -3px;
+          left: -3px;
+          width: 8px;
+          height: 8px;
+        }
+        :host([compact]) .trim-handle {
+          width: 12px;
+        }
+        :host([compact]) .trim-handle::after {
+          height: 12px;
+        }
+        :host([compact]) .trim-left {
+          left: -12px;
+        }
+        :host([compact]) .trim-right {
+          right: -12px;
+        }
+        :host([compact]) .ticks {
+          height: 16px;
+          margin-top: 2px;
+          font-size: 10px;
+        }
       </style>
       <div class="wrap">
         <div class="tooltip"></div>
@@ -350,8 +396,8 @@ export class OtrTimeline extends HTMLElement {
     const spanHours = spanMs / 3_600_000;
     let stepMin = 60;
     if (spanHours > 16) stepMin = 120;
-    else if (spanHours <= 3) stepMin = 30;
     else if (spanHours <= 1) stepMin = 10;
+    else if (spanHours <= 3) stepMin = 30;
 
     const stepMs = stepMin * 60_000;
     const firstTick = Math.ceil(start / stepMs) * stepMs;

@@ -43,8 +43,8 @@ class SileroVAD:
     def detect_speech_windows(
         self,
         samples: np.ndarray,
-        threshold: float = 0.42,
-        min_speech_sec: float = 0.35,
+        threshold: float = 0.48,
+        min_speech_sec: float = 0.45,
         min_silence_sec: float = 0.8,
         pad_sec: float = 0.3,
         max_window_sec: float = 28.0,

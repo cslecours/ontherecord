@@ -1,4 +1,6 @@
+import { playerController } from '../player-controller';
 import { createSheet } from '../shared-styles';
+import './otr-player-dock';
 
 type Route = 'listen' | 'search' | 'jobs' | 'status' | 'settings' | 'chunks';
 
@@ -14,13 +16,18 @@ const ROUTES: Record<Route, { tag: string; load: () => Promise<unknown> }> = {
 const appSheet = createSheet(`
   :host { display: block; min-height: 100vh; }
   header {
+    position: sticky;
+    top: 0;
+    z-index: 90;
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
     gap: 0.75rem;
     padding: 0.85rem 1.5rem;
-    background: #141923;
+    background: rgba(20, 25, 35, 0.94);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     border-bottom: 1px solid #262f42;
   }
   .brand {
@@ -45,8 +52,8 @@ const appSheet = createSheet(`
   nav a.active { color: #fff; border-bottom-color: #60a5fa; }
   main {
     max-width: 1140px;
-    margin: 1.4rem auto;
-    padding: 0 1.25rem 2.5rem;
+    margin: 1.4rem auto 0;
+    padding: 0 1.25rem calc(var(--dock-height, 130px) + 1.75rem);
   }
   .route-err { color: var(--red, #ef4444); font-size: 0.9rem; }
 `);
@@ -55,6 +62,8 @@ export class OtrApp extends HTMLElement {
   private root: ShadowRoot;
   private initialized = false;
   private navSeq = 0;
+  private currentRoute: Route | null = null;
+  private resizeObserver: ResizeObserver | null = null;
   private popHandler = () => void this.renderRoute();
 
   constructor() {
@@ -68,12 +77,42 @@ export class OtrApp extends HTMLElement {
       this.renderShell();
       this.initialized = true;
     }
+    playerController.bindGlobalKeys();
+    this.observeChromeSizes();
     void this.renderRoute();
     window.addEventListener('popstate', this.popHandler);
   }
 
   disconnectedCallback(): void {
     window.removeEventListener('popstate', this.popHandler);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+  }
+
+  private observeChromeSizes(): void {
+    this.resizeObserver?.disconnect();
+    const header = this.root.querySelector<HTMLElement>('header');
+    const dock = this.root.querySelector<HTMLElement>('otr-player-dock');
+    const syncVars = () => {
+      if (header) {
+        document.documentElement.style.setProperty(
+          '--header-height',
+          `${Math.ceil(header.getBoundingClientRect().height)}px`,
+        );
+      }
+      if (dock) {
+        document.documentElement.style.setProperty(
+          '--dock-height',
+          `${Math.ceil(dock.getBoundingClientRect().height)}px`,
+        );
+      }
+    };
+    syncVars();
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(syncVars);
+      if (header) this.resizeObserver.observe(header);
+      if (dock) this.resizeObserver.observe(dock);
+    }
   }
 
   private routeForPath(path: string): Route {
@@ -113,6 +152,7 @@ export class OtrApp extends HTMLElement {
         </nav>
       </header>
       <main id="outlet"></main>
+      <otr-player-dock></otr-player-dock>
     `;
 
     this.root.addEventListener('click', (e) => {
@@ -137,6 +177,7 @@ export class OtrApp extends HTMLElement {
 
   private async renderRoute(): Promise<void> {
     const route = this.routeForPath(window.location.pathname);
+    const prevRoute = this.currentRoute;
     const cfg = ROUTES[route];
     const seq = ++this.navSeq;
 
@@ -162,7 +203,24 @@ export class OtrApp extends HTMLElement {
       if (seq !== this.navSeq) return;
     }
 
-    outlet.replaceChildren(document.createElement(cfg.tag));
+    const alreadyMounted = prevRoute === route && outlet.firstElementChild?.tagName.toLowerCase() === cfg.tag;
+    this.currentRoute = route;
+
+    if (!alreadyMounted) {
+      outlet.replaceChildren(document.createElement(cfg.tag));
+      if (prevRoute != null) {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+    }
+
+    if (route === 'listen') {
+      if (prevRoute === 'settings') {
+        void playerController.refreshStations().catch(() => {});
+      }
+      void playerController.openFromRouteSearch(window.location.search);
+    } else {
+      void playerController.ensureInitialized();
+    }
   }
 }
 

@@ -30,6 +30,7 @@ import numpy as np
 import requests
 from huggingface_hub import snapshot_download
 
+from filters import FilterConfig, RawSegment, filter_segments
 from vad import SAMPLE_RATE, SileroVAD
 
 logging.basicConfig(
@@ -93,6 +94,19 @@ class WorkerConfig:
         self.max_load_avg = float(os.getenv("MAX_LOAD_AVG", "0" if is_remote_or_mac else "2.5"))
         self.overlap_sec = float(os.getenv("OVERLAP_SEC", "10"))
         self.enable_vad = os.getenv("ENABLE_VAD", "true").lower() in ("1", "true", "yes")
+        self.vad_threshold = float(os.getenv("VAD_THRESHOLD", "0.48"))
+        self.vad_min_speech_sec = float(os.getenv("VAD_MIN_SPEECH_SEC", "0.45"))
+        extra_boilerplate = tuple(
+            p.strip()
+            for p in os.getenv("HALLUCINATION_PATTERNS", "").split("|")
+            if p.strip()
+        )
+        self.filter_cfg = FilterConfig(
+            no_speech_threshold=float(os.getenv("NO_SPEECH_THRESHOLD", "0.60")),
+            min_avg_logprob=float(os.getenv("MIN_AVG_LOGPROB", "-1.20")),
+            max_compression_ratio=float(os.getenv("MAX_COMPRESSION_RATIO", "2.40")),
+            extra_boilerplate=extra_boilerplate,
+        )
         self.drain_only = os.getenv("DRAIN_ONLY", "false").lower() in ("1", "true", "yes")
         self.timezone = os.getenv("TZ", "America/Toronto")
         default_blackout = "" if is_remote_or_mac else "sun 01:00-02:45"
@@ -176,6 +190,15 @@ def decode_audio_to_f32(path: Path, tail_sec: float = 0.0) -> np.ndarray:
     ]
     proc = subprocess.run(cmd, capture_output=True, check=True)
     return np.frombuffer(proc.stdout, dtype=np.float32)
+
+
+def _opt_float(value: Any) -> Optional[float]:
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def build_glossary_prompt(terms: List[str], max_chars: int = 750) -> str:
@@ -320,7 +343,7 @@ class TranscriberWorker:
 
     def transcribe_window(
         self, samples: np.ndarray, language: str, prompt: str
-    ) -> List[Tuple[float, float, str]]:
+    ) -> List[RawSegment]:
         if self.cfg.backend == "whisper_server":
             wav_bytes = f32_to_wav_bytes(samples)
             form: Dict[str, Any] = {
@@ -340,15 +363,24 @@ class TranscriberWorker:
             )
             resp.raise_for_status()
             payload = resp.json()
-            out: List[Tuple[float, float, str]] = []
+            out: List[RawSegment] = []
             for seg in payload.get("segments") or []:
                 txt = (seg.get("text") or "").strip()
                 if txt:
-                    out.append((float(seg.get("start", 0.0)), float(seg.get("end", 0.0)), txt))
+                    out.append(
+                        RawSegment(
+                            start=float(seg.get("start", 0.0)),
+                            end=float(seg.get("end", 0.0)),
+                            text=txt,
+                            avg_logprob=_opt_float(seg.get("avg_logprob")),
+                            no_speech_prob=_opt_float(seg.get("no_speech_prob")),
+                            compression_ratio=_opt_float(seg.get("compression_ratio")),
+                        )
+                    )
             if not out:
                 txt = (payload.get("text") or "").strip()
                 if txt:
-                    out.append((0.0, len(samples) / SAMPLE_RATE, txt))
+                    out.append(RawSegment(start=0.0, end=len(samples) / SAMPLE_RATE, text=txt))
             return out
 
         if self.cfg.backend == "mlx":
@@ -362,15 +394,24 @@ class TranscriberWorker:
                 condition_on_previous_text=False,
                 verbose=False,
             )
-            out: List[Tuple[float, float, str]] = []
+            out = []
             for seg in res.get("segments") or []:
                 txt = (seg.get("text") or "").strip()
                 if txt:
-                    out.append((float(seg.get("start", 0.0)), float(seg.get("end", 0.0)), txt))
+                    out.append(
+                        RawSegment(
+                            start=float(seg.get("start", 0.0)),
+                            end=float(seg.get("end", 0.0)),
+                            text=txt,
+                            avg_logprob=_opt_float(seg.get("avg_logprob")),
+                            no_speech_prob=_opt_float(seg.get("no_speech_prob")),
+                            compression_ratio=_opt_float(seg.get("compression_ratio")),
+                        )
+                    )
             if not out:
                 txt = (res.get("text") or "").strip()
                 if txt:
-                    out.append((0.0, len(samples) / SAMPLE_RATE, txt))
+                    out.append(RawSegment(start=0.0, end=len(samples) / SAMPLE_RATE, text=txt))
             return out
 
         assert self.pipe is not None
@@ -395,11 +436,20 @@ class TranscriberWorker:
             for seg in chunks:
                 txt = (seg.text or "").strip()
                 if txt:
-                    out.append((float(seg.start_ts), float(seg.end_ts), txt))
+                    out.append(
+                        RawSegment(
+                            start=float(seg.start_ts),
+                            end=float(seg.end_ts),
+                            text=txt,
+                            avg_logprob=_opt_float(getattr(seg, "avg_logprob", None)),
+                            no_speech_prob=_opt_float(getattr(seg, "no_speech_prob", None)),
+                            compression_ratio=_opt_float(getattr(seg, "compression_ratio", None)),
+                        )
+                    )
         else:
             txt = str(res).strip()
             if txt:
-                out.append((0.0, len(samples) / SAMPLE_RATE, txt))
+                out.append(RawSegment(start=0.0, end=len(samples) / SAMPLE_RATE, text=txt))
         return out
 
     def process_job(self, job: Dict[str, Any]) -> None:
@@ -454,7 +504,11 @@ class TranscriberWorker:
                 if len(combined) < SAMPLE_RATE // 2:
                     windows: List[Tuple[float, float]] = []
                 elif self.vad is not None:
-                    windows = self.vad.detect_speech_windows(combined)
+                    windows = self.vad.detect_speech_windows(
+                        combined,
+                        threshold=self.cfg.vad_threshold,
+                        min_speech_sec=self.cfg.vad_min_speech_sec,
+                    )
                 else:
                     # Fallback: 28s fixed windows.
                     total_s = len(combined) / SAMPLE_RATE
@@ -465,7 +519,7 @@ class TranscriberWorker:
 
                 speech_sec = sum(e - s for s, e in windows)
                 total_windows = len(windows)
-                segments: List[Dict[str, Any]] = []
+                raw_segments: List[RawSegment] = []
                 for idx, (win_start, win_end) in enumerate(windows, start=1):
                     if self.stop_event.is_set():
                         raise RuntimeError("worker stopping mid-chunk")
@@ -474,19 +528,34 @@ class TranscriberWorker:
                     slice_f32 = combined[int(win_start * SAMPLE_RATE) : int(win_end * SAMPLE_RATE)]
                     if len(slice_f32) < SAMPLE_RATE // 4:
                         continue
-                    for rel_s, rel_e, txt in self.transcribe_window(slice_f32, language, prompt):
-                        abs_s = win_start + rel_s - overlap_sec
-                        abs_e = win_start + rel_e - overlap_sec
+                    for seg in self.transcribe_window(slice_f32, language, prompt):
+                        abs_s = win_start + seg.start - overlap_sec
+                        abs_e = win_start + seg.end - overlap_sec
                         midpoint = (abs_s + abs_e) / 2.0
                         if midpoint < 0.0:
                             continue  # belongs to previous chunk
-                        segments.append(
-                            {
-                                "start_sec": round(max(0.0, abs_s), 2),
-                                "end_sec": round(min(audio_sec, max(abs_s, abs_e)), 2),
-                                "text": txt,
-                            }
+                        raw_segments.append(
+                            RawSegment(
+                                start=round(max(0.0, abs_s), 2),
+                                end=round(min(audio_sec, max(abs_s, abs_e)), 2),
+                                text=seg.text,
+                                avg_logprob=seg.avg_logprob,
+                                no_speech_prob=seg.no_speech_prob,
+                                compression_ratio=seg.compression_ratio,
+                            )
                         )
+
+                kept_segments, dropped_count = filter_segments(raw_segments, self.cfg.filter_cfg)
+                segments: List[Dict[str, Any]] = []
+                for seg in kept_segments:
+                    item: Dict[str, Any] = {
+                        "start_sec": seg.start,
+                        "end_sec": seg.end,
+                        "text": seg.text,
+                    }
+                    if seg.avg_logprob is not None:
+                        item["avg_logprob"] = round(seg.avg_logprob, 3)
+                    segments.append(item)
 
             progress["pct"] = 99.0
             progress["stage"] = "saving"
@@ -502,7 +571,7 @@ class TranscriberWorker:
             )
             resp.raise_for_status()
             log.info(
-                "Completed chunk=%s station=%s audio=%.1fs speech=%.1fs wall=%.1fs (%.2fx RT) segments=%d",
+                "Completed chunk=%s station=%s audio=%.1fs speech=%.1fs wall=%.1fs (%.2fx RT) segments=%d filtered=%d",
                 chunk_id,
                 station_id,
                 audio_sec,
@@ -510,6 +579,7 @@ class TranscriberWorker:
                 elapsed,
                 audio_sec / max(elapsed, 0.01),
                 len(segments),
+                dropped_count,
             )
         except Exception as exc:
             log.error("Failed chunk=%s: %s", chunk_id, exc)
