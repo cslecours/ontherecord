@@ -63,32 +63,45 @@ func (p *PostgresStore) migrate(ctx context.Context) error {
 		return fmt.Errorf("create schema_migrations: %w", err)
 	}
 
-	var applied int
-	if err := p.pool.QueryRow(ctx, `SELECT COUNT(1) FROM schema_migrations WHERE version = 1`).Scan(&applied); err != nil {
-		return fmt.Errorf("check postgres migration 1: %w", err)
-	}
-	if applied > 0 {
-		return nil
-	}
-
-	sqlBytes, err := pgMigrationsFS.ReadFile("migrations_pg/001_init.sql")
-	if err != nil {
-		return fmt.Errorf("read postgres migration 001: %w", err)
+	migrations := []struct {
+		version int
+		file    string
+	}{
+		{1, "migrations_pg/001_init.sql"},
+		{2, "migrations_pg/002_job_metrics.sql"},
 	}
 
-	tx, err := p.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
+	for _, m := range migrations {
+		var applied int
+		if err := p.pool.QueryRow(ctx, `SELECT COUNT(1) FROM schema_migrations WHERE version = $1`, m.version).Scan(&applied); err != nil {
+			return fmt.Errorf("check postgres migration %d: %w", m.version, err)
+		}
+		if applied > 0 {
+			continue
+		}
 
-	if _, err := tx.Exec(ctx, string(sqlBytes)); err != nil {
-		return fmt.Errorf("apply postgres migration 001: %w", err)
+		sqlBytes, err := pgMigrationsFS.ReadFile(m.file)
+		if err != nil {
+			return fmt.Errorf("read postgres migration %d: %w", m.version, err)
+		}
+
+		tx, err := p.pool.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, string(sqlBytes)); err != nil {
+			_ = tx.Rollback(ctx)
+			return fmt.Errorf("apply postgres migration %d: %w", m.version, err)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (version) VALUES ($1)`, m.version); err != nil {
+			_ = tx.Rollback(ctx)
+			return fmt.Errorf("record postgres migration %d: %w", m.version, err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (version) VALUES (1)`); err != nil {
-		return fmt.Errorf("record postgres migration 001: %w", err)
-	}
-	return tx.Commit(ctx)
+	return nil
 }
 
 func (p *PostgresStore) Ping(ctx context.Context) error {
@@ -549,7 +562,12 @@ func (p *PostgresStore) ClaimNextTranscriptionJob(ctx context.Context, workerID 
 	// Reclaim expired leases cleanly.
 	if _, err := tx.Exec(ctx, `
 		UPDATE audio_chunks
-		SET transcript_status = 'pending', claimed_by = '', lease_expires_at_utc = NULL
+		SET transcript_status = 'pending',
+		    claimed_by = '',
+		    claimed_at_utc = NULL,
+		    lease_expires_at_utc = NULL,
+		    transcript_progress_pct = 0,
+		    transcript_stage = ''
 		WHERE transcript_status = 'processing' AND lease_expires_at_utc < $1
 	`, now); err != nil {
 		return nil, err
@@ -572,14 +590,17 @@ func (p *PostgresStore) ClaimNextTranscriptionJob(ctx context.Context, workerID 
 		UPDATE audio_chunks c
 		SET transcript_status = 'processing',
 		    claimed_by = $1,
+		    claimed_at_utc = $3,
 		    lease_expires_at_utc = $2,
-		    transcript_attempts = c.transcript_attempts + 1
+		    transcript_attempts = c.transcript_attempts + 1,
+		    transcript_progress_pct = 0,
+		    transcript_stage = 'claimed'
 		FROM candidate
 		WHERE c.id = candidate.id
 		RETURNING c.id, c.station_id, c.show_id, c.show_name, c.object_key, c.storage_backend,
 		          c.started_at_utc, c.ended_at_utc, c.duration_sec, c.size_bytes, c.sha256,
 		          c.is_partial, c.transcript_status, c.deleted_at_utc, candidate.lang
-	`, workerID, leaseUntil).Scan(
+	`, workerID, leaseUntil, now).Scan(
 		&c.ID, &c.StationID, &c.ShowID, &c.ShowName, &c.ObjectKey, &c.StorageBackend,
 		&c.StartedAtUTC, &c.EndedAtUTC, &c.DurationSec, &c.SizeBytes, &c.SHA256,
 		&c.IsPartial, &c.TranscriptStatus, &c.DeletedAtUTC, &lang,
@@ -624,15 +645,20 @@ func (p *PostgresStore) ClaimNextTranscriptionJob(ctx context.Context, workerID 
 	}, nil
 }
 
-func (p *PostgresStore) HeartbeatTranscriptionJob(ctx context.Context, chunkID, workerID string, extend time.Duration) error {
+func (p *PostgresStore) HeartbeatTranscriptionJob(ctx context.Context, chunkID, workerID string, extend time.Duration, progressPct float64, stage string) error {
 	if extend <= 0 {
 		extend = 30 * time.Minute
 	}
+	if progressPct > 100 {
+		progressPct = 100
+	}
 	tag, err := p.pool.Exec(ctx, `
 		UPDATE audio_chunks
-		SET lease_expires_at_utc = $1
+		SET lease_expires_at_utc = $1,
+		    transcript_progress_pct = CASE WHEN $4 >= 0 THEN $4 ELSE transcript_progress_pct END,
+		    transcript_stage = CASE WHEN $5 <> '' THEN $5 ELSE transcript_stage END
 		WHERE id = $2 AND transcript_status = 'processing' AND (claimed_by = $3 OR claimed_by = '')
-	`, time.Now().UTC().Add(extend), chunkID, workerID)
+	`, time.Now().UTC().Add(extend), chunkID, workerID, progressPct, strings.TrimSpace(stage))
 	if err != nil {
 		return err
 	}
@@ -642,7 +668,7 @@ func (p *PostgresStore) HeartbeatTranscriptionJob(ctx context.Context, chunkID, 
 	return nil
 }
 
-func (p *PostgresStore) SaveTranscript(ctx context.Context, chunkID, workerID string, segments []TranscriptSegment) error {
+func (p *PostgresStore) SaveTranscript(ctx context.Context, chunkID, workerID string, wallSec float64, segments []TranscriptSegment) error {
 	chunk, err := p.GetChunk(ctx, chunkID)
 	if err != nil {
 		return err
@@ -657,6 +683,7 @@ func (p *PostgresStore) SaveTranscript(ctx context.Context, chunkID, workerID st
 	if _, err := tx.Exec(ctx, `DELETE FROM transcript_segments WHERE chunk_id = $1`, chunkID); err != nil {
 		return err
 	}
+	savedCount := 0
 	for _, seg := range segments {
 		txt := strings.TrimSpace(seg.Text)
 		if txt == "" {
@@ -672,15 +699,26 @@ func (p *PostgresStore) SaveTranscript(ctx context.Context, chunkID, workerID st
 		); err != nil {
 			return err
 		}
+		savedCount++
 	}
+	now := time.Now().UTC()
 	if _, err := tx.Exec(ctx, `
 		UPDATE audio_chunks
 		SET transcript_status = 'done',
 		    claimed_by = $1,
 		    lease_expires_at_utc = NULL,
+		    transcribed_at_utc = $2,
+		    transcribe_duration_sec = CASE
+		        WHEN $3 > 0 THEN $3
+		        WHEN claimed_at_utc IS NOT NULL THEN GREATEST(0, EXTRACT(EPOCH FROM ($2 - claimed_at_utc)))
+		        ELSE 0
+		    END,
+		    transcript_progress_pct = 100,
+		    transcript_stage = 'done',
+		    transcript_segments_count = $4,
 		    transcript_error = ''
-		WHERE id = $2
-	`, workerID, chunkID); err != nil {
+		WHERE id = $5
+	`, workerID, now, wallSec, savedCount, chunkID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -699,7 +737,10 @@ func (p *PostgresStore) FailTranscriptionJob(ctx context.Context, chunkID, worke
 		UPDATE audio_chunks
 		SET transcript_status = $1,
 		    claimed_by = '',
+		    claimed_at_utc = NULL,
 		    lease_expires_at_utc = NULL,
+		    transcript_progress_pct = 0,
+		    transcript_stage = '',
 		    transcript_error = $2
 		WHERE id = $3
 	`, status, fmt.Sprintf("[%s] %s", workerID, errMsg), chunkID)
@@ -713,15 +754,188 @@ func (p *PostgresStore) TranscriptionStats(ctx context.Context) (TranscriptionSt
 			COALESCE(SUM(CASE WHEN transcript_status = 'pending' THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN transcript_status = 'processing' THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN transcript_status = 'done' THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN transcript_status = 'failed' THEN 1 ELSE 0 END), 0)
+			COALESCE(SUM(CASE WHEN transcript_status = 'failed' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN transcript_status IN ('pending', 'processing') THEN duration_sec ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN transcript_status = 'done' THEN duration_sec ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN transcript_status = 'done' AND transcribed_at_utc >= NOW() - INTERVAL '1 hour' THEN 1 ELSE 0 END), 0)
 		FROM audio_chunks
 		WHERE deleted_at_utc IS NULL
-	`).Scan(&st.Pending, &st.Processing, &st.Done, &st.Failed)
+	`).Scan(&st.Pending, &st.Processing, &st.Done, &st.Failed, &st.PendingAudioSec, &st.DoneAudioSec, &st.ChunksLastHour)
 	if err != nil {
 		return st, err
 	}
 	_ = p.pool.QueryRow(ctx, `SELECT COUNT(1) FROM transcript_segments`).Scan(&st.Segments)
+
+	var sumAudio, sumWall float64
+	_ = p.pool.QueryRow(ctx, `
+		SELECT COALESCE(SUM(duration_sec), 0), COALESCE(SUM(transcribe_duration_sec), 0)
+		FROM (
+			SELECT duration_sec, transcribe_duration_sec
+			FROM audio_chunks
+			WHERE transcript_status = 'done' AND transcribe_duration_sec > 0
+			ORDER BY transcribed_at_utc DESC NULLS LAST
+			LIMIT 30
+		) recent
+	`).Scan(&sumAudio, &sumWall)
+	if sumWall > 0 && sumAudio > 0 {
+		st.AvgSpeedRT = sumAudio / sumWall
+		if st.PendingAudioSec > 0 {
+			st.ETASec = st.PendingAudioSec / st.AvgSpeedRT
+		}
+	}
 	return st, nil
+}
+
+func (p *PostgresStore) ListStationTranscriptionStats(ctx context.Context) ([]StationTranscriptionStats, error) {
+	rows, err := p.pool.Query(ctx, `
+		SELECT
+			station_id,
+			COALESCE(SUM(CASE WHEN transcript_status = 'pending' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN transcript_status = 'processing' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN transcript_status = 'done' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN transcript_status = 'failed' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN transcript_status IN ('pending', 'processing') THEN duration_sec ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN transcript_status = 'done' THEN duration_sec ELSE 0 END), 0),
+			COALESCE(SUM(transcript_segments_count), 0)
+		FROM audio_chunks
+		WHERE deleted_at_utc IS NULL
+		GROUP BY station_id
+		ORDER BY station_id ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []StationTranscriptionStats
+	for rows.Next() {
+		var s StationTranscriptionStats
+		if err := rows.Scan(
+			&s.StationID, &s.Pending, &s.Processing, &s.Done, &s.Failed,
+			&s.PendingAudioSec, &s.DoneAudioSec, &s.Segments,
+		); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+func (p *PostgresStore) ListTranscriptionJobs(ctx context.Context, f JobFilter) ([]TranscriptionJob, error) {
+	limit := f.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	offset := f.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	var where []string
+	where = append(where, "deleted_at_utc IS NULL")
+	var args []any
+	argN := 1
+
+	status := strings.ToLower(strings.TrimSpace(f.Status))
+	if status != "" && status != "all" {
+		where = append(where, fmt.Sprintf("transcript_status = $%d", argN))
+		args = append(args, status)
+		argN++
+	}
+	if strings.TrimSpace(f.StationID) != "" {
+		where = append(where, fmt.Sprintf("station_id = $%d", argN))
+		args = append(args, strings.TrimSpace(f.StationID))
+		argN++
+	}
+
+	orderBy := "COALESCE(transcribed_at_utc, claimed_at_utc, started_at_utc) DESC, started_at_utc DESC"
+	switch status {
+	case "processing":
+		orderBy = "claimed_at_utc ASC NULLS LAST"
+	case "pending":
+		orderBy = "started_at_utc DESC"
+	case "done":
+		orderBy = "transcribed_at_utc DESC NULLS LAST, started_at_utc DESC"
+	case "failed":
+		orderBy = "started_at_utc DESC"
+	}
+
+	sqlQuery := fmt.Sprintf(`
+		SELECT id, station_id, show_id, show_name, started_at_utc, ended_at_utc, duration_sec,
+		       transcript_status, claimed_by, claimed_at_utc, lease_expires_at_utc,
+		       transcribed_at_utc, transcribe_duration_sec, transcript_segments_count,
+		       transcript_attempts, transcript_progress_pct, transcript_stage, transcript_error
+		FROM audio_chunks
+		WHERE %s
+		ORDER BY %s
+		LIMIT $%d OFFSET $%d
+	`, strings.Join(where, " AND "), orderBy, argN, argN+1)
+	args = append(args, limit, offset)
+
+	rows, err := p.pool.Query(ctx, sqlQuery, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []TranscriptionJob
+	for rows.Next() {
+		var j TranscriptionJob
+		if err := rows.Scan(
+			&j.ID, &j.StationID, &j.ShowID, &j.ShowName, &j.StartedAtUTC, &j.EndedAtUTC, &j.DurationSec,
+			&j.TranscriptStatus, &j.ClaimedBy, &j.ClaimedAtUTC, &j.LeaseExpiresAtUTC,
+			&j.TranscribedAtUTC, &j.TranscribeDurationSec, &j.SegmentsCount,
+			&j.Attempts, &j.ProgressPct, &j.Stage, &j.Error,
+		); err != nil {
+			return nil, err
+		}
+		if j.TranscribeDurationSec > 0 && j.DurationSec > 0 {
+			j.SpeedRT = j.DurationSec / j.TranscribeDurationSec
+		}
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+
+func (p *PostgresStore) RetryTranscriptionJob(ctx context.Context, chunkID string) error {
+	tag, err := p.pool.Exec(ctx, `
+		UPDATE audio_chunks
+		SET transcript_status = 'pending',
+		    claimed_by = '',
+		    claimed_at_utc = NULL,
+		    lease_expires_at_utc = NULL,
+		    transcript_attempts = 0,
+		    transcript_progress_pct = 0,
+		    transcript_stage = '',
+		    transcript_error = ''
+		WHERE id = $1 AND deleted_at_utc IS NULL
+	`, chunkID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (p *PostgresStore) RetryFailedTranscriptionJobs(ctx context.Context) (int64, error) {
+	tag, err := p.pool.Exec(ctx, `
+		UPDATE audio_chunks
+		SET transcript_status = 'pending',
+		    claimed_by = '',
+		    claimed_at_utc = NULL,
+		    lease_expires_at_utc = NULL,
+		    transcript_attempts = 0,
+		    transcript_progress_pct = 0,
+		    transcript_stage = '',
+		    transcript_error = ''
+		WHERE transcript_status = 'failed' AND deleted_at_utc IS NULL
+	`)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }
 
 func (p *PostgresStore) ListTranscriptSegments(ctx context.Context, stationID string, startUTC, endUTC time.Time) ([]TranscriptSegment, error) {

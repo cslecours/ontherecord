@@ -155,7 +155,12 @@ func (s *SQLiteStore) ClaimNextTranscriptionJob(ctx context.Context, workerID st
 	// Reclaim expired processing leases.
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE audio_chunks
-		SET transcript_status = 'pending', claimed_by = '', lease_expires_at_utc = NULL
+		SET transcript_status = 'pending',
+		    claimed_by = '',
+		    claimed_at_utc = NULL,
+		    lease_expires_at_utc = NULL,
+		    transcript_progress_pct = 0,
+		    transcript_stage = ''
 		WHERE transcript_status = 'processing' AND lease_expires_at_utc IS NOT NULL AND lease_expires_at_utc < ?
 	`, nowStr); err != nil {
 		return nil, err
@@ -200,10 +205,13 @@ func (s *SQLiteStore) ClaimNextTranscriptionJob(ctx context.Context, workerID st
 		UPDATE audio_chunks
 		SET transcript_status = 'processing',
 		    claimed_by = ?,
+		    claimed_at_utc = ?,
 		    lease_expires_at_utc = ?,
-		    transcript_attempts = transcript_attempts + 1
+		    transcript_attempts = transcript_attempts + 1,
+		    transcript_progress_pct = 0,
+		    transcript_stage = 'claimed'
 		WHERE id = ?
-	`, workerID, leaseStr, c.ID); err != nil {
+	`, workerID, nowStr, leaseStr, c.ID); err != nil {
 		return nil, err
 	}
 
@@ -244,15 +252,20 @@ func (s *SQLiteStore) ClaimNextTranscriptionJob(ctx context.Context, workerID st
 	}, nil
 }
 
-func (s *SQLiteStore) HeartbeatTranscriptionJob(ctx context.Context, chunkID, workerID string, extend time.Duration) error {
+func (s *SQLiteStore) HeartbeatTranscriptionJob(ctx context.Context, chunkID, workerID string, extend time.Duration, progressPct float64, stage string) error {
 	if extend <= 0 {
 		extend = 30 * time.Minute
 	}
+	if progressPct > 100 {
+		progressPct = 100
+	}
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE audio_chunks
-		SET lease_expires_at_utc = ?
+		SET lease_expires_at_utc = ?,
+		    transcript_progress_pct = CASE WHEN ? >= 0 THEN ? ELSE transcript_progress_pct END,
+		    transcript_stage = CASE WHEN ? <> '' THEN ? ELSE transcript_stage END
 		WHERE id = ? AND transcript_status = 'processing' AND (claimed_by = ? OR claimed_by = '')
-	`, formatTime(time.Now().UTC().Add(extend)), chunkID, workerID)
+	`, formatTime(time.Now().UTC().Add(extend)), progressPct, progressPct, strings.TrimSpace(stage), strings.TrimSpace(stage), chunkID, workerID)
 	if err != nil {
 		return err
 	}
@@ -263,7 +276,7 @@ func (s *SQLiteStore) HeartbeatTranscriptionJob(ctx context.Context, chunkID, wo
 	return nil
 }
 
-func (s *SQLiteStore) SaveTranscript(ctx context.Context, chunkID, workerID string, segments []TranscriptSegment) error {
+func (s *SQLiteStore) SaveTranscript(ctx context.Context, chunkID, workerID string, wallSec float64, segments []TranscriptSegment) error {
 	chunk, err := s.GetChunk(ctx, chunkID)
 	if err != nil {
 		return err
@@ -277,6 +290,7 @@ func (s *SQLiteStore) SaveTranscript(ctx context.Context, chunkID, workerID stri
 		_ = tx.Rollback()
 		return err
 	}
+	savedCount := 0
 	for _, seg := range segments {
 		txt := strings.TrimSpace(seg.Text)
 		if txt == "" {
@@ -293,15 +307,31 @@ func (s *SQLiteStore) SaveTranscript(ctx context.Context, chunkID, workerID stri
 			_ = tx.Rollback()
 			return err
 		}
+		savedCount++
+	}
+	now := time.Now().UTC()
+	if wallSec <= 0 {
+		var claimedRaw sql.NullString
+		_ = tx.QueryRowContext(ctx, `SELECT claimed_at_utc FROM audio_chunks WHERE id = ?`, chunkID).Scan(&claimedRaw)
+		if claimedRaw.Valid && claimedRaw.String != "" {
+			if diff := now.Sub(parseTime(claimedRaw.String)).Seconds(); diff > 0 {
+				wallSec = diff
+			}
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE audio_chunks
 		SET transcript_status = 'done',
 		    claimed_by = ?,
 		    lease_expires_at_utc = NULL,
+		    transcribed_at_utc = ?,
+		    transcribe_duration_sec = ?,
+		    transcript_progress_pct = 100,
+		    transcript_stage = 'done',
+		    transcript_segments_count = ?,
 		    transcript_error = ''
 		WHERE id = ?
-	`, workerID, chunkID); err != nil {
+	`, workerID, formatTime(now), wallSec, savedCount, chunkID); err != nil {
 		_ = tx.Rollback()
 		return err
 	}
@@ -321,7 +351,10 @@ func (s *SQLiteStore) FailTranscriptionJob(ctx context.Context, chunkID, workerI
 		UPDATE audio_chunks
 		SET transcript_status = ?,
 		    claimed_by = '',
+		    claimed_at_utc = NULL,
 		    lease_expires_at_utc = NULL,
+		    transcript_progress_pct = 0,
+		    transcript_stage = '',
 		    transcript_error = ?
 		WHERE id = ?
 	`, status, fmt.Sprintf("[%s] %s", workerID, errMsg), chunkID)
@@ -330,20 +363,196 @@ func (s *SQLiteStore) FailTranscriptionJob(ctx context.Context, chunkID, workerI
 
 func (s *SQLiteStore) TranscriptionStats(ctx context.Context) (TranscriptionStats, error) {
 	var st TranscriptionStats
+	hourAgo := formatTime(time.Now().UTC().Add(-time.Hour))
 	err := s.db.QueryRowContext(ctx, `
 		SELECT
 			COALESCE(SUM(CASE WHEN transcript_status = 'pending' THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN transcript_status = 'processing' THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN transcript_status = 'done' THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN transcript_status = 'failed' THEN 1 ELSE 0 END), 0)
+			COALESCE(SUM(CASE WHEN transcript_status = 'failed' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN transcript_status IN ('pending', 'processing') THEN duration_sec ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN transcript_status = 'done' THEN duration_sec ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN transcript_status = 'done' AND transcribed_at_utc >= ? THEN 1 ELSE 0 END), 0)
 		FROM audio_chunks
 		WHERE deleted_at_utc IS NULL
-	`).Scan(&st.Pending, &st.Processing, &st.Done, &st.Failed)
+	`, hourAgo).Scan(&st.Pending, &st.Processing, &st.Done, &st.Failed, &st.PendingAudioSec, &st.DoneAudioSec, &st.ChunksLastHour)
 	if err != nil {
 		return st, err
 	}
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM transcript_segments`).Scan(&st.Segments)
+
+	var sumAudio, sumWall float64
+	_ = s.db.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(duration_sec), 0), COALESCE(SUM(transcribe_duration_sec), 0)
+		FROM (
+			SELECT duration_sec, transcribe_duration_sec
+			FROM audio_chunks
+			WHERE transcript_status = 'done' AND transcribe_duration_sec > 0
+			ORDER BY transcribed_at_utc DESC
+			LIMIT 30
+		)
+	`).Scan(&sumAudio, &sumWall)
+	if sumWall > 0 && sumAudio > 0 {
+		st.AvgSpeedRT = sumAudio / sumWall
+		if st.PendingAudioSec > 0 {
+			st.ETASec = st.PendingAudioSec / st.AvgSpeedRT
+		}
+	}
 	return st, nil
+}
+
+func (s *SQLiteStore) ListStationTranscriptionStats(ctx context.Context) ([]StationTranscriptionStats, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT
+			station_id,
+			COALESCE(SUM(CASE WHEN transcript_status = 'pending' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN transcript_status = 'processing' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN transcript_status = 'done' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN transcript_status = 'failed' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN transcript_status IN ('pending', 'processing') THEN duration_sec ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN transcript_status = 'done' THEN duration_sec ELSE 0 END), 0),
+			COALESCE(SUM(transcript_segments_count), 0)
+		FROM audio_chunks
+		WHERE deleted_at_utc IS NULL
+		GROUP BY station_id
+		ORDER BY station_id ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []StationTranscriptionStats
+	for rows.Next() {
+		var st StationTranscriptionStats
+		if err := rows.Scan(
+			&st.StationID, &st.Pending, &st.Processing, &st.Done, &st.Failed,
+			&st.PendingAudioSec, &st.DoneAudioSec, &st.Segments,
+		); err != nil {
+			return nil, err
+		}
+		out = append(out, st)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) ListTranscriptionJobs(ctx context.Context, f JobFilter) ([]TranscriptionJob, error) {
+	limit := f.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	offset := f.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	where := []string{"deleted_at_utc IS NULL"}
+	var args []any
+
+	status := strings.ToLower(strings.TrimSpace(f.Status))
+	if status != "" && status != "all" {
+		where = append(where, "transcript_status = ?")
+		args = append(args, status)
+	}
+	if strings.TrimSpace(f.StationID) != "" {
+		where = append(where, "station_id = ?")
+		args = append(args, strings.TrimSpace(f.StationID))
+	}
+
+	orderBy := "COALESCE(transcribed_at_utc, claimed_at_utc, started_at_utc) DESC, started_at_utc DESC"
+	switch status {
+	case "processing":
+		orderBy = "claimed_at_utc ASC"
+	case "pending", "failed":
+		orderBy = "started_at_utc DESC"
+	case "done":
+		orderBy = "transcribed_at_utc DESC, started_at_utc DESC"
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, station_id, show_id, show_name, started_at_utc, ended_at_utc, duration_sec,
+		       transcript_status, claimed_by, claimed_at_utc, lease_expires_at_utc,
+		       transcribed_at_utc, transcribe_duration_sec, transcript_segments_count,
+		       transcript_attempts, transcript_progress_pct, transcript_stage, transcript_error
+		FROM audio_chunks
+		WHERE %s
+		ORDER BY %s
+		LIMIT ? OFFSET ?
+	`, strings.Join(where, " AND "), orderBy)
+	args = append(args, limit, offset)
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []TranscriptionJob
+	for rows.Next() {
+		var j TranscriptionJob
+		var started, ended string
+		var claimedAt, leaseExp, transcribedAt sql.NullString
+		if err := rows.Scan(
+			&j.ID, &j.StationID, &j.ShowID, &j.ShowName, &started, &ended, &j.DurationSec,
+			&j.TranscriptStatus, &j.ClaimedBy, &claimedAt, &leaseExp,
+			&transcribedAt, &j.TranscribeDurationSec, &j.SegmentsCount,
+			&j.Attempts, &j.ProgressPct, &j.Stage, &j.Error,
+		); err != nil {
+			return nil, err
+		}
+		j.StartedAtUTC = parseTime(started)
+		j.EndedAtUTC = parseTime(ended)
+		j.ClaimedAtUTC = parseNullableTime(claimedAt)
+		j.LeaseExpiresAtUTC = parseNullableTime(leaseExp)
+		j.TranscribedAtUTC = parseNullableTime(transcribedAt)
+		if j.TranscribeDurationSec > 0 && j.DurationSec > 0 {
+			j.SpeedRT = j.DurationSec / j.TranscribeDurationSec
+		}
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) RetryTranscriptionJob(ctx context.Context, chunkID string) error {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE audio_chunks
+		SET transcript_status = 'pending',
+		    claimed_by = '',
+		    claimed_at_utc = NULL,
+		    lease_expires_at_utc = NULL,
+		    transcript_attempts = 0,
+		    transcript_progress_pct = 0,
+		    transcript_stage = '',
+		    transcript_error = ''
+		WHERE id = ? AND deleted_at_utc IS NULL
+	`, chunkID)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *SQLiteStore) RetryFailedTranscriptionJobs(ctx context.Context) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE audio_chunks
+		SET transcript_status = 'pending',
+		    claimed_by = '',
+		    claimed_at_utc = NULL,
+		    lease_expires_at_utc = NULL,
+		    transcript_attempts = 0,
+		    transcript_progress_pct = 0,
+		    transcript_stage = '',
+		    transcript_error = ''
+		WHERE transcript_status = 'failed' AND deleted_at_utc IS NULL
+	`)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 func (s *SQLiteStore) ListTranscriptSegments(ctx context.Context, stationID string, startUTC, endUTC time.Time) ([]TranscriptSegment, error) {

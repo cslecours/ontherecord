@@ -41,6 +41,56 @@ export interface TranscriptionStats {
   done: number;
   failed: number;
   segments: number;
+  pending_audio_sec?: number;
+  done_audio_sec?: number;
+  avg_speed_rt?: number;
+  eta_sec?: number;
+  chunks_last_hour?: number;
+}
+
+export interface JobStationSummary {
+  id: string;
+  name: string;
+  transcribe: boolean;
+  priority: number;
+  pending: number;
+  processing: number;
+  done: number;
+  failed: number;
+  pending_audio_sec: number;
+  done_audio_sec: number;
+  segments: number;
+}
+
+export interface TranscriptionJob {
+  id: string;
+  station_id: string;
+  show_id?: string;
+  show_name?: string;
+  started_at_utc: string;
+  ended_at_utc: string;
+  duration_sec: number;
+  transcript_status: string;
+  claimed_by?: string;
+  claimed_at_utc?: string;
+  lease_expires_at_utc?: string;
+  transcribed_at_utc?: string;
+  transcribe_duration_sec: number;
+  speed_rt: number;
+  segments_count: number;
+  attempts: number;
+  progress_pct: number;
+  stage?: string;
+  error?: string;
+}
+
+export interface JobsResponse {
+  timezone: string;
+  now_utc: string;
+  summary: TranscriptionStats;
+  active: TranscriptionJob[];
+  by_station: JobStationSummary[];
+  jobs: TranscriptionJob[];
 }
 
 export interface StatusResponse {
@@ -252,6 +302,41 @@ export async function importSettingsYAML(yamlText: string): Promise<{ status: st
   });
   if (!res.ok) throw new Error((await res.text()).trim() || `Import failed: HTTP ${res.status}`);
   return res.json();
+}
+
+export async function fetchJobs(opts: { status?: string; station?: string; limit?: number } = {}): Promise<JobsResponse> {
+  const params = new URLSearchParams();
+  if (opts.status) params.set('status', opts.status);
+  if (opts.station) params.set('station', opts.station);
+  if (opts.limit) params.set('limit', String(opts.limit));
+  const qs = params.toString();
+  const res = await fetch(qs ? `/api/jobs?${qs}` : '/api/jobs');
+  if (!res.ok) throw new Error(`Jobs error: HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function retryJob(chunkID: string): Promise<void> {
+  const res = await fetch(`/api/jobs/${encodeURIComponent(chunkID)}/retry`, { method: 'POST' });
+  if (!res.ok) throw new Error((await res.text()).trim() || `Retry failed: HTTP ${res.status}`);
+}
+
+export async function retryFailedJobs(): Promise<{ requeued: number }> {
+  const res = await fetch('/api/jobs/retry-failed', { method: 'POST' });
+  if (!res.ok) throw new Error((await res.text()).trim() || `Retry failed: HTTP ${res.status}`);
+  return res.json();
+}
+
+export function formatHumanDuration(totalSec: number | undefined): string {
+  if (!totalSec || totalSec <= 0) return '—';
+  const s = Math.round(totalSec);
+  const days = Math.floor(s / 86400);
+  const hrs = Math.floor((s % 86400) / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
+  if (days > 0) return `${days}d ${hrs}h`;
+  if (hrs > 0) return `${hrs}h ${mins}m`;
+  if (mins > 0) return `${mins}m ${secs}s`;
+  return `${secs}s`;
 }
 
 export function buildClipURL(station: string, startMs: number, endMs: number, format: 'ogg' | 'mp3'): string {

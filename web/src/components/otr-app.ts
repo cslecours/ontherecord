@@ -1,10 +1,11 @@
 import './otr-player';
 import './otr-search';
+import './otr-jobs';
 import './otr-status';
 import './otr-settings';
 import './otr-chunks';
 
-type Route = 'listen' | 'search' | 'status' | 'settings' | 'chunks';
+type Route = 'listen' | 'search' | 'jobs' | 'status' | 'settings' | 'chunks';
 
 export class OtrApp extends HTMLElement {
   private root: ShadowRoot;
@@ -32,6 +33,7 @@ export class OtrApp extends HTMLElement {
   private currentRoute(): Route {
     const p = window.location.pathname;
     if (p.startsWith('/search')) return 'search';
+    if (p.startsWith('/jobs')) return 'jobs';
     if (p.startsWith('/status')) return 'status';
     if (p.startsWith('/settings')) return 'settings';
     if (p.startsWith('/chunks')) return 'chunks';
@@ -88,6 +90,7 @@ export class OtrApp extends HTMLElement {
         <nav>
           <a href="/listen" data-route="/listen">Listen</a>
           <a href="/search" data-route="/search">Search</a>
+          <a href="/jobs" data-route="/jobs">Jobs</a>
           <a href="/status" data-route="/status">Status</a>
           <a href="/settings" data-route="/settings">Settings</a>
           <a href="/chunks" data-route="/chunks">Raw Chunks</a>
@@ -115,6 +118,8 @@ export class OtrApp extends HTMLElement {
     outlet.innerHTML = '';
     if (route === 'search') {
       outlet.appendChild(document.createElement('otr-search'));
+    } else if (route === 'jobs') {
+      outlet.appendChild(document.createElement('otr-jobs'));
     } else if (route === 'status') {
       outlet.appendChild(document.createElement('otr-status'));
     } else if (route === 'settings') {

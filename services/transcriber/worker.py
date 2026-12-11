@@ -212,17 +212,19 @@ class TranscriberWorker:
                     if blk:
                         f.write(blk)
 
-    def start_heartbeat(self, chunk_id: str) -> threading.Event:
+    def start_heartbeat(self, chunk_id: str, state: Dict[str, Any]) -> threading.Event:
         done = threading.Event()
 
         def beat() -> None:
-            while not done.wait(timeout=300):
+            while not done.wait(timeout=15):
                 try:
                     self.session.post(
                         f"{self.cfg.api_url}/api/worker/chunks/{chunk_id}/heartbeat",
                         json={
                             "worker_id": self.cfg.worker_id,
                             "extend_minutes": self.cfg.lease_minutes,
+                            "progress_pct": round(float(state.get("pct", 0.0)), 1),
+                            "stage": str(state.get("stage", "")),
                         },
                         timeout=15,
                     )
@@ -280,7 +282,8 @@ class TranscriberWorker:
             bool(prev_chunk),
         )
 
-        hb_done = self.start_heartbeat(chunk_id)
+        progress: Dict[str, Any] = {"pct": 2.0, "stage": "downloading"}
+        hb_done = self.start_heartbeat(chunk_id, progress)
         t0 = time.monotonic()
 
         try:
@@ -288,6 +291,8 @@ class TranscriberWorker:
                 tmp_dir = Path(tmp)
                 cur_file = tmp_dir / "current.ogg"
                 self.download_chunk(chunk_id, cur_file)
+                progress["pct"] = 5.0
+                progress["stage"] = "decoding"
                 cur_samples = decode_audio_to_f32(cur_file)
 
                 overlap_sec = 0.0
@@ -308,6 +313,8 @@ class TranscriberWorker:
                     combined = cur_samples
 
                 audio_sec = len(cur_samples) / SAMPLE_RATE
+                progress["pct"] = 8.0
+                progress["stage"] = "vad"
                 if len(combined) < SAMPLE_RATE // 2:
                     windows: List[Tuple[float, float]] = []
                 elif self.vad is not None:
@@ -321,10 +328,13 @@ class TranscriberWorker:
                     ]
 
                 speech_sec = sum(e - s for s, e in windows)
+                total_windows = len(windows)
                 segments: List[Dict[str, Any]] = []
-                for win_start, win_end in windows:
+                for idx, (win_start, win_end) in enumerate(windows, start=1):
                     if self.stop_event.is_set():
                         raise RuntimeError("worker stopping mid-chunk")
+                    progress["stage"] = f"transcribing {idx}/{total_windows}"
+                    progress["pct"] = 10.0 + (88.0 * (idx - 1) / max(total_windows, 1))
                     slice_f32 = combined[int(win_start * SAMPLE_RATE) : int(win_end * SAMPLE_RATE)]
                     if len(slice_f32) < SAMPLE_RATE // 4:
                         continue
@@ -342,13 +352,19 @@ class TranscriberWorker:
                             }
                         )
 
+            progress["pct"] = 99.0
+            progress["stage"] = "saving"
+            elapsed = time.monotonic() - t0
             resp = self.session.post(
                 f"{self.cfg.api_url}/api/worker/chunks/{chunk_id}/transcript",
-                json={"worker_id": self.cfg.worker_id, "segments": segments},
+                json={
+                    "worker_id": self.cfg.worker_id,
+                    "wall_sec": round(elapsed, 2),
+                    "segments": segments,
+                },
                 timeout=30,
             )
             resp.raise_for_status()
-            elapsed = time.monotonic() - t0
             log.info(
                 "Completed chunk=%s station=%s audio=%.1fs speech=%.1fs wall=%.1fs (%.2fx RT) segments=%d",
                 chunk_id,

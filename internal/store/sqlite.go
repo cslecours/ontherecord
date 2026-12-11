@@ -71,6 +71,7 @@ func (s *SQLiteStore) migrate(ctx context.Context) error {
 	}{
 		{1, "migrations/001_init.sql"},
 		{2, "migrations/002_milestone2.sql"},
+		{3, "migrations/003_job_metrics.sql"},
 	}
 
 	for _, m := range migrations {

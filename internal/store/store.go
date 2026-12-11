@@ -114,13 +114,61 @@ type ClaimedJob struct {
 	Language  string      `json:"language"`
 }
 
-// TranscriptionStats reports queue counts for observability.
+// TranscriptionStats reports queue counts, throughput, and ETA for observability.
 type TranscriptionStats struct {
-	Pending    int64 `json:"pending"`
-	Processing int64 `json:"processing"`
-	Done       int64 `json:"done"`
-	Failed     int64 `json:"failed"`
-	Segments   int64 `json:"segments"`
+	Pending         int64   `json:"pending"`
+	Processing      int64   `json:"processing"`
+	Done            int64   `json:"done"`
+	Failed          int64   `json:"failed"`
+	Segments        int64   `json:"segments"`
+	PendingAudioSec float64 `json:"pending_audio_sec"`
+	DoneAudioSec    float64 `json:"done_audio_sec"`
+	AvgSpeedRT      float64 `json:"avg_speed_rt"`
+	ETASec          float64 `json:"eta_sec"`
+	ChunksLastHour  int64   `json:"chunks_last_hour"`
+}
+
+// StationTranscriptionStats reports per-station transcription progress.
+type StationTranscriptionStats struct {
+	StationID       string  `json:"station_id"`
+	Pending         int64   `json:"pending"`
+	Processing      int64   `json:"processing"`
+	Done            int64   `json:"done"`
+	Failed          int64   `json:"failed"`
+	PendingAudioSec float64 `json:"pending_audio_sec"`
+	DoneAudioSec    float64 `json:"done_audio_sec"`
+	Segments        int64   `json:"segments"`
+}
+
+// TranscriptionJob exposes per-chunk transcription telemetry for the Jobs UI.
+type TranscriptionJob struct {
+	ID                    string     `json:"id"`
+	StationID             string     `json:"station_id"`
+	ShowID                string     `json:"show_id,omitempty"`
+	ShowName              string     `json:"show_name,omitempty"`
+	StartedAtUTC          time.Time  `json:"started_at_utc"`
+	EndedAtUTC            time.Time  `json:"ended_at_utc"`
+	DurationSec           float64    `json:"duration_sec"`
+	TranscriptStatus      string     `json:"transcript_status"`
+	ClaimedBy             string     `json:"claimed_by,omitempty"`
+	ClaimedAtUTC          *time.Time `json:"claimed_at_utc,omitempty"`
+	LeaseExpiresAtUTC     *time.Time `json:"lease_expires_at_utc,omitempty"`
+	TranscribedAtUTC      *time.Time `json:"transcribed_at_utc,omitempty"`
+	TranscribeDurationSec float64    `json:"transcribe_duration_sec"`
+	SpeedRT               float64    `json:"speed_rt"`
+	SegmentsCount         int        `json:"segments_count"`
+	Attempts              int        `json:"attempts"`
+	ProgressPct           float64    `json:"progress_pct"`
+	Stage                 string     `json:"stage,omitempty"`
+	Error                 string     `json:"error,omitempty"`
+}
+
+// JobFilter scopes ListTranscriptionJobs queries.
+type JobFilter struct {
+	Status    string // processing | done | failed | pending | "" (recent activity)
+	StationID string
+	Limit     int
+	Offset    int
 }
 
 // Store defines the metadata, settings, transcription queue, and search persistence interface.
@@ -150,12 +198,16 @@ type Store interface {
 	ListGlossary(ctx context.Context) ([]string, error)
 	ReplaceGlossary(ctx context.Context, terms []string) error
 
-	// Transcription queue & search
+	// Transcription queue, observability & search
 	ClaimNextTranscriptionJob(ctx context.Context, workerID string, lease time.Duration, defaultLang string) (*ClaimedJob, error)
-	HeartbeatTranscriptionJob(ctx context.Context, chunkID, workerID string, extend time.Duration) error
-	SaveTranscript(ctx context.Context, chunkID, workerID string, segments []TranscriptSegment) error
+	HeartbeatTranscriptionJob(ctx context.Context, chunkID, workerID string, extend time.Duration, progressPct float64, stage string) error
+	SaveTranscript(ctx context.Context, chunkID, workerID string, wallSec float64, segments []TranscriptSegment) error
 	FailTranscriptionJob(ctx context.Context, chunkID, workerID, errMsg string, retryable bool) error
 	TranscriptionStats(ctx context.Context) (TranscriptionStats, error)
+	ListStationTranscriptionStats(ctx context.Context) ([]StationTranscriptionStats, error)
+	ListTranscriptionJobs(ctx context.Context, filter JobFilter) ([]TranscriptionJob, error)
+	RetryTranscriptionJob(ctx context.Context, chunkID string) error
+	RetryFailedTranscriptionJobs(ctx context.Context) (int64, error)
 	ListTranscriptSegments(ctx context.Context, stationID string, startUTC, endUTC time.Time) ([]TranscriptSegment, error)
 	SearchTranscripts(ctx context.Context, filter SearchFilter) ([]SearchHit, error)
 }

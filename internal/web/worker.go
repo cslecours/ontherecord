@@ -68,8 +68,10 @@ func (s *Server) handleWorkerClaim(w http.ResponseWriter, r *http.Request) {
 }
 
 type heartbeatRequest struct {
-	WorkerID      string `json:"worker_id"`
-	ExtendMinutes int    `json:"extend_minutes"`
+	WorkerID      string   `json:"worker_id"`
+	ExtendMinutes int      `json:"extend_minutes"`
+	ProgressPct   *float64 `json:"progress_pct,omitempty"`
+	Stage         string   `json:"stage,omitempty"`
 }
 
 func (s *Server) handleWorkerHeartbeat(w http.ResponseWriter, r *http.Request) {
@@ -84,7 +86,11 @@ func (s *Server) handleWorkerHeartbeat(w http.ResponseWriter, r *http.Request) {
 	if req.ExtendMinutes > 0 && req.ExtendMinutes <= 180 {
 		extend = time.Duration(req.ExtendMinutes) * time.Minute
 	}
-	err := s.store.HeartbeatTranscriptionJob(r.Context(), chunkID, strings.TrimSpace(req.WorkerID), extend)
+	progress := -1.0
+	if req.ProgressPct != nil {
+		progress = *req.ProgressPct
+	}
+	err := s.store.HeartbeatTranscriptionJob(r.Context(), chunkID, strings.TrimSpace(req.WorkerID), extend, progress, req.Stage)
 	if errors.Is(err, store.ErrNotFound) {
 		http.Error(w, "job lease not found", http.StatusNotFound)
 		return
@@ -105,6 +111,7 @@ type submitSegment struct {
 
 type submitTranscriptRequest struct {
 	WorkerID string          `json:"worker_id"`
+	WallSec  float64         `json:"wall_sec,omitempty"`
 	Segments []submitSegment `json:"segments"`
 }
 
@@ -155,7 +162,7 @@ func (s *Server) handleWorkerSubmitTranscript(w http.ResponseWriter, r *http.Req
 		})
 	}
 
-	if err := s.store.SaveTranscript(r.Context(), chunkID, strings.TrimSpace(req.WorkerID), segs); err != nil {
+	if err := s.store.SaveTranscript(r.Context(), chunkID, strings.TrimSpace(req.WorkerID), req.WallSec, segs); err != nil {
 		http.Error(w, "save transcript failed: "+err.Error(), http.StatusInternalServerError)
 		return
 	}

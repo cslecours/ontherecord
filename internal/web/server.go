@@ -77,6 +77,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/clip", s.handleAPIClip)
 	s.mux.HandleFunc("GET /api/search", s.handleAPISearch)
 	s.mux.HandleFunc("GET /api/transcript", s.handleAPITranscript)
+	s.mux.HandleFunc("GET /api/jobs", s.handleAPIJobs)
+	s.mux.HandleFunc("POST /api/jobs/retry-failed", s.handleAPIRetryFailedJobs)
+	s.mux.HandleFunc("POST /api/jobs/{id}/retry", s.handleAPIRetryJob)
 
 	// DB-backed Settings (Option 1B)
 	s.mux.HandleFunc("GET /api/settings", s.handleAPIGetSettings)

@@ -59,14 +59,53 @@ func TestWorkerSearchTranscriptAndSettingsFlow(t *testing.T) {
 		t.Fatalf("expected 2 glossary terms, got %+v", claimed.Glossary)
 	}
 
-	// 4. Submit transcript segments
-	payload := `{"worker_id":"w1","segments":[{"start_sec":12.5,"end_sec":18.0,"text":"Entrevue avec François Legault au Centre Bell ce matin."}]}`
+	// 3b. Heartbeat with live progress and stage
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/worker/chunks/chunk-2/heartbeat", strings.NewReader(`{"worker_id":"w1","extend_minutes":30,"progress_pct":45.5,"stage":"transcribing 5/11"}`))
+	req.Header.Set("Authorization", "Bearer secret-worker-token")
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("heartbeat expected 204, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Verify active job telemetry appears in /api/jobs
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/jobs", nil)
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/jobs expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var jResp jobsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &jResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(jResp.Active) != 1 || jResp.Active[0].Stage != "transcribing 5/11" || jResp.Active[0].ProgressPct != 45.5 {
+		t.Fatalf("unexpected active jobs: %+v", jResp.Active)
+	}
+
+	// 4. Submit transcript segments with wall_sec
+	payload := `{"worker_id":"w1","wall_sec":360,"segments":[{"start_sec":12.5,"end_sec":18.0,"text":"Entrevue avec François Legault au Centre Bell ce matin."}]}`
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPost, "/api/worker/chunks/chunk-2/transcript", bytes.NewBufferString(payload))
 	req.Header.Set("Authorization", "Bearer secret-worker-token")
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("submit transcript expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 4b. Verify speed/ETA metrics in /api/jobs after completion
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/jobs?status=done", nil)
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/jobs?status=done expected 200, got %d", rec.Code)
+	}
+	var doneResp jobsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &doneResp); err != nil {
+		t.Fatal(err)
+	}
+	if doneResp.Summary.AvgSpeedRT < 2.4 || doneResp.Summary.ETASec <= 0 || len(doneResp.Jobs) != 1 || doneResp.Jobs[0].SegmentsCount != 1 {
+		t.Fatalf("unexpected jobs metrics: summary=%+v jobs=%+v", doneResp.Summary, doneResp.Jobs)
 	}
 
 	// 5. Accent-insensitive person search ("Francois Legault" matches "François Legault")

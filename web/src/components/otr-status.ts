@@ -1,4 +1,10 @@
-import { fetchStatus, formatBytes, formatDateTimeShort, type StatusResponse } from '../api';
+import {
+  fetchStatus,
+  formatBytes,
+  formatDateTimeShort,
+  formatHumanDuration,
+  type StatusResponse,
+} from '../api';
 import { esc, navigateTo } from '../dom';
 import { iconPlay } from '../icons';
 import { createSheet, sharedStyles } from '../shared-styles';
@@ -88,7 +94,10 @@ export class OtrStatus extends HTMLElement {
         </section>
 
         <section class="card">
-          <h2>Transcription Queue</h2>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;margin-bottom:0.85rem;">
+            <h2 style="margin:0;">Transcription Queue</h2>
+            <button class="btn sm" id="btn-open-jobs">Inspect Jobs →</button>
+          </div>
           <div class="stats-grid">
             <div>
               <div class="val green">${t.done.toLocaleString()}</div>
@@ -96,19 +105,19 @@ export class OtrStatus extends HTMLElement {
             </div>
             <div>
               <div class="val">${t.pending.toLocaleString()}</div>
-              <div class="lbl">Pending queue</div>
+              <div class="lbl">Pending (${formatHumanDuration(t.pending_audio_sec)} audio)</div>
             </div>
             <div>
               <div class="val ${t.processing > 0 ? 'amber' : ''}">${t.processing.toLocaleString()}</div>
               <div class="lbl">Processing now</div>
             </div>
             <div>
-              <div class="val ${t.failed > 0 ? 'red' : ''}">${t.failed.toLocaleString()}</div>
-              <div class="lbl">Failed chunks</div>
+              <div class="val">${t.avg_speed_rt && t.avg_speed_rt > 0 ? `${t.avg_speed_rt.toFixed(2)}× RT` : '—'}</div>
+              <div class="lbl">Avg speed &middot; ETA ${t.pending + t.processing === 0 ? 'caught up' : t.eta_sec && t.eta_sec > 0 ? `~${formatHumanDuration(t.eta_sec)}` : 'measuring…'}</div>
             </div>
             <div>
-              <div class="val">${t.segments.toLocaleString()}</div>
-              <div class="lbl">Searchable transcript segments</div>
+              <div class="val ${t.failed > 0 ? 'red' : ''}">${t.failed.toLocaleString()}</div>
+              <div class="lbl">Failed &middot; ${t.segments.toLocaleString()} segments</div>
             </div>
           </div>
           <div class="bar"><div class="fill green" style="width:${donePct.toFixed(1)}%"></div></div>
@@ -149,6 +158,10 @@ export class OtrStatus extends HTMLElement {
         </section>
       </div>
     `;
+
+    this.root.querySelector('#btn-open-jobs')?.addEventListener('click', () => {
+      navigateTo(this, '/jobs');
+    });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-listen]').forEach((btn) => {
       btn.addEventListener('click', () => {
