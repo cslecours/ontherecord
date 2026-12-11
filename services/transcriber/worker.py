@@ -31,7 +31,7 @@ import requests
 from huggingface_hub import snapshot_download
 
 from filters import FilterConfig, RawSegment, filter_segments
-from vad import SAMPLE_RATE, SileroVAD
+from vad import SAMPLE_RATE, PackedWindow, SileroVAD, pack_speech_windows
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -78,7 +78,7 @@ class WorkerConfig:
         default_model = (
             "mlx-community/whisper-large-v3-turbo"
             if self.backend == "mlx"
-            else "OpenVINO/whisper-large-v3-turbo-int4-ov"
+            else "OpenVINO/whisper-large-v3-turbo-int8-ov"
         )
         self.model_id = os.getenv("WHISPER_MODEL", default_model).strip()
         self.device = os.getenv(
@@ -88,14 +88,21 @@ class WorkerConfig:
 
         default_models_dir = "~/.cache/ontherecord-models" if is_remote_or_mac else "/models"
         self.models_dir = Path(os.path.expanduser(os.getenv("MODELS_DIR", default_models_dir)))
+        audio_dir_raw = os.getenv("AUDIO_DIR", "").strip()
+        self.audio_dir: Optional[Path] = (
+            Path(os.path.expanduser(audio_dir_raw)) if audio_dir_raw else None
+        )
 
         self.poll_sec = float(os.getenv("POLL_INTERVAL_SEC", "5" if is_remote_or_mac else "20"))
         self.lease_minutes = int(os.getenv("LEASE_MINUTES", "30"))
         self.max_load_avg = float(os.getenv("MAX_LOAD_AVG", "0" if is_remote_or_mac else "2.5"))
         self.overlap_sec = float(os.getenv("OVERLAP_SEC", "10"))
         self.enable_vad = os.getenv("ENABLE_VAD", "true").lower() in ("1", "true", "yes")
+        self.pack_vad_windows = os.getenv("PACK_VAD_WINDOWS", "true").lower() in ("1", "true", "yes")
+        self.vad_threads = max(1, int(os.getenv("VAD_THREADS", "2")))
         self.vad_threshold = float(os.getenv("VAD_THRESHOLD", "0.48"))
         self.vad_min_speech_sec = float(os.getenv("VAD_MIN_SPEECH_SEC", "0.45"))
+        self.max_new_tokens = max(64, int(os.getenv("MAX_NEW_TOKENS", "256")))
         extra_boilerplate = tuple(
             p.strip()
             for p in os.getenv("HALLUCINATION_PATTERNS", "").split("|")
@@ -289,8 +296,11 @@ class TranscriberWorker:
         if self.cfg.enable_vad:
             try:
                 self.cfg.models_dir.mkdir(parents=True, exist_ok=True)
-                self.vad = SileroVAD(self.cfg.models_dir / "silero_vad.onnx")
-                log.info("Silero VAD ONNX ready")
+                self.vad = SileroVAD(
+                    self.cfg.models_dir / "silero_vad.onnx",
+                    num_threads=self.cfg.vad_threads,
+                )
+                log.info("Silero VAD ONNX ready (threads=%d pack=%s)", self.cfg.vad_threads, self.cfg.pack_vad_windows)
             except Exception as exc:
                 log.warning("Silero VAD init failed (%s); falling back to fixed windows", exc)
                 self.vad = None
@@ -318,6 +328,19 @@ class TranscriberWorker:
                 for blk in resp.iter_content(chunk_size=65536):
                     if blk:
                         f.write(blk)
+
+    def resolve_chunk_file(self, chunk: Dict[str, Any], fallback_dst: Path) -> Path:
+        """Read directly from a read-only local AUDIO_DIR mount when present, else download via HTTP."""
+        if self.cfg.audio_dir is not None:
+            obj_key = str(chunk.get("object_key") or "").strip().lstrip("/")
+            if obj_key:
+                rel = Path(obj_key)
+                if not rel.is_absolute() and ".." not in rel.parts:
+                    candidate = self.cfg.audio_dir / rel
+                    if candidate.is_file():
+                        return candidate
+        self.download_chunk(chunk["id"], fallback_dst)
+        return fallback_dst
 
     def start_heartbeat(self, chunk_id: str, state: Dict[str, Any]) -> threading.Event:
         done = threading.Event()
@@ -419,16 +442,33 @@ class TranscriberWorker:
         gen_cfg.task = "transcribe"
         gen_cfg.language = language or "<|fr|>"
         gen_cfg.return_timestamps = True
+        # Force single-pass greedy decoding with capped tokens and no multi-temperature
+        # fallback retries (hallucinations on music/jingles are filtered post-decode).
+        for attr, val in (
+            ("num_beams", 1),
+            ("do_sample", False),
+            ("temperature", 0.0),
+            ("max_new_tokens", self.cfg.max_new_tokens),
+            ("condition_on_prev_tokens", False),
+            ("compression_ratio_threshold", None),
+            ("logprob_threshold", None),
+        ):
+            if hasattr(gen_cfg, attr):
+                try:
+                    setattr(gen_cfg, attr, val)
+                except Exception:
+                    pass
         if prompt:
             try:
                 gen_cfg.initial_prompt = prompt
             except Exception:
                 pass
 
+        pcm = np.ascontiguousarray(samples, dtype=np.float32)
         try:
-            res = self.pipe.generate(samples, gen_cfg)
+            res = self.pipe.generate(pcm, gen_cfg)
         except TypeError:
-            res = self.pipe.generate(samples.tolist(), gen_cfg)
+            res = self.pipe.generate(pcm.tolist(), gen_cfg)
 
         out = []
         chunks = getattr(res, "chunks", None) or []
@@ -475,8 +515,7 @@ class TranscriberWorker:
         try:
             with tempfile.TemporaryDirectory(prefix="otr-tx-") as tmp:
                 tmp_dir = Path(tmp)
-                cur_file = tmp_dir / "current.ogg"
-                self.download_chunk(chunk_id, cur_file)
+                cur_file = self.resolve_chunk_file(chunk, tmp_dir / "current.ogg")
                 progress["pct"] = 5.0
                 progress["stage"] = "decoding"
                 cur_samples = decode_audio_to_f32(cur_file)
@@ -484,8 +523,7 @@ class TranscriberWorker:
                 overlap_sec = 0.0
                 if prev_chunk and self.cfg.overlap_sec > 0:
                     try:
-                        prev_file = tmp_dir / "prev.ogg"
-                        self.download_chunk(prev_chunk["id"], prev_file)
+                        prev_file = self.resolve_chunk_file(prev_chunk, tmp_dir / "prev.ogg")
                         prev_tail = decode_audio_to_f32(prev_file, tail_sec=self.cfg.overlap_sec)
                         if len(prev_tail) > 0:
                             overlap_sec = len(prev_tail) / SAMPLE_RATE
@@ -502,9 +540,9 @@ class TranscriberWorker:
                 progress["pct"] = 8.0
                 progress["stage"] = "vad"
                 if len(combined) < SAMPLE_RATE // 2:
-                    windows: List[Tuple[float, float]] = []
+                    raw_spans: List[Tuple[float, float]] = []
                 elif self.vad is not None:
-                    windows = self.vad.detect_speech_windows(
+                    raw_spans = self.vad.detect_speech_windows(
                         combined,
                         threshold=self.cfg.vad_threshold,
                         min_speech_sec=self.cfg.vad_min_speech_sec,
@@ -512,25 +550,37 @@ class TranscriberWorker:
                 else:
                     # Fallback: 28s fixed windows.
                     total_s = len(combined) / SAMPLE_RATE
-                    windows = [
+                    raw_spans = [
                         (s, min(total_s, s + 28.0))
                         for s in np.arange(0.0, total_s, 28.0)
                     ]
 
-                speech_sec = sum(e - s for s, e in windows)
-                total_windows = len(windows)
+                speech_sec = sum(e - s for s, e in raw_spans)
+                if self.cfg.pack_vad_windows and self.vad is not None:
+                    packed_windows: List[PackedWindow] = pack_speech_windows(
+                        raw_spans, max_window_sec=29.0, separator_sec=0.25
+                    )
+                else:
+                    packed_windows = [
+                        pack_speech_windows([(s, e)], max_window_sec=29.0)[0]
+                        for s, e in raw_spans
+                        if e > s
+                    ]
+
+                total_windows = len(packed_windows)
                 raw_segments: List[RawSegment] = []
-                for idx, (win_start, win_end) in enumerate(windows, start=1):
+                for idx, pwin in enumerate(packed_windows, start=1):
                     if self.stop_event.is_set():
                         raise RuntimeError("worker stopping mid-chunk")
                     progress["stage"] = f"transcribing {idx}/{total_windows}"
                     progress["pct"] = 10.0 + (88.0 * (idx - 1) / max(total_windows, 1))
-                    slice_f32 = combined[int(win_start * SAMPLE_RATE) : int(win_end * SAMPLE_RATE)]
+                    slice_f32 = pwin.build_audio(combined, SAMPLE_RATE)
                     if len(slice_f32) < SAMPLE_RATE // 4:
                         continue
                     for seg in self.transcribe_window(slice_f32, language, prompt):
-                        abs_s = win_start + seg.start - overlap_sec
-                        abs_e = win_start + seg.end - overlap_sec
+                        orig_s, orig_e = pwin.map_segment(seg.start, seg.end)
+                        abs_s = orig_s - overlap_sec
+                        abs_e = orig_e - overlap_sec
                         midpoint = (abs_s + abs_e) / 2.0
                         if midpoint < 0.0:
                             continue  # belongs to previous chunk
@@ -571,11 +621,13 @@ class TranscriberWorker:
             )
             resp.raise_for_status()
             log.info(
-                "Completed chunk=%s station=%s audio=%.1fs speech=%.1fs wall=%.1fs (%.2fx RT) segments=%d filtered=%d",
+                "Completed chunk=%s station=%s audio=%.1fs speech=%.1fs spans=%d packed=%d wall=%.1fs (%.2fx RT) segments=%d filtered=%d",
                 chunk_id,
                 station_id,
                 audio_sec,
                 speech_sec,
+                len(raw_spans),
+                total_windows,
                 elapsed,
                 audio_sec / max(elapsed, 0.01),
                 len(segments),

@@ -26,7 +26,7 @@ COPY vad.py filters.py worker.py bench.py ./
 ENV PYTHONUNBUFFERED=1 \
     HF_HOME=/models/hf-cache \
     MODELS_DIR=/models \
-    WHISPER_MODEL=OpenVINO/whisper-large-v3-turbo-int4-ov \
+    WHISPER_MODEL=OpenVINO/whisper-large-v3-turbo-int8-ov \
     WHISPER_DEVICE=GPU
 
 USER 568:568
