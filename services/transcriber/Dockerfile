@@ -8,7 +8,9 @@ RUN apt-get update -qq \
     && apt-get upgrade -y -qq \
     && apt-get install -y --no-install-recommends -qq ffmpeg ca-certificates tzdata \
     && rm -rf /var/lib/apt/lists/* \
-    && /opt/venv/bin/pip install --no-cache-dir -q \
+    && /opt/venv/bin/pip install --no-cache-dir --upgrade -q \
+        "pip>=25.3" \
+        "setuptools>=78.1.1" \
         openvino-genai \
         onnxruntime \
         huggingface_hub \
