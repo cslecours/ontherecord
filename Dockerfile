@@ -8,7 +8,7 @@ COPY web/ ./
 RUN npm run build
 
 # Stage 2: Build static Go binary with embedded SPA assets
-FROM golang:1.26-alpine AS go-builder
+FROM golang:1.27-alpine AS go-builder
 
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -28,7 +28,7 @@ RUN CGO_ENABLED=0 go build \
     ./cmd/ontherecord
 
 # Stage 3: Minimal non-root runtime (Alpine + ffmpeg + single Go binary)
-FROM alpine:3.21
+FROM alpine:3.25
 
 RUN apk upgrade --no-cache \
     && apk add --no-cache ffmpeg tzdata ca-certificates \
