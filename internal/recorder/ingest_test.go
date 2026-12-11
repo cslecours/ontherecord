@@ -130,6 +130,36 @@ stations:
 	if want := "-segment_format ogg -segment_format_options page_duration=2000000:flush_packets=1"; !containsSubstr(joined, want) {
 		t.Fatalf("expected ffmpeg args to contain %q, got %q", want, joined)
 	}
+	if want := "-reconnect 1 -reconnect_streamed 1"; !containsSubstr(joined, want) {
+		t.Fatalf("expected non-HLS ffmpeg args to contain %q, got %q", want, joined)
+	}
+}
+
+func TestBuildFFmpegArgsOmitsReconnectStreamedForHLS(t *testing.T) {
+	cfg, err := config.Parse([]byte(`
+timezone: "America/Toronto"
+stations:
+  - id: "station-hls"
+    stream_url: "https://stream.example.invalid/live/master.m3u8"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved := "https://stream.example.invalid/live/adaptive_96/chunklist_ao.m3u8"
+	args := buildFFmpegArgs(cfg, cfg.Stations[0], resolved, "/tmp/staging/station-hls")
+	joined := ""
+	for i, a := range args {
+		if i > 0 {
+			joined += " "
+		}
+		joined += a
+	}
+	if containsSubstr(joined, "-reconnect_streamed") {
+		t.Fatalf("HLS ffmpeg args must not include -reconnect_streamed, got %q", joined)
+	}
+	if want := "-reconnect 1 -reconnect_on_network_error 1 -reconnect_delay_max 30"; !containsSubstr(joined, want) {
+		t.Fatalf("expected HLS ffmpeg args to contain %q, got %q", want, joined)
+	}
 }
 
 func containsSubstr(s, sub string) bool {

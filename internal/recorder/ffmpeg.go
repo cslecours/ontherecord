@@ -76,10 +76,26 @@ func buildFFmpegArgs(cfg *config.Config, st config.Station, inputURL, stationSta
 		args = append(args, "-headers", hb.String())
 	}
 
+	// Never pass -reconnect_streamed to HLS (.m3u8) inputs: when a CDN serves a
+	// playlist with Transfer-Encoding: chunked (no Content-Length), FFmpeg's HTTP
+	// layer mistakes end-of-playlist EOF for a dropped stream, re-fetching and
+	// appending the playlist ~15x so cur_seq_no jumps thousands of segments ahead
+	// of the live edge and stalls after the initial 3 segments.
+	if looksLikeHLS(inputURL) || looksLikeHLS(st.StreamURL) {
+		args = append(args,
+			"-reconnect", "1",
+			"-reconnect_on_network_error", "1",
+			"-reconnect_delay_max", "30",
+		)
+	} else {
+		args = append(args,
+			"-reconnect", "1",
+			"-reconnect_streamed", "1",
+			"-reconnect_delay_max", "30",
+		)
+	}
+
 	args = append(args,
-		"-reconnect", "1",
-		"-reconnect_streamed", "1",
-		"-reconnect_delay_max", "30",
 		"-rw_timeout", "30000000",
 		"-i", inputURL,
 		"-map", "0:a:0",
