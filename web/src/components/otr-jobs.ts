@@ -11,47 +11,9 @@ import {
 } from '../lib/format';
 import { isAbortError } from '../lib/http';
 import { createSheet, sharedStyles } from '../shared-styles';
+import jobsCSS from './otr-jobs.css?inline';
 
-const jobsSheet = createSheet(`
-  .active-list { display: grid; gap: 0.75rem; }
-  .active-card {
-    background: rgba(245, 158, 11, 0.08);
-    border: 1px solid rgba(245, 158, 11, 0.42);
-    border-radius: 10px;
-    padding: 0.85rem 1rem;
-    display: grid;
-    gap: 0.5rem;
-  }
-  .active-top {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.5rem;
-  }
-  .active-title { font-weight: 700; color: var(--text-strong, #f8fafc); font-size: 0.95rem; }
-  .active-sub { font-size: 0.82rem; color: var(--muted, #8c96ad); font-variant-numeric: tabular-nums; }
-
-  .mini-bar { width: 110px; height: 7px; background: var(--bar-track, #1f2737); border-radius: 999px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 0.45rem; }
-  .tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
-  .tab {
-    background: var(--surface-pill, #101520);
-    border: 1px solid var(--border, #262f42);
-    color: var(--muted, #8c96ad);
-    border-radius: 8px;
-    padding: 0.34rem 0.68rem;
-    font: inherit;
-    font-size: 0.8rem;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .tab:hover { color: var(--text, #e8ecf5); border-color: var(--border-hover, #3b4c6e); }
-  .tab.active { background: rgba(96, 165, 250, 0.18); border-color: var(--accent, #60a5fa); color: #fff; }
-  .clickable { cursor: pointer; }
-  .clickable:hover td { background: rgba(96, 165, 250, 0.06); }
-  .mono { font-variant-numeric: tabular-nums; }
-  .toast { font-size: 0.82rem; min-height: 1.2em; }
-`);
+const jobsSheet = createSheet(jobsCSS);
 
 export class OtrJobs extends OtrElement {
   private stopPoll: (() => void) | null = null;

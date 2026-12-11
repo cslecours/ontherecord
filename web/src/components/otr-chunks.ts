@@ -5,12 +5,9 @@ import { OtrElement } from '../lib/element';
 import { formatBytes, formatDateTimeShort, formatDuration } from '../lib/format';
 import { isAbortError } from '../lib/http';
 import { createSheet, sharedStyles } from '../shared-styles';
+import chunksCSS from './otr-chunks.css?inline';
 
-const chunksSheet = createSheet(`
-  form { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; }
-  label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.78rem; color: var(--muted, #8c96ad); }
-  .partial { color: var(--amber, #f59e0b); font-size: 0.72rem; font-weight: 700; margin-left: 0.35rem; }
-`);
+const chunksSheet = createSheet(chunksCSS);
 
 export class OtrChunks extends OtrElement {
   private stations: StationView[] = [];

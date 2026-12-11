@@ -10,78 +10,9 @@ import { iconDownload, iconPlus, iconTrash, iconUpload } from '../icons';
 import { OtrElement } from '../lib/element';
 import { isAbortError } from '../lib/http';
 import { createSheet, sharedStyles } from '../shared-styles';
+import settingsCSS from './otr-settings.css?inline';
 
-const settingsSheet = createSheet(`
-  .feedback { min-height: 1.25rem; font-size: 0.84rem; }
-  textarea.glossary-box {
-    width: 100%;
-    min-height: 140px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 0.85rem;
-    line-height: 1.45;
-    resize: vertical;
-  }
-  .station-list { display: grid; gap: 0.9rem; }
-  .station-card {
-    background: var(--surface-card-inner, #0f141e);
-    border: 1px solid var(--border, #262f42);
-    border-radius: 10px;
-    padding: 0.95rem 1rem;
-  }
-  .station-top {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.6rem;
-    margin-bottom: 0.75rem;
-  }
-  .station-title { font-weight: 700; font-size: 0.98rem; color: var(--text-strong, #f8fafc); }
-  .field-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-    gap: 0.65rem;
-    margin-bottom: 0.75rem;
-  }
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-    font-size: 0.73rem;
-    color: var(--muted, #8c96ad);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    font-weight: 600;
-  }
-  .field input, .field select {
-    text-transform: none;
-    letter-spacing: normal;
-    font-weight: 400;
-  }
-  .field.wide { grid-column: span 2; }
-  @media (max-width: 720px) { .field.wide { grid-column: span 1; } }
-  .checks { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin-bottom: 0.85rem; }
-  .check {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    font-size: 0.85rem;
-    cursor: pointer;
-    color: var(--text-soft, #cbd5e1);
-  }
-  .shows-box {
-    margin-top: 0.6rem;
-    padding-top: 0.65rem;
-    border-top: 1px solid var(--border, #262f42);
-  }
-  .shows-table input[type="text"], .shows-table input[type="time"] {
-    width: 100%;
-    padding: 0.3rem 0.45rem;
-    font-size: 0.82rem;
-  }
-  .shows-table th, .shows-table td { padding: 0.38rem 0.35rem; }
-  input[type="file"] { display: none; }
-`);
+const settingsSheet = createSheet(settingsCSS);
 
 export class OtrSettings extends OtrElement {
   private stations: StationConfig[] = [];

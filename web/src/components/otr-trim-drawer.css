@@ -1,0 +1,43 @@
+:host {
+  display: none;
+}
+:host([open]) {
+  display: block;
+}
+.trim-drawer {
+  padding: 0.7rem 0.85rem;
+  margin-bottom: 0.15rem;
+  background: rgba(245, 158, 11, 0.09);
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  border-radius: 10px;
+}
+.trim-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+.trim-point {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.trim-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.trim-label {
+  font-size: 0.7rem;
+  color: var(--amber-soft, #fbbf24);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 700;
+}
+.trim-val {
+  font-size: 1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-strong, #f8fafc);
+}

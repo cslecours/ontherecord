@@ -4,76 +4,10 @@ import { OtrElement } from '../lib/element';
 import { formatClock } from '../lib/format';
 import { playerController } from '../player-controller';
 import { createSheet, sharedStyles } from '../shared-styles';
+import playerViewCSS from './otr-player.css?inline';
 import './otr-transcript';
 
-const playerViewSheet = createSheet(`
-  .controls-card {
-    display: grid;
-    gap: 0.75rem;
-  }
-  .controls-top {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.75rem;
-  }
-  .station-bar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.45rem;
-  }
-  .station-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.42rem;
-    background: var(--surface-2, #1b2230);
-    border: 1px solid var(--border, #262f42);
-    border-radius: 999px;
-    padding: 0.38rem 0.8rem;
-    cursor: pointer;
-    font: inherit;
-    font-size: 0.85rem;
-    font-weight: 500;
-    color: var(--text, #e8ecf5);
-    transition: border-color 0.12s, background 0.12s;
-  }
-  .station-pill:hover { border-color: var(--border-hover, #3b4c6e); }
-  .station-pill.active {
-    background: rgba(96, 165, 250, 0.18);
-    border-color: var(--accent, #60a5fa);
-    color: #fff;
-  }
-  .dot { width: 8px; height: 8px; border-radius: 999px; background: #475569; }
-  .dot.rec { background: var(--green, #22c55e); box-shadow: 0 0 6px var(--green, #22c55e); }
-
-  .date-controls {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.42rem;
-    align-items: center;
-  }
-  .shows-bar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-    padding-top: 0.65rem;
-    border-top: 1px solid rgba(38, 47, 66, 0.7);
-  }
-  .shows-bar:empty { display: none; }
-  .show-pill {
-    background: var(--surface-pill, #101520);
-    border: 1px solid var(--border, #262f42);
-    border-radius: 8px;
-    padding: 0.28rem 0.62rem;
-    font: inherit;
-    font-size: 0.78rem;
-    color: var(--text-soft, #cbd5e1);
-    cursor: pointer;
-    transition: border-color 0.12s, color 0.12s;
-  }
-  .show-pill:hover { border-color: var(--accent, #60a5fa); color: #fff; }
-`);
+const playerViewSheet = createSheet(playerViewCSS);
 
 export class OtrPlayer extends OtrElement {
   private lastStationsRef: readonly StationView[] | null = null;

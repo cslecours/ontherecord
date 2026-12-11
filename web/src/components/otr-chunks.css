@@ -1,0 +1,19 @@
+form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: end;
+}
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.78rem;
+  color: var(--muted, #8c96ad);
+}
+.partial {
+  color: var(--amber, #f59e0b);
+  font-size: 0.72rem;
+  font-weight: 700;
+  margin-left: 0.35rem;
+}

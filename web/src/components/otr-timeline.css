@@ -1,0 +1,199 @@
+:host {
+  display: block;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.wrap {
+  position: relative;
+  padding-top: 26px;
+}
+.tooltip {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  background: #0b0e14;
+  border: 1px solid #334155;
+  color: #f1f5f9;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.1s;
+  z-index: 20;
+}
+.tooltip.visible {
+  opacity: 1;
+}
+.track {
+  position: relative;
+  height: 56px;
+  background: var(--surface-deep, #0e131d);
+  border: 1px solid var(--border, #262f42);
+  border-radius: 10px;
+  cursor: pointer;
+  overflow: visible;
+  touch-action: none;
+}
+.segments {
+  position: absolute;
+  inset: 0;
+  border-radius: 9px;
+  overflow: hidden;
+}
+.seg {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  border-radius: 3px;
+  opacity: 0.85;
+  pointer-events: none;
+}
+.playhead {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  background: var(--text-strong, #f8fafc);
+  box-shadow: 0 0 8px rgba(248, 250, 252, 0.8);
+  pointer-events: none;
+  z-index: 12;
+  display: none;
+}
+.playhead::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--text-strong, #f8fafc);
+}
+.hover-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.35);
+  pointer-events: none;
+  display: none;
+  z-index: 9;
+}
+.trim-box {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  background: var(--amber-dim, rgba(245, 158, 11, 0.24));
+  border-top: 2px solid var(--amber, #f59e0b);
+  border-bottom: 2px solid var(--amber, #f59e0b);
+  z-index: 14;
+  display: none;
+  cursor: grab;
+}
+.trim-box:active {
+  cursor: grabbing;
+}
+.trim-handle {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 14px;
+  background: var(--amber, #f59e0b);
+  cursor: ew-resize;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 16;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+.track:focus-visible,
+.trim-handle:focus-visible {
+  outline: 2px solid var(--accent, #60a5fa);
+  outline-offset: 2px;
+}
+.trim-handle::after {
+  content: "";
+  width: 2px;
+  height: 18px;
+  background: #1c1917;
+  border-radius: 1px;
+}
+.trim-left {
+  left: -14px;
+  border-radius: 6px 0 0 6px;
+}
+.trim-right {
+  right: -14px;
+  border-radius: 0 6px 6px 0;
+}
+.ticks {
+  position: relative;
+  height: 22px;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--muted, #8c96ad);
+  font-variant-numeric: tabular-nums;
+}
+.tick {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.tick::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  width: 1px;
+  height: 4px;
+  background: #334155;
+}
+:host([compact]) .wrap {
+  padding-top: 0;
+}
+:host([compact]) .tooltip {
+  top: -28px;
+  z-index: 30;
+}
+:host([compact]) .track {
+  height: 28px;
+  border-radius: 7px;
+}
+:host([compact]) .segments {
+  border-radius: 6px;
+}
+:host([compact]) .seg {
+  top: 4px;
+  bottom: 4px;
+  border-radius: 2px;
+}
+:host([compact]) .playhead {
+  top: -3px;
+  bottom: -3px;
+}
+:host([compact]) .playhead::before {
+  top: -3px;
+  left: -3px;
+  width: 8px;
+  height: 8px;
+}
+:host([compact]) .trim-handle {
+  width: 12px;
+}
+:host([compact]) .trim-handle::after {
+  height: 12px;
+}
+:host([compact]) .trim-left {
+  left: -12px;
+}
+:host([compact]) .trim-right {
+  right: -12px;
+}
+:host([compact]) .ticks {
+  height: 16px;
+  margin-top: 2px;
+  font-size: 10px;
+}
