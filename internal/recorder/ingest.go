@@ -19,30 +19,33 @@ import (
 )
 
 const (
-	partSuffix            = ".part.ogg"
-	partTimestampLayout   = "20060102T150405Z"
-	defaultMinChunkSec    = 5.0
-	closedFileQuietWindow = 2 * time.Second
+	partSuffix                 = ".part.ogg"
+	partTimestampLayout        = "20060102T150405Z"
+	defaultMinChunkSec         = 5.0
+	defaultFinalizeMinChunkSec = 1.0
+	closedFileQuietWindow      = 2 * time.Second
 )
 
 type durationProber func(ctx context.Context, filePath string) (float64, error)
 
 type ingester struct {
-	cfg         *config.Config
-	backend     storage.Backend
-	store       store.Store
-	log         *slog.Logger
-	probeDur    durationProber
-	minChunkSec float64
+	cfg                 *config.Config
+	backend             storage.Backend
+	store               store.Store
+	log                 *slog.Logger
+	probeDur            durationProber
+	minChunkSec         float64
+	finalizeMinChunkSec float64
 }
 
 func newIngester(cfg *config.Config, backend storage.Backend, st store.Store, log *slog.Logger) *ingester {
 	return &ingester{
-		cfg:         cfg,
-		backend:     backend,
-		store:       st,
-		log:         log,
-		minChunkSec: defaultMinChunkSec,
+		cfg:                 cfg,
+		backend:             backend,
+		store:               st,
+		log:                 log,
+		minChunkSec:         defaultMinChunkSec,
+		finalizeMinChunkSec: defaultFinalizeMinChunkSec,
 		probeDur: func(ctx context.Context, filePath string) (float64, error) {
 			return probeDurationSec(ctx, cfg.Encoding.FFprobePath, filePath)
 		},
@@ -126,7 +129,11 @@ func (ing *ingester) ingestDir(ctx context.Context, st config.Station, stationSt
 			}
 		}
 
-		if durSec < ing.minChunkSec {
+		minSec := ing.minChunkSec
+		if finalizeAll && ing.finalizeMinChunkSec > 0 && ing.finalizeMinChunkSec < minSec {
+			minSec = ing.finalizeMinChunkSec
+		}
+		if durSec < minSec {
 			ing.log.Debug("discarding tiny partial chunk",
 				"station", st.ID, "file", name, "duration_sec", durSec, "size_bytes", info.Size())
 			_ = os.Remove(fullPath)

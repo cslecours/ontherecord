@@ -24,10 +24,16 @@ type StreamAlertHook interface {
 	NotifyStreamRecovered(ctx context.Context, stationID, stationName string, downDur time.Duration)
 }
 
+const (
+	recoverSubdirName            = ".recover"
+	defaultStationSyncPollPeriod = 30 * time.Second
+)
+
 type stationRunner struct {
 	mu      sync.RWMutex
 	station config.Station
 	sig     string
+	cfgHash string
 	cancel  context.CancelFunc
 	done    chan struct{}
 }
@@ -38,28 +44,58 @@ func (r *stationRunner) current() config.Station {
 	return r.station
 }
 
-func (r *stationRunner) update(st config.Station) {
+func (r *stationRunner) update(st config.Station, cfgHash string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.cfgHash == cfgHash {
+		return false
+	}
 	r.station = st
+	r.cfgHash = cfgHash
+	return true
 }
 
 // streamSignature hashes the fields that require restarting an active ffmpeg process.
 func streamSignature(st config.Station) string {
-	hdr, _ := json.Marshal(st.Headers)
-	return fmt.Sprintf("%s|%d|%d|%s", st.StreamURL, st.BitrateKbps, st.Channels, string(hdr))
+	hdr := "{}"
+	if len(st.Headers) > 0 {
+		if b, err := json.Marshal(st.Headers); err == nil {
+			hdr = string(b)
+		}
+	}
+	return fmt.Sprintf("%s|%d|%d|%s", st.StreamURL, st.BitrateKbps, st.Channels, hdr)
+}
+
+// stationConfigDigest serializes the normalized station definition so periodic DB polls
+// can detect no-ops without noisy logs or redundant updates (even if nil vs empty slices/maps differ).
+func stationConfigDigest(st config.Station) string {
+	en := st.IsEnabled()
+	tr := st.ShouldTranscribe()
+	norm := st
+	norm.Enabled = &en
+	norm.Transcribe = &tr
+	if len(norm.Headers) == 0 {
+		norm.Headers = nil
+	}
+	if len(norm.Shows) == 0 {
+		norm.Shows = nil
+	}
+	b, _ := json.Marshal(norm)
+	return string(b)
 }
 
 // Manager supervises all configured radio stations concurrently and supports
 // live station/schedule reloads from the DB without restarting the container.
 type Manager struct {
-	cfg      *config.Config
-	backend  storage.Backend
-	store    store.Store
-	alerts   StreamAlertHook
-	log      *slog.Logger
-	ingester *ingester
+	cfg              *config.Config
+	backend          storage.Backend
+	store            store.Store
+	alerts           StreamAlertHook
+	log              *slog.Logger
+	ingester         *ingester
+	syncPollInterval time.Duration
 
+	applyMu sync.Mutex
 	mu      sync.Mutex
 	runCtx  context.Context
 	runners map[string]*stationRunner
@@ -70,31 +106,94 @@ func NewManager(cfg *config.Config, backend storage.Backend, st store.Store, ale
 		log = slog.Default()
 	}
 	return &Manager{
-		cfg:      cfg,
-		backend:  backend,
-		store:    st,
-		alerts:   alerts,
-		log:      log,
-		ingester: newIngester(cfg, backend, st, log),
-		runners:  make(map[string]*stationRunner),
+		cfg:              cfg,
+		backend:          backend,
+		store:            st,
+		alerts:           alerts,
+		log:              log,
+		ingester:         newIngester(cfg, backend, st, log),
+		syncPollInterval: defaultStationSyncPollPeriod,
+		runners:          make(map[string]*stationRunner),
 	}
 }
 
-// RecoverStaging salvages any leftover *.part.ogg files from an abrupt shutdown.
+// RecoverStaging synchronously salvages any leftover *.part.ogg files from an abrupt shutdown.
 func (m *Manager) RecoverStaging(ctx context.Context, stations []config.Station) {
+	pending := m.stageRecoveryFiles(stations)
+	m.ingestStagedRecovery(ctx, pending)
+}
+
+// stageRecoveryFiles atomically moves leftover *.part.ogg files out of each station's
+// live staging directory into a dedicated .recover subdirectory. This completes in <1ms
+// so ffmpeg can start immediately while ffprobe/hashing/DB ingestion runs in the background.
+func (m *Manager) stageRecoveryFiles(stations []config.Station) []config.Station {
+	var pending []config.Station
 	for _, st := range stations {
 		dir := filepath.Join(m.cfg.Storage.StagingPath, st.ID)
-		count, _ := m.ingester.ingestDir(ctx, st, dir, true)
+		recoverDir := filepath.Join(dir, recoverSubdirName)
+
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		moved := 0
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), partSuffix) {
+				continue
+			}
+			if moved == 0 {
+				if err := os.MkdirAll(recoverDir, 0o755); err != nil {
+					m.log.Warn("failed to create staging recovery dir", "station", st.ID, "err", err)
+					break
+				}
+			}
+			src := filepath.Join(dir, e.Name())
+			dst := filepath.Join(recoverDir, e.Name())
+			if err := os.Rename(src, dst); err != nil {
+				m.log.Warn("failed to move partial chunk to recovery dir", "station", st.ID, "file", e.Name(), "err", err)
+				continue
+			}
+			moved++
+		}
+
+		if moved > 0 || hasPartFiles(recoverDir) {
+			pending = append(pending, st)
+		}
+	}
+	return pending
+}
+
+func hasPartFiles(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), partSuffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Manager) ingestStagedRecovery(ctx context.Context, stations []config.Station) {
+	for _, st := range stations {
+		if ctx.Err() != nil {
+			return
+		}
+		recoverDir := filepath.Join(m.cfg.Storage.StagingPath, st.ID, recoverSubdirName)
+		count, _ := m.ingester.ingestDir(ctx, st, recoverDir, true)
 		if count > 0 {
 			m.log.Info("recovered partial chunks on startup", "station", st.ID, "count", count)
 		}
+		_ = os.Remove(recoverDir) // removes only if empty
 	}
 }
 
-// Run recovers staged files, spawns supervisors for initialStations, and waits
-// for graceful shutdown when ctx is cancelled.
+// Run stages leftover files for background recovery, spawns supervisors for initialStations
+// immediately, watches the store for live station updates, and waits for graceful shutdown.
 func (m *Manager) Run(ctx context.Context, initialStations []config.Station) {
-	m.RecoverStaging(ctx, initialStations)
+	pendingRecovery := m.stageRecoveryFiles(initialStations)
 
 	m.mu.Lock()
 	m.runCtx = ctx
@@ -102,7 +201,25 @@ func (m *Manager) Run(ctx context.Context, initialStations []config.Station) {
 
 	m.ApplyStations(initialStations)
 
+	var bgWG sync.WaitGroup
+
+	if len(pendingRecovery) > 0 {
+		bgWG.Add(1)
+		go func() {
+			defer bgWG.Done()
+			m.ingestStagedRecovery(ctx, pendingRecovery)
+		}()
+	}
+
+	bgWG.Add(1)
+	go func() {
+		defer bgWG.Done()
+		m.watchStationUpdates(ctx)
+	}()
+
 	<-ctx.Done()
+
+	bgWG.Wait()
 
 	// Wait for all active station supervisors to flush and exit cleanly.
 	m.mu.Lock()
@@ -117,15 +234,70 @@ func (m *Manager) Run(ctx context.Context, initialStations []config.Station) {
 	}
 }
 
+func (m *Manager) watchStationUpdates(ctx context.Context) {
+	var watcherWG sync.WaitGroup
+	if watcher, ok := m.store.(store.StationChangeWatcher); ok {
+		watcherWG.Add(1)
+		go func() {
+			defer watcherWG.Done()
+			if err := watcher.WatchStationChanges(ctx, func() {
+				m.syncStationsFromStore(ctx, "notify")
+			}); err != nil && ctx.Err() == nil {
+				m.log.Warn("station change listener exited", "err", err)
+			}
+		}()
+	}
+
+	pollInterval := m.syncPollInterval
+	if pollInterval <= 0 {
+		pollInterval = defaultStationSyncPollPeriod
+	}
+	ticker := time.NewTicker(pollInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			watcherWG.Wait()
+			return
+		case <-ticker.C:
+			m.syncStationsFromStore(ctx, "poll")
+		}
+	}
+}
+
+func (m *Manager) syncStationsFromStore(ctx context.Context, trigger string) {
+	loadCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	stations, err := m.store.ListStations(loadCtx)
+	if err != nil {
+		if ctx.Err() == nil {
+			m.log.Warn("failed to reload stations from store", "trigger", trigger, "err", err)
+		}
+		return
+	}
+	if changed := m.applyStations(stations); changed {
+		m.log.Info("reconciled stations from store", "trigger", trigger, "count", len(stations))
+	}
+}
+
 // ApplyStations reconciles running station goroutines with the latest station list
 // from the database (starting new stations, updating schedules in place, restarting
 // stations whose stream URL/encoding changed, and stopping removed stations).
 func (m *Manager) ApplyStations(stations []config.Station) {
+	m.applyStations(stations)
+}
+
+func (m *Manager) applyStations(stations []config.Station) bool {
+	m.applyMu.Lock()
+	defer m.applyMu.Unlock()
+
 	m.mu.Lock()
 	parentCtx := m.runCtx
 	if parentCtx == nil || parentCtx.Err() != nil {
 		m.mu.Unlock()
-		return
+		return false
 	}
 
 	desired := make(map[string]config.Station, len(stations))
@@ -133,6 +305,7 @@ func (m *Manager) ApplyStations(stations []config.Station) {
 		desired[st.ID] = st
 	}
 
+	changed := false
 	var toStop []*stationRunner
 	for id, runner := range m.runners {
 		newSt, keep := desired[id]
@@ -140,6 +313,7 @@ func (m *Manager) ApplyStations(stations []config.Station) {
 			runner.cancel()
 			toStop = append(toStop, runner)
 			delete(m.runners, id)
+			changed = true
 			continue
 		}
 		if runner.sig != streamSignature(newSt) {
@@ -147,16 +321,20 @@ func (m *Manager) ApplyStations(stations []config.Station) {
 			runner.cancel()
 			toStop = append(toStop, runner)
 			delete(m.runners, id)
+			changed = true
 			continue
 		}
 		// Schedule / name / enabled updates apply seamlessly in-place.
-		runner.update(newSt)
+		if runner.update(newSt, stationConfigDigest(newSt)) {
+			changed = true
+		}
 	}
 
 	var toStart []config.Station
 	for _, st := range stations {
 		if _, exists := m.runners[st.ID]; !exists {
 			toStart = append(toStart, st)
+			changed = true
 		}
 	}
 	m.mu.Unlock()
@@ -169,13 +347,17 @@ func (m *Manager) ApplyStations(stations []config.Station) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.runCtx == nil || m.runCtx.Err() != nil {
-		return
+		return changed
 	}
 	for _, st := range toStart {
+		if _, exists := m.runners[st.ID]; exists {
+			continue
+		}
 		stCtx, cancel := context.WithCancel(m.runCtx)
 		runner := &stationRunner{
 			station: st,
 			sig:     streamSignature(st),
+			cfgHash: stationConfigDigest(st),
 			cancel:  cancel,
 			done:    make(chan struct{}),
 		}
@@ -185,6 +367,7 @@ func (m *Manager) ApplyStations(stations []config.Station) {
 			m.superviseStation(stCtx, r)
 		}(runner)
 	}
+	return changed
 }
 
 func (m *Manager) superviseStation(ctx context.Context, runner *stationRunner) {

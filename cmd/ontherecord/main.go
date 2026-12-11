@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -81,6 +82,7 @@ func runServe(args []string) int {
 	fs.SetOutput(os.Stderr)
 	configPath := fs.String("config", "/etc/ontherecord/config.yaml", "Path to declarative YAML config")
 	logLevel := fs.String("log-level", "info", "Log level: debug, info, warn, error")
+	roleFlag := fs.String("role", "all", "Process role: all, web, or recorder")
 
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -88,6 +90,16 @@ func runServe(args []string) int {
 		}
 		return 2
 	}
+
+	role := strings.ToLower(strings.TrimSpace(*roleFlag))
+	switch role {
+	case "all", "web", "recorder":
+	default:
+		fmt.Fprintf(os.Stderr, "invalid --role %q (expected all, web, or recorder)\n", *roleFlag)
+		return 2
+	}
+	runWeb := role == "all" || role == "web"
+	runRecorder := role == "all" || role == "recorder"
 
 	logger := newLogger(*logLevel)
 
@@ -100,7 +112,11 @@ func runServe(args []string) int {
 	initCtx, initCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer initCancel()
 
-	backend, err := storage.NewLocalFS(cfg.Storage.Path, cfg.Storage.StagingPath)
+	stagingPath := ""
+	if runRecorder {
+		stagingPath = cfg.Storage.StagingPath
+	}
+	backend, err := storage.NewLocalFS(cfg.Storage.Path, stagingPath)
 	if err != nil {
 		logger.Error("failed to initialize storage backend", "err", err)
 		return 1
@@ -114,7 +130,7 @@ func runServe(args []string) int {
 	defer st.Close()
 
 	// Automatic one-time SQLite migration into PostgreSQL when migrating from Milestone 1.
-	if cfg.Database.Driver == "postgres" && cfg.Database.Path != "" {
+	if runWeb && cfg.Database.Driver == "postgres" && cfg.Database.Path != "" {
 		if _, statErr := os.Stat(cfg.Database.Path); statErr == nil {
 			stats, sErr := st.StorageStats(initCtx)
 			if sErr == nil && stats.ActiveChunks == 0 && stats.DeletedChunks == 0 {
@@ -152,6 +168,7 @@ func runServe(args []string) int {
 
 	logger.Info("starting ontherecord",
 		"version", version,
+		"role", role,
 		"db_driver", cfg.Database.Driver,
 		"timezone", cfg.Timezone,
 		"stations", len(stations),
@@ -159,25 +176,41 @@ func runServe(args []string) int {
 		"listen", cfg.Server.ListenAddr,
 	)
 
-	alertMgr := alerts.NewManager(cfg.Alerts, st, nil, logger)
-	sweeper := storage.NewRetentionSweeper(
-		backend, st,
-		cfg.SoftCapBytes(), cfg.LowWatermarkBytes(),
-		cfg.Storage.RetentionInterval,
-		alertMgr, logger,
+	var (
+		sweeper *storage.RetentionSweeper
+		recMgr  *recorder.Manager
+		handler http.Handler
 	)
-	recMgr := recorder.NewManager(cfg, backend, st, alertMgr, logger)
 
-	webSrv, err := web.NewServer(cfg, st, backend, logger)
-	if err != nil {
-		logger.Error("failed to initialize web server", "err", err)
-		return 1
+	if runRecorder {
+		alertMgr := alerts.NewManager(cfg.Alerts, st, nil, logger)
+		sweeper = storage.NewRetentionSweeper(
+			backend, st,
+			cfg.SoftCapBytes(), cfg.LowWatermarkBytes(),
+			cfg.Storage.RetentionInterval,
+			alertMgr, logger,
+		)
+		recMgr = recorder.NewManager(cfg, backend, st, alertMgr, logger)
 	}
-	webSrv.SetStationsReloadCallback(recMgr.ApplyStations)
+
+	if runWeb {
+		webSrv, err := web.NewServer(cfg, st, backend, logger)
+		if err != nil {
+			logger.Error("failed to initialize web server", "err", err)
+			return 1
+		}
+		webSrv.SetReadOnlyStorage(!runRecorder)
+		if recMgr != nil {
+			webSrv.SetStationsReloadCallback(recMgr.ApplyStations)
+		}
+		handler = webSrv.Handler()
+	} else {
+		handler = newRecorderHealthHandler(cfg, st)
+	}
 
 	httpServer := &http.Server{
 		Addr:              cfg.Server.ListenAddr,
-		Handler:           webSrv.Handler(),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -186,21 +219,23 @@ func runServe(args []string) int {
 
 	var wg sync.WaitGroup
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		sweeper.Run(ctx)
-	}()
+	if runRecorder {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sweeper.Run(ctx)
+		}()
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		recMgr.Run(ctx, stations)
-	}()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			recMgr.Run(ctx, stations)
+		}()
+	}
 
 	httpErrCh := make(chan error, 1)
 	go func() {
-		logger.Info("HTTP server listening", "addr", cfg.Server.ListenAddr)
+		logger.Info("HTTP server listening", "addr", cfg.Server.ListenAddr, "role", role)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			httpErrCh <- err
 		}
@@ -209,7 +244,11 @@ func runServe(args []string) int {
 
 	select {
 	case <-ctx.Done():
-		logger.Info("shutdown signal received, flushing active recordings")
+		if runRecorder {
+			logger.Info("shutdown signal received, flushing active recordings")
+		} else {
+			logger.Info("shutdown signal received, draining HTTP server")
+		}
 	case err := <-httpErrCh:
 		if err != nil {
 			logger.Error("HTTP server failed", "err", err)
@@ -222,8 +261,31 @@ func runServe(args []string) int {
 	_ = httpServer.Shutdown(shutCtx)
 
 	wg.Wait()
-	logger.Info("ontherecord stopped cleanly")
+	logger.Info("ontherecord stopped cleanly", "role", role)
 	return 0
+}
+
+func newRecorderHealthHandler(cfg *config.Config, st store.Store) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+
+		if err := st.Ping(ctx); err != nil {
+			http.Error(w, "db unhealthy: "+err.Error(), http.StatusServiceUnavailable)
+			return
+		}
+		probeFile := filepath.Join(cfg.Storage.StagingPath, fmt.Sprintf(".healthcheck-%d", os.Getpid()))
+		if err := os.WriteFile(probeFile, []byte("ok"), 0o644); err != nil {
+			http.Error(w, "storage staging unhealthy: "+err.Error(), http.StatusServiceUnavailable)
+			return
+		}
+		_ = os.Remove(probeFile)
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"ok","role":"recorder"}` + "\n"))
+	})
+	return mux
 }
 
 func runImportSQLite(args []string) int {

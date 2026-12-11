@@ -244,3 +244,23 @@ func TestGzipAndAssetCaching(t *testing.T) {
 		}
 	}
 }
+
+func TestHealthzReadOnlyStorageMode(t *testing.T) {
+	srv, _, _, stagingDir := setupTestServer(t)
+	srv.SetReadOnlyStorage(true)
+
+	// Remove staging dir to ensure read-only web mode doesn't attempt to write to staging.
+	if err := os.RemoveAll(stagingDir); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 in read-only storage mode, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(stagingDir); !os.IsNotExist(err) {
+		t.Fatalf("expected read-only healthz not to recreate staging directory")
+	}
+}

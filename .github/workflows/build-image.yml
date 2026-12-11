@@ -22,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-go@v7
         with:
@@ -106,4 +108,27 @@ jobs:
           if [ "${GITHUB_REF}" = "refs/heads/main" ] || [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             docker tag ontherecord:scan "${IMAGE_NAME}:latest"
             docker push "${IMAGE_NAME}:latest"
+          fi
+
+          # Only advance the :recorder tag when recorder/backend/runtime code changed
+          # (or on scheduled rebuilds / tags / manual dispatch), so web/UI/API-only
+          # deploys don't restart the recorder container and create recording gaps.
+          PUSH_RECORDER="false"
+          if [ "${GITHUB_EVENT_NAME}" = "schedule" ] || [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] || [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            PUSH_RECORDER="true"
+          elif [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+            BEFORE="${{ github.event.before }}"
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+              PUSH_RECORDER="true"
+            elif git diff --name-only "$BEFORE" "${GITHUB_SHA}" | grep -Eq '^(cmd/|internal/(recorder|scheduler|storage|alerts|config|store)/|Dockerfile$|go\.mod$|go\.sum$|\.github/workflows/build-image\.yml$)'; then
+              PUSH_RECORDER="true"
+            fi
+          fi
+
+          if [ "$PUSH_RECORDER" = "true" ]; then
+            echo "Pushing ${IMAGE_NAME}:recorder (recorder-affecting change or scheduled build)"
+            docker tag ontherecord:scan "${IMAGE_NAME}:recorder"
+            docker push "${IMAGE_NAME}:recorder"
+          else
+            echo "Skipping ${IMAGE_NAME}:recorder (web/UI/docs-only change; recorder stays uninterrupted)"
           fi

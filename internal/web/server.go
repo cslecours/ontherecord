@@ -37,6 +37,7 @@ type Server struct {
 	fileServer       http.Handler
 	handler          http.Handler
 	onStationsReload func([]config.Station)
+	readOnlyStorage  bool
 }
 
 func NewServer(cfg *config.Config, st store.Store, backend storage.Backend, log *slog.Logger) (*Server, error) {
@@ -68,6 +69,12 @@ func NewServer(cfg *config.Config, st store.Store, backend storage.Backend, log 
 // SetStationsReloadCallback registers a hook invoked whenever stations are updated via the Settings API.
 func (s *Server) SetStationsReloadCallback(fn func([]config.Station)) {
 	s.onStationsReload = fn
+}
+
+// SetReadOnlyStorage configures /healthz to verify storage readability without writing
+// a staging probe file (used by --role=web containers mounting /audio read-only).
+func (s *Server) SetReadOnlyStorage(readOnly bool) {
+	s.readOnlyStorage = readOnly
 }
 
 func (s *Server) Handler() http.Handler { return s.handler }
@@ -145,12 +152,24 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "db unhealthy: "+err.Error(), http.StatusServiceUnavailable)
 		return
 	}
-	probeFile := filepath.Join(s.cfg.Storage.StagingPath, ".healthcheck")
-	if err := os.WriteFile(probeFile, []byte("ok"), 0o644); err != nil {
-		http.Error(w, "storage staging unhealthy: "+err.Error(), http.StatusServiceUnavailable)
-		return
+	if s.readOnlyStorage {
+		info, err := os.Stat(s.cfg.Storage.Path)
+		if err != nil || !info.IsDir() {
+			msg := "storage path not a directory"
+			if err != nil {
+				msg = err.Error()
+			}
+			http.Error(w, "storage unhealthy: "+msg, http.StatusServiceUnavailable)
+			return
+		}
+	} else {
+		probeFile := filepath.Join(s.cfg.Storage.StagingPath, fmt.Sprintf(".healthcheck-%d", os.Getpid()))
+		if err := os.WriteFile(probeFile, []byte("ok"), 0o644); err != nil {
+			http.Error(w, "storage staging unhealthy: "+err.Error(), http.StatusServiceUnavailable)
+			return
+		}
+		_ = os.Remove(probeFile)
 	}
-	_ = os.Remove(probeFile)
 
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write([]byte(`{"status":"ok"}` + "\n"))

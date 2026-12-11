@@ -53,8 +53,29 @@ func OpenPostgres(ctx context.Context, dsn string) (*PostgresStore, error) {
 	return ps, nil
 }
 
+const (
+	pgMigrationLockKey       int64  = 7935814211
+	pgStationsChangedChannel string = "ontherecord_stations_changed"
+)
+
 func (p *PostgresStore) migrate(ctx context.Context) error {
-	if _, err := p.pool.Exec(ctx, `
+	conn, err := p.pool.Acquire(ctx)
+	if err != nil {
+		return fmt.Errorf("acquire postgres migration connection: %w", err)
+	}
+	defer conn.Release()
+
+	// Serialize migrations when web and recorder containers boot concurrently.
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, pgMigrationLockKey); err != nil {
+		return fmt.Errorf("acquire postgres migration lock: %w", err)
+	}
+	defer func() {
+		unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = conn.Exec(unlockCtx, `SELECT pg_advisory_unlock($1)`, pgMigrationLockKey)
+	}()
+
+	if _, err := conn.Exec(ctx, `
 		CREATE TABLE IF NOT EXISTS schema_migrations (
 			version INTEGER PRIMARY KEY,
 			applied_at_utc TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -73,7 +94,7 @@ func (p *PostgresStore) migrate(ctx context.Context) error {
 
 	for _, m := range migrations {
 		var applied int
-		if err := p.pool.QueryRow(ctx, `SELECT COUNT(1) FROM schema_migrations WHERE version = $1`, m.version).Scan(&applied); err != nil {
+		if err := conn.QueryRow(ctx, `SELECT COUNT(1) FROM schema_migrations WHERE version = $1`, m.version).Scan(&applied); err != nil {
 			return fmt.Errorf("check postgres migration %d: %w", m.version, err)
 		}
 		if applied > 0 {
@@ -85,7 +106,7 @@ func (p *PostgresStore) migrate(ctx context.Context) error {
 			return fmt.Errorf("read postgres migration %d: %w", m.version, err)
 		}
 
-		tx, err := p.pool.Begin(ctx)
+		tx, err := conn.Begin(ctx)
 		if err != nil {
 			return err
 		}
@@ -506,7 +527,80 @@ func (p *PostgresStore) ReplaceStations(ctx context.Context, stations []config.S
 			return err
 		}
 	}
+	if _, err := tx.Exec(ctx, `SELECT pg_notify($1, '')`, pgStationsChangedChannel); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
+}
+
+// WatchStationChanges listens for PostgreSQL NOTIFY events emitted by ReplaceStations
+// and invokes onChange whenever app_stations is updated (including across separate containers).
+func (p *PostgresStore) WatchStationChanges(ctx context.Context, onChange func()) error {
+	backoff := 2 * time.Second
+	const maxBackoff = 15 * time.Second
+	reconnecting := false
+
+	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+
+		conn, err := p.pool.Acquire(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(backoff):
+			}
+			backoff = min(backoff*2, maxBackoff)
+			reconnecting = true
+			continue
+		}
+
+		if _, err := conn.Exec(ctx, "LISTEN "+pgStationsChangedChannel); err != nil {
+			conn.Release()
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(backoff):
+			}
+			backoff = min(backoff*2, maxBackoff)
+			reconnecting = true
+			continue
+		}
+
+		backoff = 2 * time.Second
+		if reconnecting && onChange != nil {
+			onChange()
+		}
+		reconnecting = true
+
+		for {
+			if _, err := conn.Conn().WaitForNotification(ctx); err != nil {
+				conn.Release()
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				break
+			}
+			if onChange != nil {
+				onChange()
+			}
+		}
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, maxBackoff)
+	}
 }
 
 func (p *PostgresStore) ListGlossary(ctx context.Context) ([]string, error) {

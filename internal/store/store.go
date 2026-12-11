@@ -211,3 +211,9 @@ type Store interface {
 	ListTranscriptSegments(ctx context.Context, stationID string, startUTC, endUTC time.Time) ([]TranscriptSegment, error)
 	SearchTranscripts(ctx context.Context, filter SearchFilter) ([]SearchHit, error)
 }
+
+// StationChangeWatcher is optionally implemented by stores that support push
+// notifications when app_stations is updated (e.g. PostgreSQL LISTEN/NOTIFY).
+type StationChangeWatcher interface {
+	WatchStationChanges(ctx context.Context, onChange func()) error
+}
