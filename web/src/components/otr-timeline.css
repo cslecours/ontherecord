@@ -11,18 +11,18 @@
   position: absolute;
   top: 0;
   transform: translateX(-50%);
-  background: #0b0e14;
-  border: 1px solid #334155;
-  color: #f1f5f9;
-  padding: 2px 8px;
-  border-radius: 6px;
-  font-size: 12px;
+  background: var(--color-bg-tooltip);
+  border: 1px solid var(--color-border-tooltip);
+  color: var(--color-text-tooltip);
+  padding: var(--space-0-5) var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.1s;
-  z-index: 20;
+  transition: opacity var(--duration-fast);
+  z-index: var(--z-sticky);
 }
 .tooltip.visible {
   opacity: 1;
@@ -30,9 +30,9 @@
 .track {
   position: relative;
   height: 56px;
-  background: var(--surface-deep, #0e131d);
-  border: 1px solid var(--border, #262f42);
-  border-radius: 10px;
+  background: var(--color-bg-surface-deep);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
   cursor: pointer;
   overflow: visible;
   touch-action: none;
@@ -40,14 +40,14 @@
 .segments {
   position: absolute;
   inset: 0;
-  border-radius: 9px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
 }
 .seg {
   position: absolute;
   top: 8px;
   bottom: 8px;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   opacity: 0.85;
   pointer-events: none;
 }
@@ -56,10 +56,10 @@
   top: -4px;
   bottom: -4px;
   width: 2px;
-  background: var(--text-strong, #f8fafc);
-  box-shadow: 0 0 8px rgba(248, 250, 252, 0.8);
+  background: var(--color-timeline-playhead);
+  box-shadow: var(--shadow-playhead);
   pointer-events: none;
-  z-index: 12;
+  z-index: var(--z-playhead);
   display: none;
 }
 .playhead::before {
@@ -69,27 +69,27 @@
   left: -4px;
   width: 10px;
   height: 10px;
-  border-radius: 999px;
-  background: var(--text-strong, #f8fafc);
+  border-radius: var(--radius-full);
+  background: var(--color-timeline-playhead);
 }
 .hover-line {
   position: absolute;
   top: 0;
   bottom: 0;
   width: 1px;
-  background: rgba(255, 255, 255, 0.35);
+  background: var(--color-timeline-hover-line);
   pointer-events: none;
   display: none;
-  z-index: 9;
+  z-index: var(--z-hover);
 }
 .trim-box {
   position: absolute;
   top: -2px;
   bottom: -2px;
-  background: var(--amber-dim, rgba(245, 158, 11, 0.24));
-  border-top: 2px solid var(--amber, #f59e0b);
-  border-bottom: 2px solid var(--amber, #f59e0b);
-  z-index: 14;
+  background: var(--color-status-warning-bg-strong);
+  border-top: 2px solid var(--color-status-warning);
+  border-bottom: 2px solid var(--color-status-warning);
+  z-index: var(--z-trim);
   display: none;
   cursor: grab;
 }
@@ -101,40 +101,40 @@
   top: -3px;
   bottom: -3px;
   width: 14px;
-  background: var(--amber, #f59e0b);
+  background: var(--color-status-warning);
   cursor: ew-resize;
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 16;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  z-index: var(--z-trim-handle);
+  box-shadow: var(--shadow-trim-handle);
 }
 .track:focus-visible,
 .trim-handle:focus-visible {
-  outline: 2px solid var(--accent, #60a5fa);
+  outline: 2px solid var(--color-accent-default);
   outline-offset: 2px;
 }
 .trim-handle::after {
   content: "";
   width: 2px;
   height: 18px;
-  background: #1c1917;
-  border-radius: 1px;
+  background: var(--color-timeline-trim-grip);
+  border-radius: var(--radius-2xs);
 }
 .trim-left {
   left: -14px;
-  border-radius: 6px 0 0 6px;
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
 }
 .trim-right {
   right: -14px;
-  border-radius: 0 6px 6px 0;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
 .ticks {
   position: relative;
   height: 22px;
-  margin-top: 4px;
-  font-size: 11px;
-  color: var(--muted, #8c96ad);
+  margin-top: var(--space-1);
+  font-size: var(--font-size-2xs);
+  color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
 }
 .tick {
@@ -149,26 +149,26 @@
   left: 50%;
   width: 1px;
   height: 4px;
-  background: #334155;
+  background: var(--color-border-tick);
 }
 :host([compact]) .wrap {
   padding-top: 0;
 }
 :host([compact]) .tooltip {
   top: -28px;
-  z-index: 30;
+  z-index: var(--z-tooltip-compact);
 }
 :host([compact]) .track {
   height: 28px;
-  border-radius: 7px;
+  border-radius: var(--radius-md);
 }
 :host([compact]) .segments {
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 :host([compact]) .seg {
   top: 4px;
   bottom: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-2xs);
 }
 :host([compact]) .playhead {
   top: -3px;
@@ -194,6 +194,6 @@
 }
 :host([compact]) .ticks {
   height: 16px;
-  margin-top: 2px;
-  font-size: 10px;
+  margin-top: var(--space-0-5);
+  font-size: var(--font-size-2xs);
 }

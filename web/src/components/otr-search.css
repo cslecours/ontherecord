@@ -1,7 +1,7 @@
 .search-form {
   display: grid;
   grid-template-columns: minmax(220px, 1fr) auto auto auto auto;
-  gap: 0.55rem;
+  gap: var(--space-2);
   align-items: center;
 }
 @media (max-width: 820px) {
@@ -19,62 +19,62 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 0.75rem;
-  font-size: 0.84rem;
-  color: var(--muted, #8c96ad);
+  margin-bottom: var(--space-3);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
 }
 .hits {
   display: grid;
-  gap: 0.65rem;
+  gap: var(--space-2-5);
 }
 .hit {
-  background: var(--surface-card-inner, #0f141e);
-  border: 1px solid var(--border, #262f42);
-  border-radius: 10px;
-  padding: 0.85rem 1rem;
+  background: var(--color-bg-surface-inner);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3-5) var(--space-4);
   display: grid;
-  gap: 0.45rem;
-  transition: border-color 0.12s;
+  gap: var(--space-2);
+  transition: border-color var(--duration-normal);
 }
 .hit:hover {
-  border-color: var(--border-hover, #3b4c6e);
+  border-color: var(--color-border-hover);
 }
 .hit-head {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
 .hit-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
-  font-size: 0.82rem;
-  color: var(--muted, #8c96ad);
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
 }
 .hit-time {
   font-variant-numeric: tabular-nums;
-  color: var(--text-soft, #cbd5e1);
-  font-weight: 600;
+  color: var(--color-text-soft);
+  font-weight: var(--font-weight-semibold);
 }
 .hit-show {
-  color: var(--accent-soft, #93c5fd);
-  font-weight: 500;
+  color: var(--color-accent-soft);
+  font-weight: var(--font-weight-medium);
 }
 .hit-text {
-  font-size: 0.98rem;
-  line-height: 1.5;
-  color: #f1f5f9;
+  font-size: var(--font-size-base);
+  line-height: var(--font-line-height-relaxed);
+  color: var(--color-text-prose);
 }
 .empty {
   text-align: center;
-  padding: 2rem 1rem;
-  color: var(--muted, #8c96ad);
+  padding: var(--space-8) var(--space-4);
+  color: var(--color-text-muted);
 }
 .pager {
-  margin-top: 1rem;
+  margin-top: var(--space-4);
   display: flex;
   justify-content: center;
 }

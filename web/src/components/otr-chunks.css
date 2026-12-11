@@ -1,19 +1,19 @@
 form {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
+  gap: var(--space-3);
   align-items: end;
 }
 label {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
-  font-size: 0.78rem;
-  color: var(--muted, #8c96ad);
+  gap: var(--space-1);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
 }
 .partial {
-  color: var(--amber, #f59e0b);
-  font-size: 0.72rem;
-  font-weight: 700;
-  margin-left: 0.35rem;
+  color: var(--color-status-warning);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-bold);
+  margin-left: var(--space-1-5);
 }

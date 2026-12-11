@@ -7,13 +7,15 @@
     "node": ">=26.0.0"
   },
   "scripts": {
+    "tokens:build": "node scripts/build-tokens.mjs",
+    "tokens:check": "node scripts/build-tokens.mjs --check",
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/run-tests.mjs",
-    "lint": "biome check src tests scripts",
-    "lint:fix": "biome check --write src tests scripts",
-    "format": "biome format --write src tests scripts",
-    "build": "tsc --noEmit && vite build && node -e \"require('fs').writeFileSync('../internal/web/dist/.gitkeep', '')\""
+    "lint": "biome check src tests scripts tokens",
+    "lint:fix": "biome check --write src tests scripts tokens",
+    "format": "biome format --write src tests scripts tokens",
+    "build": "node scripts/build-tokens.mjs && tsc --noEmit && vite build && node -e \"require('fs').writeFileSync('../internal/web/dist/.gitkeep', '')\""
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",

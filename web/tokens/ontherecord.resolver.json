@@ -1,0 +1,23 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/resolver.json",
+  "version": "2025.10",
+  "name": "ontherecord Design System",
+  "description": "W3C DTCG 2025.10 token resolver for ontherecord web UI (dark and light themes).",
+  "sets": {
+    "primitives": {
+      "description": "Base palette colors and theme-invariant typography, spacing, radius, motion, z-index, and layout scales.",
+      "sources": [{ "$ref": "./primitives.tokens.json" }]
+    }
+  },
+  "modifiers": {
+    "theme": {
+      "description": "Color scheme modifier switching semantic colors and elevation shadows between dark and light themes.",
+      "default": "dark",
+      "contexts": {
+        "dark": [{ "$ref": "./themes/dark.tokens.json" }],
+        "light": [{ "$ref": "./themes/light.tokens.json" }]
+      }
+    }
+  },
+  "resolutionOrder": [{ "$ref": "#/sets/primitives" }, { "$ref": "#/modifiers/theme" }]
+}

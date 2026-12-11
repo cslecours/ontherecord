@@ -1,4 +1,15 @@
+import { iconMonitor, iconMoon, iconSun } from '../icons';
 import { OtrElement } from '../lib/element';
+import {
+  applyThemePreference,
+  nextThemePreference,
+  readThemePreference,
+  setThemePreference,
+  systemPrefersLight,
+  THEME_STORAGE_KEY,
+  type ThemePreference,
+  themeLabel,
+} from '../lib/theme';
 import { playerController } from '../player-controller';
 import { createSheet } from '../shared-styles';
 import appCSS from './otr-app.css?inline';
@@ -23,6 +34,8 @@ export class OtrApp extends OtrElement {
   private resizeObserver: ResizeObserver | null = null;
   private outletEl!: HTMLElement;
   private navLinks: HTMLAnchorElement[] = [];
+  private themeBtn!: HTMLButtonElement;
+  private themePref: ThemePreference = 'system';
 
   constructor() {
     super([appSheet]);
@@ -32,14 +45,17 @@ export class OtrApp extends OtrElement {
     this.root.innerHTML = `
       <header>
         <a class="brand" href="/" data-route="/">on<span>the</span>record</a>
-        <nav>
-          <a href="/listen" data-route="/listen">Listen</a>
-          <a href="/search" data-route="/search">Search</a>
-          <a href="/jobs" data-route="/jobs">Jobs</a>
-          <a href="/status" data-route="/status">Status</a>
-          <a href="/settings" data-route="/settings">Settings</a>
-          <a href="/chunks" data-route="/chunks">Raw Chunks</a>
-        </nav>
+        <div class="header-right">
+          <nav>
+            <a href="/listen" data-route="/listen">Listen</a>
+            <a href="/search" data-route="/search">Search</a>
+            <a href="/jobs" data-route="/jobs">Jobs</a>
+            <a href="/status" data-route="/status">Status</a>
+            <a href="/settings" data-route="/settings">Settings</a>
+            <a href="/chunks" data-route="/chunks">Raw Chunks</a>
+          </nav>
+          <button type="button" class="theme-btn" id="btn-theme" aria-label="Theme: Auto" title="Switch theme (Auto / Light / Dark)"></button>
+        </div>
       </header>
       <main id="outlet"></main>
       <otr-player-dock></otr-player-dock>
@@ -47,9 +63,16 @@ export class OtrApp extends OtrElement {
 
     this.outletEl = this.$('#outlet');
     this.navLinks = this.$all<HTMLAnchorElement>('nav a');
+    this.themeBtn = this.$<HTMLButtonElement>('#btn-theme');
   }
 
   protected bindEvents(): void {
+    this.themeBtn.addEventListener('click', () => {
+      const next = nextThemePreference(this.themePref, systemPrefersLight());
+      this.themePref = setThemePreference(next);
+      this.renderThemeButton();
+    });
+
     this.root.addEventListener('click', (e) => {
       const me = e as MouseEvent;
       if (
@@ -82,10 +105,35 @@ export class OtrApp extends OtrElement {
   }
 
   protected onConnect(): void {
+    this.themePref = readThemePreference();
+    applyThemePreference(this.themePref);
+    this.renderThemeButton();
+
+    window.addEventListener(
+      'storage',
+      (e) => {
+        if (e.key === THEME_STORAGE_KEY || e.key === null) {
+          this.themePref = readThemePreference();
+          applyThemePreference(this.themePref);
+          this.renderThemeButton();
+        }
+      },
+      { signal: this.signal },
+    );
+
     playerController.bindGlobalKeys();
     this.observeChromeSizes();
     void this.renderRoute();
     window.addEventListener('popstate', () => void this.renderRoute(), { signal: this.signal });
+  }
+
+  private renderThemeButton(): void {
+    const label = themeLabel(this.themePref);
+    const icon =
+      this.themePref === 'light' ? iconSun : this.themePref === 'dark' ? iconMoon : iconMonitor;
+    this.themeBtn.innerHTML = `${icon}<span>${label}</span>`;
+    this.themeBtn.setAttribute('aria-label', `Theme: ${label}. Click to switch.`);
+    this.themeBtn.title = `Theme: ${label} (click to cycle Auto / Light / Dark)`;
   }
 
   protected onDisconnect(): void {

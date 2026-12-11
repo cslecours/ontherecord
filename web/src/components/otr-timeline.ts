@@ -17,7 +17,14 @@ export interface TimelineState {
   trimEndMs: number | null;
 }
 
-const SHOW_COLORS = ['#3b82f6', '#06b6d4', '#8b5cf6', '#10b981', '#ec4899', '#6366f1'];
+const SHOW_COLORS = [
+  'var(--color-timeline-show-1)',
+  'var(--color-timeline-show-2)',
+  'var(--color-timeline-show-3)',
+  'var(--color-timeline-show-4)',
+  'var(--color-timeline-show-5)',
+  'var(--color-timeline-show-6)',
+] as const;
 
 type DragMode = 'none' | 'seek' | 'trim-start' | 'trim-end' | 'trim-move';
 

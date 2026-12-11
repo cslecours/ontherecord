@@ -1,79 +1,83 @@
 .active-list {
   display: grid;
-  gap: 0.75rem;
+  gap: var(--space-3);
 }
 .active-card {
-  background: rgba(245, 158, 11, 0.08);
-  border: 1px solid rgba(245, 158, 11, 0.42);
-  border-radius: 10px;
-  padding: 0.85rem 1rem;
+  background: var(--color-status-warning-bg-subtle);
+  border: 1px solid var(--color-status-warning-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3-5) var(--space-4);
   display: grid;
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
 .active-top {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
 .active-title {
-  font-weight: 700;
-  color: var(--text-strong, #f8fafc);
-  font-size: 0.95rem;
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-strong);
+  font-size: var(--font-size-base);
 }
 .active-sub {
-  font-size: 0.82rem;
-  color: var(--muted, #8c96ad);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .mini-bar {
   width: 110px;
   height: 7px;
-  background: var(--bar-track, #1f2737);
-  border-radius: 999px;
+  background: var(--color-bg-bar-track);
+  border-radius: var(--radius-full);
   overflow: hidden;
   display: inline-block;
   vertical-align: middle;
-  margin-right: 0.45rem;
+  margin-right: var(--space-2);
 }
 .tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
+  gap: var(--space-1-5);
   align-items: center;
 }
 .tab {
-  background: var(--surface-pill, #101520);
-  border: 1px solid var(--border, #262f42);
-  color: var(--muted, #8c96ad);
-  border-radius: 8px;
-  padding: 0.34rem 0.68rem;
+  background: var(--color-bg-surface-pill);
+  border: 1px solid var(--color-border-default);
+  color: var(--color-text-muted);
+  border-radius: var(--radius-md);
+  padding: var(--space-1-5) var(--space-2-5);
   font: inherit;
-  font-size: 0.8rem;
-  font-weight: 600;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
   cursor: pointer;
+  transition:
+    color var(--duration-normal),
+    border-color var(--duration-normal),
+    background var(--duration-normal);
 }
 .tab:hover {
-  color: var(--text, #e8ecf5);
-  border-color: var(--border-hover, #3b4c6e);
+  color: var(--color-text-primary);
+  border-color: var(--color-border-hover);
 }
 .tab.active {
-  background: rgba(96, 165, 250, 0.18);
-  border-color: var(--accent, #60a5fa);
-  color: #fff;
+  background: var(--color-accent-tint);
+  border-color: var(--color-accent-default);
+  color: var(--color-text-emphasis);
 }
 .clickable {
   cursor: pointer;
 }
 .clickable:hover td {
-  background: rgba(96, 165, 250, 0.06);
+  background: var(--color-accent-tint-subtle);
 }
 .mono {
   font-variant-numeric: tabular-nums;
 }
 .toast {
-  font-size: 0.82rem;
+  font-size: var(--font-size-sm);
   min-height: 1.2em;
 }

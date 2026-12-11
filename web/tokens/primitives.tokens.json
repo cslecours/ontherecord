@@ -1,0 +1,443 @@
+{
+  "$description": "Primitive palette and scale tokens for ontherecord (W3C DTCG 2025.10).",
+  "palette": {
+    "$type": "color",
+    "$description": "Raw color palette primitives. Referenced by semantic theme tokens; do not use directly in component CSS.",
+    "neutral": {
+      "black": {
+        "$value": { "colorSpace": "srgb", "components": [0, 0, 0], "hex": "#000000" }
+      },
+      "white": {
+        "$value": { "colorSpace": "srgb", "components": [1, 1, 1], "hex": "#ffffff" }
+      }
+    },
+    "slate": {
+      "25": {
+        "$value": { "colorSpace": "srgb", "components": [0.9647, 0.9725, 0.9882], "hex": "#f6f8fc" }
+      },
+      "50": {
+        "$value": { "colorSpace": "srgb", "components": [0.9725, 0.9804, 0.9882], "hex": "#f8fafc" }
+      },
+      "75": {
+        "$value": { "colorSpace": "srgb", "components": [0.9333, 0.949, 0.9765], "hex": "#eef2f9" }
+      },
+      "100": {
+        "$value": { "colorSpace": "srgb", "components": [0.9451, 0.9608, 0.9765], "hex": "#f1f5f9" }
+      },
+      "150": {
+        "$value": { "colorSpace": "srgb", "components": [0.9098, 0.9255, 0.9608], "hex": "#e8ecf5" }
+      },
+      "200": {
+        "$value": { "colorSpace": "srgb", "components": [0.8863, 0.9098, 0.9412], "hex": "#e2e8f0" }
+      },
+      "300": {
+        "$value": { "colorSpace": "srgb", "components": [0.7961, 0.8353, 0.8824], "hex": "#cbd5e1" }
+      },
+      "400": {
+        "$value": { "colorSpace": "srgb", "components": [0.549, 0.5882, 0.6784], "hex": "#8c96ad" }
+      },
+      "450": {
+        "$value": { "colorSpace": "srgb", "components": [0.5804, 0.6392, 0.7216], "hex": "#94a3b8" }
+      },
+      "500": {
+        "$value": { "colorSpace": "srgb", "components": [0.3922, 0.4549, 0.5451], "hex": "#64748b" }
+      },
+      "550": {
+        "$value": { "colorSpace": "srgb", "components": [0.2784, 0.3333, 0.4118], "hex": "#475569" }
+      },
+      "575": {
+        "$value": { "colorSpace": "srgb", "components": [0.2314, 0.298, 0.4314], "hex": "#3b4c6e" }
+      },
+      "600": {
+        "$value": { "colorSpace": "srgb", "components": [0.2, 0.2549, 0.3333], "hex": "#334155" }
+      },
+      "650": {
+        "$value": { "colorSpace": "srgb", "components": [0.1804, 0.2314, 0.3216], "hex": "#2e3b52" }
+      },
+      "675": {
+        "$value": { "colorSpace": "srgb", "components": [0.1647, 0.2078, 0.2941], "hex": "#2a354b" }
+      },
+      "700": {
+        "$value": { "colorSpace": "srgb", "components": [0.149, 0.1843, 0.2588], "hex": "#262f42" }
+      },
+      "750": {
+        "$value": { "colorSpace": "srgb", "components": [0.1373, 0.1765, 0.251], "hex": "#232d40" }
+      },
+      "775": {
+        "$value": { "colorSpace": "srgb", "components": [0.1216, 0.1529, 0.2157], "hex": "#1f2737" }
+      },
+      "800": {
+        "$value": { "colorSpace": "srgb", "components": [0.1059, 0.1333, 0.1882], "hex": "#1b2230" }
+      },
+      "825": {
+        "$value": { "colorSpace": "srgb", "components": [0.1176, 0.1608, 0.2314], "hex": "#1e293b" }
+      },
+      "850": {
+        "$value": { "colorSpace": "srgb", "components": [0.0784, 0.098, 0.1373], "hex": "#141923" }
+      },
+      "875": {
+        "$value": { "colorSpace": "srgb", "components": [0.0627, 0.0824, 0.1255], "hex": "#101520" }
+      },
+      "900": {
+        "$value": { "colorSpace": "srgb", "components": [0.0588, 0.0784, 0.1176], "hex": "#0f141e" }
+      },
+      "910": {
+        "$value": { "colorSpace": "srgb", "components": [0.0588, 0.0902, 0.1647], "hex": "#0f172a" }
+      },
+      "925": {
+        "$value": { "colorSpace": "srgb", "components": [0.0549, 0.0745, 0.1137], "hex": "#0e131d" }
+      },
+      "950": {
+        "$value": { "colorSpace": "srgb", "components": [0.0471, 0.0588, 0.0863], "hex": "#0c0f16" }
+      },
+      "975": {
+        "$value": { "colorSpace": "srgb", "components": [0.0431, 0.0549, 0.0784], "hex": "#0b0e14" }
+      }
+    },
+    "stone": {
+      "900": {
+        "$value": { "colorSpace": "srgb", "components": [0.1098, 0.098, 0.0902], "hex": "#1c1917" }
+      }
+    },
+    "blue": {
+      "300": {
+        "$value": { "colorSpace": "srgb", "components": [0.5765, 0.7725, 0.9922], "hex": "#93c5fd" }
+      },
+      "400": {
+        "$value": { "colorSpace": "srgb", "components": [0.3765, 0.6471, 0.9804], "hex": "#60a5fa" }
+      },
+      "500": {
+        "$value": { "colorSpace": "srgb", "components": [0.2314, 0.5098, 0.9647], "hex": "#3b82f6" }
+      },
+      "600": {
+        "$value": { "colorSpace": "srgb", "components": [0.1451, 0.3882, 0.9216], "hex": "#2563eb" }
+      },
+      "700": {
+        "$value": { "colorSpace": "srgb", "components": [0.1137, 0.3059, 0.8471], "hex": "#1d4ed8" }
+      }
+    },
+    "green": {
+      "400": {
+        "$value": { "colorSpace": "srgb", "components": [0.2902, 0.8706, 0.502], "hex": "#4ade80" }
+      },
+      "500": {
+        "$value": { "colorSpace": "srgb", "components": [0.1333, 0.7725, 0.3686], "hex": "#22c55e" }
+      },
+      "600": {
+        "$value": { "colorSpace": "srgb", "components": [0.0863, 0.6392, 0.2902], "hex": "#16a34a" }
+      },
+      "700": {
+        "$value": { "colorSpace": "srgb", "components": [0.0824, 0.502, 0.2392], "hex": "#15803d" }
+      }
+    },
+    "emerald": {
+      "300": {
+        "$value": { "colorSpace": "srgb", "components": [0.4314, 0.9059, 0.7176], "hex": "#6ee7b7" }
+      },
+      "400": {
+        "$value": { "colorSpace": "srgb", "components": [0.2039, 0.8275, 0.6], "hex": "#34d399" }
+      },
+      "500": {
+        "$value": { "colorSpace": "srgb", "components": [0.0627, 0.7255, 0.5059], "hex": "#10b981" }
+      },
+      "600": {
+        "$value": { "colorSpace": "srgb", "components": [0.0196, 0.5882, 0.4118], "hex": "#059669" }
+      },
+      "700": {
+        "$value": { "colorSpace": "srgb", "components": [0.0157, 0.4706, 0.3412], "hex": "#047857" }
+      }
+    },
+    "amber": {
+      "200": {
+        "$value": { "colorSpace": "srgb", "components": [0.9922, 0.902, 0.5412], "hex": "#fde68a" }
+      },
+      "400": {
+        "$value": { "colorSpace": "srgb", "components": [0.9843, 0.749, 0.1412], "hex": "#fbbf24" }
+      },
+      "500": {
+        "$value": { "colorSpace": "srgb", "components": [0.9608, 0.6196, 0.0431], "hex": "#f59e0b" }
+      },
+      "600": {
+        "$value": { "colorSpace": "srgb", "components": [0.851, 0.4667, 0.0235], "hex": "#d97706" }
+      },
+      "700": {
+        "$value": { "colorSpace": "srgb", "components": [0.7059, 0.3255, 0.0353], "hex": "#b45309" }
+      },
+      "900": {
+        "$value": { "colorSpace": "srgb", "components": [0.4706, 0.2078, 0.0588], "hex": "#78350f" }
+      }
+    },
+    "red": {
+      "300": {
+        "$value": { "colorSpace": "srgb", "components": [0.9882, 0.6471, 0.6471], "hex": "#fca5a5" }
+      },
+      "500": {
+        "$value": { "colorSpace": "srgb", "components": [0.9373, 0.2667, 0.2667], "hex": "#ef4444" }
+      },
+      "600": {
+        "$value": { "colorSpace": "srgb", "components": [0.8627, 0.149, 0.149], "hex": "#dc2626" }
+      },
+      "700": {
+        "$value": { "colorSpace": "srgb", "components": [0.7255, 0.1098, 0.1098], "hex": "#b91c1c" }
+      }
+    },
+    "cyan": {
+      "500": {
+        "$value": { "colorSpace": "srgb", "components": [0.0235, 0.7137, 0.8314], "hex": "#06b6d4" }
+      },
+      "600": {
+        "$value": { "colorSpace": "srgb", "components": [0.0314, 0.5686, 0.698], "hex": "#0891b2" }
+      }
+    },
+    "violet": {
+      "500": {
+        "$value": { "colorSpace": "srgb", "components": [0.5451, 0.3608, 0.9647], "hex": "#8b5cf6" }
+      },
+      "600": {
+        "$value": { "colorSpace": "srgb", "components": [0.4863, 0.2275, 0.9294], "hex": "#7c3aed" }
+      }
+    },
+    "pink": {
+      "500": {
+        "$value": { "colorSpace": "srgb", "components": [0.9255, 0.2824, 0.6], "hex": "#ec4899" }
+      },
+      "600": {
+        "$value": { "colorSpace": "srgb", "components": [0.8588, 0.1529, 0.4667], "hex": "#db2777" }
+      }
+    },
+    "indigo": {
+      "500": {
+        "$value": { "colorSpace": "srgb", "components": [0.3882, 0.4, 0.9451], "hex": "#6366f1" }
+      },
+      "600": {
+        "$value": { "colorSpace": "srgb", "components": [0.3098, 0.2745, 0.898], "hex": "#4f46e5" }
+      }
+    }
+  },
+  "font": {
+    "family": {
+      "$type": "fontFamily",
+      "sans": {
+        "$value": [
+          "-apple-system",
+          "BlinkMacSystemFont",
+          "Segoe UI",
+          "Roboto",
+          "Inter",
+          "sans-serif"
+        ],
+        "$description": "Primary UI and transcript reading sans-serif stack."
+      },
+      "mono": {
+        "$value": ["ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
+        "$description": "Monospace stack for glossary editing and code-like values."
+      }
+    },
+    "size": {
+      "$type": "dimension",
+      "2xs": {
+        "$value": { "value": 0.68, "unit": "rem" },
+        "$description": "Micro labels such as compact timeline ticks and pause tags."
+      },
+      "xs": {
+        "$value": { "value": 0.74, "unit": "rem" },
+        "$description": "Badges, table headers, uppercase field labels, and speed pills."
+      },
+      "sm": {
+        "$value": { "value": 0.8, "unit": "rem" },
+        "$description": "Secondary metadata, small buttons, tab pills, and timestamps."
+      },
+      "md": {
+        "$value": { "value": 0.88, "unit": "rem" },
+        "$description": "Default control, button, input, table cell, and section heading size."
+      },
+      "base": {
+        "$value": { "value": 0.96, "unit": "rem" },
+        "$description": "Body copy, transcript prose, search hit text, and card titles."
+      },
+      "lg": {
+        "$value": { "value": 1.1, "unit": "rem" },
+        "$description": "Brand wordmark and prominent trim readouts."
+      },
+      "xl": {
+        "$value": { "value": 1.2, "unit": "rem" },
+        "$description": "Now-playing wall-clock display in the player dock."
+      },
+      "2xl": {
+        "$value": { "value": 1.42, "unit": "rem" },
+        "$description": "Primary KPI stat numbers in status and jobs cards."
+      }
+    },
+    "weight": {
+      "$type": "fontWeight",
+      "regular": {
+        "$value": 400,
+        "$description": "Default body and input text weight."
+      },
+      "medium": {
+        "$value": 500,
+        "$description": "Buttons, station pills, and subtle labels."
+      },
+      "semibold": {
+        "$value": 600,
+        "$description": "Navigation links, highlighted marks, field labels, and show names."
+      },
+      "bold": {
+        "$value": 700,
+        "$description": "KPI values, badges, primary actions, and active titles."
+      },
+      "extrabold": {
+        "$value": 800,
+        "$description": "Application brand wordmark."
+      }
+    },
+    "lineHeight": {
+      "$type": "number",
+      "tight": {
+        "$value": 1.15,
+        "$description": "Compact readouts and wall-clock displays."
+      },
+      "snug": {
+        "$value": 1.25,
+        "$description": "Buttons, chips, and compact controls."
+      },
+      "normal": {
+        "$value": 1.45,
+        "$description": "Default UI body copy and tables."
+      },
+      "relaxed": {
+        "$value": 1.55,
+        "$description": "Search result snippets."
+      },
+      "prose": {
+        "$value": 1.72,
+        "$description": "Long-form transcript paragraphs."
+      }
+    },
+    "letterSpacing": {
+      "$type": "dimension",
+      "tight": {
+        "$value": { "value": -0.015, "unit": "rem" },
+        "$description": "Tight tracking for large tabular clocks."
+      },
+      "normal": {
+        "$value": { "value": 0, "unit": "rem" },
+        "$description": "Default text tracking."
+      },
+      "subtle": {
+        "$value": { "value": 0.01, "unit": "rem" },
+        "$description": "Subtle tracking for brand and prose legibility."
+      },
+      "wide": {
+        "$value": { "value": 0.04, "unit": "rem" },
+        "$description": "Uppercase badges and table headers."
+      },
+      "wider": {
+        "$value": { "value": 0.06, "unit": "rem" },
+        "$description": "Uppercase section headings and show dividers."
+      }
+    }
+  },
+  "space": {
+    "$type": "dimension",
+    "0": { "$value": { "value": 0, "unit": "rem" } },
+    "0-5": { "$value": { "value": 0.125, "unit": "rem" }, "$description": "2px micro gap." },
+    "1": { "$value": { "value": 0.25, "unit": "rem" }, "$description": "4px tight gap." },
+    "1-5": { "$value": { "value": 0.375, "unit": "rem" }, "$description": "6px control gap." },
+    "2": { "$value": { "value": 0.5, "unit": "rem" }, "$description": "8px compact spacing." },
+    "2-5": {
+      "$value": { "value": 0.625, "unit": "rem" },
+      "$description": "10px table cell and toolbar spacing."
+    },
+    "3": { "$value": { "value": 0.75, "unit": "rem" }, "$description": "12px standard group gap." },
+    "3-5": {
+      "$value": { "value": 0.875, "unit": "rem" },
+      "$description": "14px card inner padding."
+    },
+    "4": {
+      "$value": { "value": 1, "unit": "rem" },
+      "$description": "16px stack gap and section spacing."
+    },
+    "5": {
+      "$value": { "value": 1.25, "unit": "rem" },
+      "$description": "20px card horizontal padding and container gutter."
+    },
+    "6": {
+      "$value": { "value": 1.5, "unit": "rem" },
+      "$description": "24px generous section padding."
+    },
+    "8": {
+      "$value": { "value": 2, "unit": "rem" },
+      "$description": "32px empty state vertical padding."
+    }
+  },
+  "radius": {
+    "$type": "dimension",
+    "2xs": {
+      "$value": { "value": 2, "unit": "px" },
+      "$description": "Tiny indicators and compact timeline segments."
+    },
+    "xs": {
+      "$value": { "value": 4, "unit": "px" },
+      "$description": "Inline highlights, focus rings, and transcript segments."
+    },
+    "sm": {
+      "$value": { "value": 6, "unit": "px" },
+      "$description": "Chips, tooltips, speed buttons, and trim handles."
+    },
+    "md": {
+      "$value": { "value": 8, "unit": "px" },
+      "$description": "Buttons, inputs, selects, tabs, and show pills."
+    },
+    "lg": {
+      "$value": { "value": 10, "unit": "px" },
+      "$description": "Inner cards, timeline track, and trim drawer."
+    },
+    "xl": { "$value": { "value": 12, "unit": "px" }, "$description": "Top-level surface cards." },
+    "full": {
+      "$value": { "value": 999, "unit": "px" },
+      "$description": "Pills, badges, progress bars, and status dots."
+    }
+  },
+  "duration": {
+    "$type": "duration",
+    "fast": {
+      "$value": { "value": 100, "unit": "ms" },
+      "$description": "Immediate hover and tooltip opacity transitions."
+    },
+    "normal": {
+      "$value": { "value": 140, "unit": "ms" },
+      "$description": "Standard control background, border, and turn transitions."
+    },
+    "slow": {
+      "$value": { "value": 300, "unit": "ms" },
+      "$description": "Progress bar width transitions."
+    }
+  },
+  "z": {
+    "$type": "number",
+    "hover": { "$value": 9, "$description": "Timeline hover cursor line." },
+    "playhead": { "$value": 12, "$description": "Timeline playhead indicator." },
+    "trim": { "$value": 14, "$description": "Timeline trim selection box." },
+    "trimHandle": { "$value": 16, "$description": "Timeline draggable trim handles." },
+    "sticky": { "$value": 20, "$description": "Sticky toolbars and timeline tooltips." },
+    "tooltipCompact": { "$value": 30, "$description": "Compact dock timeline floating tooltip." },
+    "header": { "$value": 90, "$description": "Sticky application header." },
+    "dock": { "$value": 100, "$description": "Fixed bottom player dock." }
+  },
+  "layout": {
+    "$type": "dimension",
+    "contentMax": {
+      "$value": { "value": 1140, "unit": "px" },
+      "$description": "Maximum width of main page content container."
+    },
+    "dockMax": {
+      "$value": { "value": 1180, "unit": "px" },
+      "$description": "Maximum width of fixed bottom player dock inner bar."
+    },
+    "proseMax": {
+      "$value": { "value": 46, "unit": "rem" },
+      "$description": "Optimal reading line length (~74 characters) for transcript paragraphs."
+    }
+  }
+}

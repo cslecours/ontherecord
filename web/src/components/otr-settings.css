@@ -1,59 +1,59 @@
 .feedback {
   min-height: 1.25rem;
-  font-size: 0.84rem;
+  font-size: var(--font-size-sm);
 }
 textarea.glossary-box {
   width: 100%;
   min-height: 140px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.85rem;
-  line-height: 1.45;
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-md);
+  line-height: var(--font-line-height-normal);
   resize: vertical;
 }
 .station-list {
   display: grid;
-  gap: 0.9rem;
+  gap: var(--space-3-5);
 }
 .station-card {
-  background: var(--surface-card-inner, #0f141e);
-  border: 1px solid var(--border, #262f42);
-  border-radius: 10px;
-  padding: 0.95rem 1rem;
+  background: var(--color-bg-surface-inner);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
 }
 .station-top {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 0.6rem;
-  margin-bottom: 0.75rem;
+  gap: var(--space-2-5);
+  margin-bottom: var(--space-3);
 }
 .station-title {
-  font-weight: 700;
-  font-size: 0.98rem;
-  color: var(--text-strong, #f8fafc);
+  font-weight: var(--font-weight-bold);
+  font-size: var(--font-size-base);
+  color: var(--color-text-strong);
 }
 .field-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-  gap: 0.65rem;
-  margin-bottom: 0.75rem;
+  gap: var(--space-2-5);
+  margin-bottom: var(--space-3);
 }
 .field {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
-  font-size: 0.73rem;
-  color: var(--muted, #8c96ad);
+  gap: var(--space-1);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-weight: 600;
+  letter-spacing: var(--font-letter-spacing-wide);
+  font-weight: var(--font-weight-semibold);
 }
 .field input,
 .field select {
   text-transform: none;
-  letter-spacing: normal;
-  font-weight: 400;
+  letter-spacing: var(--font-letter-spacing-normal);
+  font-weight: var(--font-weight-regular);
 }
 .field.wide {
   grid-column: span 2;
@@ -66,32 +66,32 @@ textarea.glossary-box {
 .checks {
   display: flex;
   flex-wrap: wrap;
-  gap: 1rem;
+  gap: var(--space-4);
   align-items: center;
-  margin-bottom: 0.85rem;
+  margin-bottom: var(--space-3-5);
 }
 .check {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  font-size: 0.85rem;
+  gap: var(--space-1-5);
+  font-size: var(--font-size-md);
   cursor: pointer;
-  color: var(--text-soft, #cbd5e1);
+  color: var(--color-text-soft);
 }
 .shows-box {
-  margin-top: 0.6rem;
-  padding-top: 0.65rem;
-  border-top: 1px solid var(--border, #262f42);
+  margin-top: var(--space-2-5);
+  padding-top: var(--space-2-5);
+  border-top: 1px solid var(--color-border-default);
 }
 .shows-table input[type="text"],
 .shows-table input[type="time"] {
   width: 100%;
-  padding: 0.3rem 0.45rem;
-  font-size: 0.82rem;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--font-size-sm);
 }
 .shows-table th,
 .shows-table td {
-  padding: 0.38rem 0.35rem;
+  padding: var(--space-1-5);
 }
 input[type="file"] {
   display: none;
