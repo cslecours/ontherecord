@@ -9,6 +9,8 @@ import (
 func TestParseConfigDefaultsAndValidation(t *testing.T) {
 	raw := `
 timezone: "America/Toronto"
+database:
+  host: "127.0.0.1"
 stations:
   - id: "station-alpha"
     name: "Alpha Talk"
@@ -48,18 +50,28 @@ func TestParseConfigValidationErrors(t *testing.T) {
 	}{
 		{
 			name: "watermark >= soft_cap",
-			yaml: "storage:\n  soft_cap_gb: 450\n  low_watermark_gb: 460\nstations:\n  - id: a\n    stream_url: https://example.invalid\n",
+			yaml: "database:\n  host: 127.0.0.1\nstorage:\n  soft_cap_gb: 450\n  low_watermark_gb: 460\nstations:\n  - id: a\n    stream_url: https://example.invalid\n",
 			want: "low_watermark_gb",
 		},
 		{
 			name: "duplicate station id",
-			yaml: "stations:\n  - id: a\n    stream_url: https://example.invalid/1\n  - id: a\n    stream_url: https://example.invalid/2\n",
+			yaml: "database:\n  host: 127.0.0.1\nstations:\n  - id: a\n    stream_url: https://example.invalid/1\n  - id: a\n    stream_url: https://example.invalid/2\n",
 			want: "duplicate station",
 		},
 		{
 			name: "invalid show time",
-			yaml: "stations:\n  - id: a\n    stream_url: https://example.invalid/1\n    shows:\n      - id: s1\n        days: [mon]\n        start: '25:00'\n        end: '09:00'\n",
+			yaml: "database:\n  host: 127.0.0.1\nstations:\n  - id: a\n    stream_url: https://example.invalid/1\n    shows:\n      - id: s1\n        days: [mon]\n        start: '25:00'\n        end: '09:00'\n",
 			want: "invalid HH:MM",
+		},
+		{
+			name: "sqlite driver rejected",
+			yaml: "database:\n  driver: sqlite\n",
+			want: "PostgreSQL is required",
+		},
+		{
+			name: "missing postgres host and dsn",
+			yaml: "timezone: UTC\n",
+			want: "database.host",
 		},
 	}
 

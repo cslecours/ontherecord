@@ -53,15 +53,14 @@ type StorageConfig struct {
 }
 
 type DatabaseConfig struct {
-	Driver      string `yaml:"driver"`       // "sqlite" (default) | "postgres"
-	Path        string `yaml:"path"`         // SQLite file path
-	DSNEnv      string `yaml:"dsn_env"`      // Optional full Postgres DSN env var (e.g. DATABASE_URL)
-	Host        string `yaml:"host"`         // Postgres host
-	Port        int    `yaml:"port"`         // Postgres port (default 5432)
-	User        string `yaml:"user"`         // Postgres user
-	DBName      string `yaml:"dbname"`       // Postgres database name
-	PasswordEnv string `yaml:"password_env"` // Postgres password env var (default DB_PASSWORD)
-	SSLMode     string `yaml:"sslmode"`      // Postgres sslmode (default disable for internal Docker net)
+	Driver      string `yaml:"driver,omitempty"` // "postgres" (default and only supported driver)
+	DSNEnv      string `yaml:"dsn_env"`          // Optional full Postgres DSN env var (e.g. DATABASE_URL)
+	Host        string `yaml:"host"`             // Postgres host
+	Port        int    `yaml:"port"`             // Postgres port (default 5432)
+	User        string `yaml:"user"`             // Postgres user
+	DBName      string `yaml:"dbname"`           // Postgres database name
+	PasswordEnv string `yaml:"password_env"`     // Postgres password env var (default DB_PASSWORD)
+	SSLMode     string `yaml:"sslmode"`          // Postgres sslmode (default disable for internal Docker net)
 
 	DSN string `yaml:"-"`
 }
@@ -203,16 +202,9 @@ func (c *Config) applyDefaults() {
 		c.Storage.RetentionInterval = time.Hour
 	}
 
-	if strings.TrimSpace(c.Database.Driver) == "" {
-		if strings.TrimSpace(c.Database.Host) != "" || strings.TrimSpace(c.Database.DSNEnv) != "" {
-			c.Database.Driver = "postgres"
-		} else {
-			c.Database.Driver = "sqlite"
-		}
-	}
 	c.Database.Driver = strings.ToLower(strings.TrimSpace(c.Database.Driver))
-	if strings.TrimSpace(c.Database.Path) == "" {
-		c.Database.Path = "/data/ontherecord.db"
+	if c.Database.Driver == "" {
+		c.Database.Driver = "postgres"
 	}
 	if c.Database.Port <= 0 {
 		c.Database.Port = 5432
@@ -315,11 +307,15 @@ func (c *Config) Validate() error {
 	}
 	c.Location = loc
 
-	if c.Database.Driver != "sqlite" && c.Database.Driver != "postgres" {
-		return fmt.Errorf("unsupported database.driver %q (expected sqlite or postgres)", c.Database.Driver)
+	if c.Database.Driver != "postgres" {
+		return fmt.Errorf("unsupported database.driver %q (PostgreSQL is required; remove driver or set driver: postgres)", c.Database.Driver)
 	}
-	if c.Database.Driver == "postgres" && strings.TrimSpace(c.Database.DSN) == "" {
-		return fmt.Errorf("database.host or %s must be set when database.driver is postgres", c.Database.DSNEnv)
+	if strings.TrimSpace(c.Database.DSN) == "" {
+		dsnHint := c.Database.DSNEnv
+		if dsnHint == "" {
+			dsnHint = "DATABASE_URL"
+		}
+		return fmt.Errorf("database.host or %s must be set for PostgreSQL", dsnHint)
 	}
 
 	if c.Storage.Backend != "local" {

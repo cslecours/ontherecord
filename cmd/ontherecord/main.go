@@ -47,8 +47,6 @@ func main() {
 	switch os.Args[1] {
 	case "serve":
 		os.Exit(runServe(os.Args[2:]))
-	case "import-sqlite":
-		os.Exit(runImportSQLite(os.Args[2:]))
 	case "probe":
 		os.Exit(runProbe(os.Args[2:]))
 	case "healthcheck":
@@ -68,11 +66,10 @@ func printUsage() {
 	fmt.Fprintln(os.Stderr, `ontherecord — radio stream archiver & diagnostics
 
 Usage:
-  ontherecord serve [flags]          Run the scheduled recorder daemon, retention sweeper, API, and Web UI
-  ontherecord import-sqlite [flags]  Import legacy SQLite chunks & state into PostgreSQL
-  ontherecord probe [flags]          Soak-test live Icecast/HLS streams for stability, bitrates, and CDN kicks
-  ontherecord healthcheck [flags]    Check a running server's /healthz endpoint (for Docker HEALTHCHECK)
-  ontherecord version                Print build version
+  ontherecord serve [flags]        Run the scheduled recorder daemon, retention sweeper, API, and Web UI
+  ontherecord probe [flags]        Soak-test live Icecast/HLS streams for stability, bitrates, and CDN kicks
+  ontherecord healthcheck [flags]  Check a running server's /healthz endpoint (for Docker HEALTHCHECK)
+  ontherecord version              Print build version
 
 Run 'ontherecord <subcommand> -h' for flags.`)
 }
@@ -128,21 +125,6 @@ func runServe(args []string) int {
 		return 1
 	}
 	defer st.Close()
-
-	// Automatic one-time SQLite migration into PostgreSQL when migrating from Milestone 1.
-	if runWeb && cfg.Database.Driver == "postgres" && cfg.Database.Path != "" {
-		if _, statErr := os.Stat(cfg.Database.Path); statErr == nil {
-			stats, sErr := st.StorageStats(initCtx)
-			if sErr == nil && stats.ActiveChunks == 0 && stats.DeletedChunks == 0 {
-				if nChunks, nStates, impErr := store.ImportSQLite(initCtx, cfg.Database.Path, st); impErr != nil {
-					logger.Warn("auto-import from legacy sqlite failed", "path", cfg.Database.Path, "err", impErr)
-				} else if nChunks > 0 {
-					logger.Info("auto-imported legacy sqlite history into postgres",
-						"sqlite_path", cfg.Database.Path, "chunks", nChunks, "states", nStates)
-				}
-			}
-		}
-	}
 
 	// First-boot auto-seed: populate DB-backed stations & glossary from config.yaml if DB is empty.
 	stations, err := st.ListStations(initCtx)
@@ -286,39 +268,6 @@ func newRecorderHealthHandler(cfg *config.Config, st store.Store) http.Handler {
 		_, _ = w.Write([]byte(`{"status":"ok","role":"recorder"}` + "\n"))
 	})
 	return mux
-}
-
-func runImportSQLite(args []string) int {
-	fs := flag.NewFlagSet("import-sqlite", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
-	configPath := fs.String("config", "/etc/ontherecord/config.yaml", "Path to target config.yaml")
-	sqlitePath := fs.String("sqlite", "/data/ontherecord.db", "Path to legacy SQLite database")
-	if err := fs.Parse(args); err != nil {
-		if err == flag.ErrHelp {
-			return 0
-		}
-		return 2
-	}
-	cfg, err := config.Load(*configPath)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "load config failed: %v\n", err)
-		return 1
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	dst, err := store.Open(ctx, cfg.Database)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "open destination db failed: %v\n", err)
-		return 1
-	}
-	defer dst.Close()
-	nChunks, nStates, err := store.ImportSQLite(ctx, *sqlitePath, dst)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "import failed: %v\n", err)
-		return 1
-	}
-	fmt.Printf("Imported %d chunks and %d station states from %s\n", nChunks, nStates, *sqlitePath)
-	return 0
 }
 
 func runHealthcheck(args []string) int {

@@ -20,19 +20,15 @@ storage:
   retention_interval: "1h"
 
 database:
-  # Option A — SQLite (single-container local dev / minimal setup):
-  driver: "sqlite"
-  path: "/data/ontherecord.db"
-
-  # Option B — PostgreSQL 18 (recommended for accent-insensitive + fuzzy transcript search):
-  # driver: "postgres"
-  # host: "database"
-  # port: 5432
-  # user: "ontherecord"
-  # dbname: "ontherecord"
-  # password_env: "DB_PASSWORD"
-  # sslmode: "disable"
-  # path: "/data/ontherecord.db"   # Optional: auto-imported on first Postgres boot if present
+  # PostgreSQL 18 (accent-insensitive French FTS, pg_trgm fuzzy search, SKIP LOCKED queue)
+  host: "database"
+  port: 5432
+  user: "ontherecord"
+  dbname: "ontherecord"
+  password_env: "DB_PASSWORD"
+  sslmode: "disable"
+  # Or pass a full connection string via DATABASE_URL (or custom dsn_env):
+  # dsn_env: "DATABASE_URL"
 
 worker:
   token_env: "WORKER_TOKEN"        # Shared bearer token for /api/worker/*

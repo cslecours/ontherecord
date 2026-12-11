@@ -9,7 +9,7 @@ import (
 
 func mustParseConfig(t *testing.T, yml string) *config.Config {
 	t.Helper()
-	cfg, err := config.Parse([]byte(yml))
+	cfg, err := config.Parse([]byte("database:\n  host: 127.0.0.1\n" + yml))
 	if err != nil {
 		t.Fatalf("config.Parse failed: %v", err)
 	}

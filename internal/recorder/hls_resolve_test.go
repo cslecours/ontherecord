@@ -44,6 +44,8 @@ func TestResolveStreamInputSkips403Variant(t *testing.T) {
 
 	cfg, err := config.Parse([]byte(`
 timezone: "America/Toronto"
+database:
+  host: "127.0.0.1"
 encoding:
   bitrate_kbps: 32
 stations:
@@ -64,6 +66,8 @@ stations:
 func TestResolveStreamInputIgnoresNonHLS(t *testing.T) {
 	cfg, err := config.Parse([]byte(`
 timezone: "America/Toronto"
+database:
+  host: "127.0.0.1"
 stations:
   - id: "station-aac"
     stream_url: "https://stream.example.invalid/live.aac"

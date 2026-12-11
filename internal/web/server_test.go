@@ -19,7 +19,7 @@ import (
 	"github.com/cslecours/ontherecord/internal/store"
 )
 
-func setupTestServer(t *testing.T) (*Server, *storage.LocalFS, *store.SQLiteStore, string) {
+func setupTestServer(t *testing.T) (*Server, *storage.LocalFS, *store.MemStore, string) {
 	t.Helper()
 	tmp := t.TempDir()
 	audioDir := filepath.Join(tmp, "audio")
@@ -27,6 +27,8 @@ func setupTestServer(t *testing.T) (*Server, *storage.LocalFS, *store.SQLiteStor
 
 	cfg, err := config.Parse([]byte(`
 timezone: "America/Toronto"
+database:
+  host: "127.0.0.1"
 storage:
   path: "` + audioDir + `"
   staging_path: "` + stagingDir + `"
@@ -43,10 +45,7 @@ stations:
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.OpenSQLite(filepath.Join(tmp, "web.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := store.NewMemStore()
 	t.Cleanup(func() { _ = st.Close() })
 
 	srv, err := NewServer(cfg, st, backend, nil)
@@ -56,7 +55,7 @@ stations:
 	return srv, backend, st, stagingDir
 }
 
-func seedChunk(t *testing.T, backend *storage.LocalFS, st *store.SQLiteStore, stagingDir, id, showID, showName string, started time.Time, dur time.Duration, payload []byte) {
+func seedChunk(t *testing.T, backend *storage.LocalFS, st *store.MemStore, stagingDir, id, showID, showName string, started time.Time, dur time.Duration, payload []byte) {
 	t.Helper()
 	ctx := context.Background()
 	src := filepath.Join(stagingDir, id+".ogg")

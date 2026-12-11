@@ -22,10 +22,7 @@ func TestLocalFSAndRetentionFIFO(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewLocalFS: %v", err)
 	}
-	st, err := store.OpenSQLite(filepath.Join(tmp, "test.db"))
-	if err != nil {
-		t.Fatalf("OpenSQLite: %v", err)
-	}
+	st := store.NewMemStore()
 	defer st.Close()
 
 	// Write 5 chunks of 1000 bytes each (5000 bytes total).

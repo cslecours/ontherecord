@@ -2,7 +2,6 @@ package alerts
 
 import (
 	"context"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -25,10 +24,7 @@ func (f *fakeSender) Send(_ context.Context, subject, _ string) error {
 
 func TestAlertDeduplicationAndRecovery(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.OpenSQLite(filepath.Join(t.TempDir(), "alerts.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := store.NewMemStore()
 	defer st.Close()
 
 	sender := &fakeSender{}

@@ -1,12 +1,30 @@
-# Local development stack for testing ontherecord.
+# Local development stack for testing ontherecord with PostgreSQL 18.
 # Copy config.example.yaml -> config.yaml before running `docker compose up --build`.
 
 services:
+  database:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ontherecord
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-ontherecord}
+      POSTGRES_DB: ontherecord
+    volumes:
+      - ontherecord_pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ontherecord -d ontherecord"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   ontherecord:
     build:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
     read_only: true
     cap_drop:
       - ALL
@@ -18,12 +36,13 @@ services:
       - "127.0.0.1:8080:8080"
     environment:
       TZ: America/Toronto
+      DB_PASSWORD: ${DB_PASSWORD:-ontherecord}
+      WORKER_TOKEN: ${WORKER_TOKEN:-dev-worker-token}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
     volumes:
       - ./config.yaml:/etc/ontherecord/config.yaml:ro
       - ontherecord_audio:/audio
-      - ontherecord_data:/data
 
 volumes:
   ontherecord_audio:
-  ontherecord_data:
+  ontherecord_pgdata:

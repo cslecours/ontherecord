@@ -20,6 +20,20 @@ env:
 jobs:
   test-build-scan-push:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: ontherecord
+          POSTGRES_PASSWORD: ontherecord
+          POSTGRES_DB: ontherecord_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U ontherecord -d ontherecord_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,13 +49,18 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - name: Build & typecheck Web Components SPA
+      - name: Lint, test & build Web Components SPA
         working-directory: web
         run: |
           npm ci
+          npm run tokens:check
+          npm run lint
+          npm test
           npm run build
 
-      - name: Run Go unit tests
+      - name: Run Go unit & PostgreSQL integration tests
+        env:
+          TEST_POSTGRES_DSN: postgres://ontherecord:ontherecord@127.0.0.1:5432/ontherecord_test?sslmode=disable
         run: go test -race -v ./...
 
       - name: Build static Linux amd64 CLI binary

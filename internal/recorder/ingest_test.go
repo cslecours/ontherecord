@@ -25,6 +25,8 @@ func TestIngestClosedAndRecovery(t *testing.T) {
 
 	cfg, err := config.Parse([]byte(`
 timezone: "America/Toronto"
+database:
+  host: "127.0.0.1"
 storage:
   path: "` + audioDir + `"
   staging_path: "` + stagingDir + `"
@@ -50,10 +52,7 @@ stations:
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.OpenSQLite(filepath.Join(tmp, "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := store.NewMemStore()
 	defer st.Close()
 
 	// Create 2 staged files: one older closed file (11:00 UTC = 07:00 EDT during Morning Show),
@@ -187,6 +186,8 @@ func TestFinalizePreservesShortChunks(t *testing.T) {
 
 	cfg, err := config.Parse([]byte(`
 timezone: "America/Toronto"
+database:
+  host: "127.0.0.1"
 storage:
   path: "` + audioDir + `"
   staging_path: "` + stagingDir + `"
@@ -204,10 +205,7 @@ stations:
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.OpenSQLite(filepath.Join(tmp, "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := store.NewMemStore()
 	defer st.Close()
 
 	shortKeep := filepath.Join(stationStaging, "20260610T110000Z.part.ogg")
@@ -256,6 +254,8 @@ func TestStageRecoveryIsolatesLeftoverFiles(t *testing.T) {
 
 	cfg, err := config.Parse([]byte(`
 timezone: "America/Toronto"
+database:
+  host: "127.0.0.1"
 storage:
   path: "` + audioDir + `"
   staging_path: "` + stagingDir + `"
@@ -271,10 +271,7 @@ stations:
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.OpenSQLite(filepath.Join(tmp, "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := store.NewMemStore()
 	defer st.Close()
 
 	leftover := filepath.Join(stationStaging, "20260610T110000Z.part.ogg")
@@ -345,6 +342,8 @@ func TestManagerLiveReloadsStationsViaWatcher(t *testing.T) {
 	// Disabled stations never spawn ffmpeg, allowing deterministic supervisor reconciliation tests.
 	cfg, err := config.Parse([]byte(`
 timezone: "America/Toronto"
+database:
+  host: "127.0.0.1"
 storage:
   path: "` + audioDir + `"
   staging_path: "` + stagingDir + `"
@@ -361,17 +360,14 @@ stations:
 	if err != nil {
 		t.Fatal(err)
 	}
-	sqliteSt, err := store.OpenSQLite(filepath.Join(tmp, "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer sqliteSt.Close()
+	memSt := store.NewMemStore()
+	defer memSt.Close()
 
-	if err := sqliteSt.ReplaceStations(ctx, cfg.Stations); err != nil {
+	if err := memSt.ReplaceStations(ctx, cfg.Stations); err != nil {
 		t.Fatal(err)
 	}
 
-	ws := &mockWatchStore{Store: sqliteSt, notifyCh: make(chan struct{}, 4)}
+	ws := &mockWatchStore{Store: memSt, notifyCh: make(chan struct{}, 4)}
 	mgr := NewManager(cfg, backend, ws, nil, slog.Default())
 	mgr.syncPollInterval = time.Hour // isolate push notification path
 
@@ -406,7 +402,7 @@ stations:
 		Enabled:   &disabled,
 		StreamURL: "https://stream.example.invalid/b.aac",
 	})
-	if err := sqliteSt.ReplaceStations(ctx, updated); err != nil {
+	if err := memSt.ReplaceStations(ctx, updated); err != nil {
 		t.Fatal(err)
 	}
 	ws.notifyCh <- struct{}{}
