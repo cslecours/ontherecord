@@ -16,6 +16,7 @@ RUN apt-get update -qq \
         huggingface_hub \
         numpy \
         requests \
+    && /opt/venv/bin/python3 -c 'import os; skip={"proc","sys","dev","run","tmp"}; roots=[os.path.join("/",e) for e in os.listdir("/") if e not in skip]; files=[p for p in roots if os.path.isfile(p) and not os.path.islink(p)]+[os.path.join(r,f) for d in roots if os.path.isdir(d) and not os.path.islink(d) for r,_,fs in os.walk(d) for f in fs]; [print("Removing stale base SBOM:",p) or os.remove(p) for p in files if p.endswith((".json",".spdx")) and not os.path.islink(p) and os.path.isfile(p) and os.path.getsize(p)<20_000_000 and any(k in open(p,"rb").read(4096) for k in (b"\"spdxVersion\"",b"\"bomFormat\"",b"SPDXVersion:"))]' \
     && mkdir -p /app /models \
     && chown -R 568:568 /app /models
 
