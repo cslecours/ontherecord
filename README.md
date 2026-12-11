@@ -96,4 +96,4 @@ You can also pass a batch file via `--file streams.txt` (see `streams.example.tx
 - **Phase 0 (Done):** Pure-Go stream probe CLI.
 - **Milestone 1 (Done):** Scheduled `ffmpeg` -> Opus recorder daemon, SQLite (WAL), 500 GB watermark retention, SMTPS alerts, continuous DVR timeline player + clip trimmer (Native Web Components), hardened Dockerfile + Trivy-gated GHCR CI.
 - **Milestone 2 (Done):** PostgreSQL 18 (`unaccent` + `pg_trgm` + French FTS), DB-backed Settings UI with live recorder reload + YAML backup, pull-based worker API, 24/7 idle-aware OpenVINO GPU + Silero VAD transcriber container, Apple MLX & `whisper-server` burst-worker backends, live `/jobs` dashboard with throughput/ETA/retries, `/search` UI, and synced transcript with quote-to-clip snapping.
-- **Milestone 3 (Planned):** Optional S3/R2 cold-tier audio backend and watchlist alerts for tracked names/topics.
+- **Milestone 3 (Planned):** Optional S3/R2 cold-tier `StorageBackend`, lightweight NER (`PERSON`/`ORG`) with a "Mentioned Today" view, search alias rules, and SMTPS watchlist alerts for tracked names/topics.
