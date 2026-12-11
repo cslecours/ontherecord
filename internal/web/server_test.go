@@ -1,8 +1,11 @@
 package web
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
+	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -172,5 +175,72 @@ func TestWebHealthRangeTimelineAndClip(t *testing.T) {
 	}
 	if rec.Body.String() != "EXPORTED_MP3_BYTES" || !strings.Contains(rec.Header().Get("Content-Disposition"), ".mp3") {
 		t.Fatalf("unexpected clip response body=%q cd=%q", rec.Body.String(), rec.Header().Get("Content-Disposition"))
+	}
+}
+
+func TestGzipAndAssetCaching(t *testing.T) {
+	srv, backend, st, stagingDir := setupTestServer(t)
+	t1 := time.Date(2026, 6, 10, 11, 0, 0, 0, time.UTC)
+	seedChunk(t, backend, st, stagingDir, "chunk-gz", "morning", "Morning Show", t1, 5*time.Minute, []byte("RAW_AUDIO_BYTES"))
+
+	// 1. JSON API compresses when Accept-Encoding: gzip is sent.
+	req := httptest.NewRequest(http.MethodGet, "/api/status", nil)
+	req.Header.Set("Accept-Encoding", "gzip, deflate")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("/api/status expected 200, got %d", rec.Code)
+	}
+	if rec.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("expected Content-Encoding: gzip, got %q", rec.Header().Get("Content-Encoding"))
+	}
+	if !strings.Contains(rec.Header().Get("Vary"), "Accept-Encoding") {
+		t.Fatalf("expected Vary: Accept-Encoding, got %q", rec.Header().Get("Vary"))
+	}
+	gzr, err := gzip.NewReader(rec.Body)
+	if err != nil {
+		t.Fatalf("open gzip reader: %v", err)
+	}
+	defer gzr.Close()
+	raw, err := io.ReadAll(gzr)
+	if err != nil {
+		t.Fatalf("read gzip body: %v", err)
+	}
+	var status map[string]any
+	if err := json.Unmarshal(raw, &status); err != nil {
+		t.Fatalf("unmarshal decompressed status: %v", err)
+	}
+
+	// 2. Audio streaming skips gzip even when Accept-Encoding: gzip is sent.
+	req = httptest.NewRequest(http.MethodGet, "/audio/chunk-gz", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "" || rec.Body.String() != "RAW_AUDIO_BYTES" {
+		t.Fatalf("expected uncompressed audio, got code=%d enc=%q body=%q", rec.Code, rec.Header().Get("Content-Encoding"), rec.Body.String())
+	}
+
+	// 3. Hashed assets under /assets/ get immutable Cache-Control + gzip compression.
+	var assetPath string
+	_ = fs.WalkDir(srv.distFS, "assets", func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(p, ".js") && assetPath == "" {
+			assetPath = "/" + p
+		}
+		return nil
+	})
+	if assetPath != "" {
+		req = httptest.NewRequest(http.MethodGet, assetPath, nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		rec = httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s expected 200, got %d", assetPath, rec.Code)
+		}
+		if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+			t.Fatalf("%s expected immutable Cache-Control, got %q", assetPath, cc)
+		}
+		if rec.Header().Get("Content-Encoding") != "gzip" {
+			t.Fatalf("%s expected Content-Encoding: gzip, got %q", assetPath, rec.Header().Get("Content-Encoding"))
+		}
 	}
 }

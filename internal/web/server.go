@@ -34,6 +34,8 @@ type Server struct {
 	clipSem          chan struct{}
 	renderClip       clipRenderFunc
 	distFS           fs.FS
+	fileServer       http.Handler
+	handler          http.Handler
 	onStationsReload func([]config.Station)
 }
 
@@ -48,16 +50,18 @@ func NewServer(cfg *config.Config, st store.Store, backend storage.Backend, log 
 	}
 
 	s := &Server{
-		cfg:     cfg,
-		store:   st,
-		backend: backend,
-		log:     log,
-		mux:     http.NewServeMux(),
-		clipSem: make(chan struct{}, maxConcurrentClipJobs),
-		distFS:  sub,
+		cfg:        cfg,
+		store:      st,
+		backend:    backend,
+		log:        log,
+		mux:        http.NewServeMux(),
+		clipSem:    make(chan struct{}, maxConcurrentClipJobs),
+		distFS:     sub,
+		fileServer: http.FileServer(http.FS(sub)),
 	}
 	s.renderClip = s.defaultClipRender
 	s.routes()
+	s.handler = withGzip(s.mux)
 	return s, nil
 }
 
@@ -66,7 +70,7 @@ func (s *Server) SetStationsReloadCallback(fn func([]config.Station)) {
 	s.onStationsReload = fn
 }
 
-func (s *Server) Handler() http.Handler { return s.mux }
+func (s *Server) Handler() http.Handler { return s.handler }
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
@@ -105,7 +109,12 @@ func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
 		if f, err := s.distFS.Open(cleanPath); err == nil {
 			defer f.Close()
 			if st, statErr := f.Stat(); statErr == nil && !st.IsDir() {
-				http.FileServer(http.FS(s.distFS)).ServeHTTP(w, r)
+				if strings.HasPrefix(cleanPath, "assets/") {
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				} else {
+					w.Header().Set("Cache-Control", "no-cache")
+				}
+				s.fileServer.ServeHTTP(w, r)
 				return
 			}
 		}
