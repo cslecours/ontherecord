@@ -1,11 +1,13 @@
-import { formatClock, formatDuration } from '../api';
 import type { PlaybackSnapshot } from '../audio-engine';
 import { navigateTo } from '../dom';
-import { iconDownload, iconLink, iconPause, iconPlay, iconScissors } from '../icons';
+import { iconLink, iconPause, iconPlay, iconScissors } from '../icons';
+import { OtrElement } from '../lib/element';
+import { formatClock } from '../lib/format';
 import { playerController } from '../player-controller';
 import { createSheet, sharedStyles } from '../shared-styles';
 import './otr-timeline';
 import type { OtrTimeline } from './otr-timeline';
+import './otr-trim-drawer';
 
 const SPEEDS = [1, 1.25, 1.5, 2];
 
@@ -20,7 +22,7 @@ const dockSheet = createSheet(`
     background: rgba(15, 20, 30, 0.96);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
-    border-top: 1px solid #262f42;
+    border-top: 1px solid var(--border, #262f42);
     box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.45);
   }
 
@@ -30,45 +32,6 @@ const dockSheet = createSheet(`
     padding: 0.55rem 1.25rem 0.65rem;
     display: grid;
     gap: 0.45rem;
-  }
-
-  .trim-drawer {
-    display: none;
-    padding: 0.7rem 0.85rem;
-    margin-bottom: 0.15rem;
-    background: rgba(245, 158, 11, 0.09);
-    border: 1px solid rgba(245, 158, 11, 0.42);
-    border-radius: 10px;
-  }
-  .trim-grid {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.75rem;
-  }
-  .trim-point {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-  }
-  .trim-head {
-    display: flex;
-    align-items: baseline;
-    gap: 0.5rem;
-  }
-  .trim-label {
-    font-size: 0.7rem;
-    color: #fbbf24;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    font-weight: 700;
-  }
-  .trim-val {
-    font-size: 1rem;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    color: #f8fafc;
   }
 
   .dock-bar {
@@ -109,11 +72,11 @@ const dockSheet = createSheet(`
     flex-shrink: 0;
   }
   .state-dot.playing {
-    background: #22c55e;
+    background: var(--green, #22c55e);
     box-shadow: 0 0 8px rgba(34, 197, 94, 0.75);
   }
   .state-dot.preview {
-    background: #f59e0b;
+    background: var(--amber, #f59e0b);
     box-shadow: 0 0 8px rgba(245, 158, 11, 0.75);
   }
   .now-clock {
@@ -121,7 +84,7 @@ const dockSheet = createSheet(`
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.015em;
-    color: #f8fafc;
+    color: var(--text-strong, #f8fafc);
     line-height: 1.1;
     white-space: nowrap;
   }
@@ -134,7 +97,7 @@ const dockSheet = createSheet(`
   .now-show {
     font-size: 0.82rem;
     font-weight: 600;
-    color: #93c5fd;
+    color: var(--accent-soft, #93c5fd);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -168,8 +131,8 @@ const dockSheet = createSheet(`
   }
   .speed-group {
     display: inline-flex;
-    background: #0e131d;
-    border: 1px solid #262f42;
+    background: var(--surface-deep, #0e131d);
+    border: 1px solid var(--border, #262f42);
     border-radius: 8px;
     padding: 2px;
     gap: 1px;
@@ -185,16 +148,16 @@ const dockSheet = createSheet(`
     cursor: pointer;
     line-height: 1.2;
   }
-  .speed-btn:hover { color: #e8ecf5; }
+  .speed-btn:hover { color: var(--text, #e8ecf5); }
   .speed-btn.active {
     background: rgba(96, 165, 250, 0.2);
-    color: #93c5fd;
+    color: var(--accent-soft, #93c5fd);
   }
 
   .notice-row {
     display: none;
     font-size: 0.76rem;
-    color: #93c5fd;
+    color: var(--accent-soft, #93c5fd);
     line-height: 1.3;
     padding-top: 0.05rem;
   }
@@ -230,9 +193,7 @@ const dockSheet = createSheet(`
   }
 `);
 
-export class OtrPlayerDock extends HTMLElement {
-  private root: ShadowRoot;
-  private initialized = false;
+export class OtrPlayerDock extends OtrElement {
   private lastPlaying: boolean | null = null;
   private lastDotState: 'preview' | 'playing' | 'paused' | null = null;
 
@@ -245,89 +206,16 @@ export class OtrPlayerDock extends HTMLElement {
   private timelineEl!: OtrTimeline;
   private zoomBtn!: HTMLButtonElement;
   private trimToggleBtn!: HTMLButtonElement;
-  private trimDrawerEl!: HTMLDivElement;
-  private trimStartValEl!: HTMLElement;
-  private trimEndValEl!: HTMLElement;
-  private trimDurValEl!: HTMLElement;
   private speedBtns: HTMLButtonElement[] = [];
 
-  private onPlayback = (e: Event) => this.syncPlayback((e as CustomEvent<PlaybackSnapshot>).detail);
-  private onState = () => this.syncState();
-  private onTrim = () => this.syncTrim();
-
   constructor() {
-    super();
-    this.root = this.attachShadow({ mode: 'open' });
-    this.root.adoptedStyleSheets = [sharedStyles, dockSheet];
+    super([sharedStyles, dockSheet]);
   }
 
-  connectedCallback(): void {
-    if (!this.initialized) {
-      this.renderShell();
-      this.bindEvents();
-      this.initialized = true;
-    }
-    playerController.addEventListener('playback', this.onPlayback);
-    playerController.addEventListener('state', this.onState);
-    playerController.addEventListener('trim', this.onTrim);
-    this.syncState();
-    this.syncTrim();
-  }
-
-  disconnectedCallback(): void {
-    playerController.removeEventListener('playback', this.onPlayback);
-    playerController.removeEventListener('state', this.onState);
-    playerController.removeEventListener('trim', this.onTrim);
-  }
-
-  private renderShell(): void {
+  protected renderShell(): void {
     this.root.innerHTML = `
       <div class="dock-inner">
-        <div class="trim-drawer" id="trim-drawer">
-          <div class="trim-grid">
-            <div class="trim-point">
-              <div class="trim-head">
-                <span class="trim-label">Clip In</span>
-                <span class="trim-val" id="trim-start-val">--:--:--</span>
-              </div>
-              <div class="group">
-                <button class="btn sm" data-trim="start:-10">-10s</button>
-                <button class="btn sm" data-trim="start:-1">-1s</button>
-                <button class="btn sm" data-trim="start:1">+1s</button>
-                <button class="btn sm" data-trim="start:10">+10s</button>
-                <button class="btn sm" id="btn-mark-in">Set</button>
-              </div>
-            </div>
-
-            <div class="trim-point">
-              <div class="trim-head">
-                <span class="trim-label">Clip Out</span>
-                <span class="trim-val" id="trim-end-val">--:--:--</span>
-              </div>
-              <div class="group">
-                <button class="btn sm" data-trim="end:-10">-10s</button>
-                <button class="btn sm" data-trim="end:-1">-1s</button>
-                <button class="btn sm" data-trim="end:1">+1s</button>
-                <button class="btn sm" data-trim="end:10">+10s</button>
-                <button class="btn sm" id="btn-mark-out">Set</button>
-              </div>
-            </div>
-
-            <div class="trim-point">
-              <div class="trim-head">
-                <span class="trim-label">Export (max 60m)</span>
-                <span class="trim-val" id="trim-dur-val">00:00</span>
-              </div>
-              <div class="group">
-                <button class="btn sm" id="btn-preview-clip">${iconPlay} Preview</button>
-                <button class="btn sm primary" id="btn-dl-ogg">${iconDownload} .ogg</button>
-                <button class="btn sm amber" id="btn-dl-mp3">${iconDownload} .mp3</button>
-                <button class="btn sm" id="btn-trim-close" title="Close trimmer">✕</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
+        <otr-trim-drawer></otr-trim-drawer>
         <otr-timeline compact></otr-timeline>
 
         <div class="dock-bar">
@@ -343,46 +231,42 @@ export class OtrPlayerDock extends HTMLElement {
           </div>
 
           <div class="transport">
-            <button class="btn sm skip-wide" data-skip="-300" title="Back 5 minutes">-5m</button>
-            <button class="btn sm" data-skip="-30" title="Back 30 seconds">-30s</button>
-            <button class="btn sm" data-skip="-10" title="Back 10 seconds (←)">-10s</button>
-            <button class="btn sm primary" id="btn-play" title="Play / Pause (Space)">${iconPlay} Play</button>
-            <button class="btn sm" data-skip="10" title="Forward 10 seconds (→)">+10s</button>
-            <button class="btn sm" data-skip="30" title="Forward 30 seconds">+30s</button>
-            <button class="btn sm skip-wide" data-skip="300" title="Forward 5 minutes">+5m</button>
+            <button type="button" class="btn sm skip-wide" data-skip="-300" title="Back 5 minutes">-5m</button>
+            <button type="button" class="btn sm" data-skip="-30" title="Back 30 seconds">-30s</button>
+            <button type="button" class="btn sm" data-skip="-10" title="Back 10 seconds (←)">-10s</button>
+            <button type="button" class="btn sm primary" id="btn-play" title="Play / Pause (Space)">${iconPlay} Play</button>
+            <button type="button" class="btn sm" data-skip="10" title="Forward 10 seconds (→)">+10s</button>
+            <button type="button" class="btn sm" data-skip="30" title="Forward 30 seconds">+30s</button>
+            <button type="button" class="btn sm skip-wide" data-skip="300" title="Forward 5 minutes">+5m</button>
           </div>
 
           <div class="utilities">
             <div class="speed-group" role="group" aria-label="Playback speed">
               ${SPEEDS.map((s) => `<button type="button" class="speed-btn ${s === 1 ? 'active' : ''}" data-speed="${s}">${s}×</button>`).join('')}
             </div>
-            <button class="btn sm" id="btn-zoom" title="Toggle zoomed vs 24h timeline">Zoomed</button>
-            <button class="btn sm" id="btn-copy-link" title="Copy timestamp link">${iconLink}</button>
-            <button class="btn sm amber" id="btn-trim-toggle" title="Trim & export audio clip">${iconScissors} Trim</button>
+            <button type="button" class="btn sm" id="btn-zoom" title="Toggle zoomed vs 24h timeline">Zoomed</button>
+            <button type="button" class="btn sm" id="btn-copy-link" title="Copy timestamp link" aria-label="Copy timestamp link">${iconLink}</button>
+            <button type="button" class="btn sm amber" id="btn-trim-toggle" title="Trim & export audio clip">${iconScissors} Trim</button>
           </div>
         </div>
 
-        <div class="notice-row" id="dock-notice"></div>
+        <div class="notice-row" id="dock-notice" role="status" aria-live="polite"></div>
       </div>
     `;
 
-    this.dotEl = this.root.querySelector<HTMLElement>('#state-dot')!;
-    this.clockEl = this.root.querySelector<HTMLElement>('#dock-clock')!;
-    this.showEl = this.root.querySelector<HTMLElement>('#dock-show')!;
-    this.subEl = this.root.querySelector<HTMLElement>('#dock-sub')!;
-    this.playBtn = this.root.querySelector<HTMLButtonElement>('#btn-play')!;
-    this.noticeEl = this.root.querySelector<HTMLElement>('#dock-notice')!;
-    this.timelineEl = this.root.querySelector<OtrTimeline>('otr-timeline')!;
-    this.zoomBtn = this.root.querySelector<HTMLButtonElement>('#btn-zoom')!;
-    this.trimToggleBtn = this.root.querySelector<HTMLButtonElement>('#btn-trim-toggle')!;
-    this.trimDrawerEl = this.root.querySelector<HTMLDivElement>('#trim-drawer')!;
-    this.trimStartValEl = this.root.querySelector<HTMLElement>('#trim-start-val')!;
-    this.trimEndValEl = this.root.querySelector<HTMLElement>('#trim-end-val')!;
-    this.trimDurValEl = this.root.querySelector<HTMLElement>('#trim-dur-val')!;
-    this.speedBtns = Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-speed]'));
+    this.dotEl = this.$('#state-dot');
+    this.clockEl = this.$('#dock-clock');
+    this.showEl = this.$('#dock-show');
+    this.subEl = this.$('#dock-sub');
+    this.playBtn = this.$<HTMLButtonElement>('#btn-play');
+    this.noticeEl = this.$('#dock-notice');
+    this.timelineEl = this.$<OtrTimeline>('otr-timeline');
+    this.zoomBtn = this.$<HTMLButtonElement>('#btn-zoom');
+    this.trimToggleBtn = this.$<HTMLButtonElement>('#btn-trim-toggle');
+    this.speedBtns = this.$all<HTMLButtonElement>('[data-speed]');
   }
 
-  private bindEvents(): void {
+  protected bindEvents(): void {
     this.timelineEl.addEventListener('seek', (e: Event) => {
       const ms = (e as CustomEvent<{ ms: number }>).detail.ms;
       playerController.seek(ms, playerController.getSnapshot().playing);
@@ -392,41 +276,52 @@ export class OtrPlayerDock extends HTMLElement {
       playerController.setTrimRange(startMs, endMs);
     });
 
-    this.root.querySelector('#btn-open-listen')!.addEventListener('click', () => {
-      if (window.location.pathname !== '/listen' && window.location.pathname !== '/') {
-        navigateTo(this, '/listen');
-      } else {
-        playerController.locatePlayhead();
+    this.root.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+
+      if (target.closest('#btn-open-listen')) {
+        if (window.location.pathname !== '/listen' && window.location.pathname !== '/') {
+          navigateTo(this, '/listen');
+        } else {
+          playerController.locatePlayhead();
+        }
+        return;
+      }
+
+      if (target.closest('#btn-play')) {
+        playerController.togglePlay();
+        return;
+      }
+
+      const skipBtn = target.closest<HTMLButtonElement>('[data-skip]');
+      if (skipBtn) {
+        playerController.skipBy(Number(skipBtn.dataset.skip));
+        return;
+      }
+
+      const speedBtn = target.closest<HTMLButtonElement>('[data-speed]');
+      if (speedBtn) {
+        playerController.setPlaybackRate(Number(speedBtn.dataset.speed));
+        return;
+      }
+
+      if (target.closest('#btn-zoom')) {
+        playerController.toggleZoom();
+      } else if (target.closest('#btn-copy-link')) {
+        playerController.copyDeepLink();
+      } else if (target.closest('#btn-trim-toggle')) {
+        playerController.toggleTrimMode();
       }
     });
+  }
 
-    this.playBtn.addEventListener('click', () => playerController.togglePlay());
-
-    this.root.querySelectorAll<HTMLButtonElement>('[data-skip]').forEach((b) => {
-      b.addEventListener('click', () => playerController.skipBy(Number(b.dataset.skip)));
-    });
-
-    this.root.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach((b) => {
-      b.addEventListener('click', () => playerController.setPlaybackRate(Number(b.dataset.speed)));
-    });
-
-    this.root.querySelector('#btn-zoom')!.addEventListener('click', () => playerController.toggleZoom());
-    this.root.querySelector('#btn-copy-link')!.addEventListener('click', () => playerController.copyDeepLink());
-    this.root.querySelector('#btn-trim-toggle')!.addEventListener('click', () => playerController.toggleTrimMode());
-    this.root.querySelector('#btn-trim-close')!.addEventListener('click', () => playerController.toggleTrimMode());
-
-    this.root.querySelectorAll<HTMLButtonElement>('[data-trim]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const [which, delta] = b.dataset.trim!.split(':');
-        playerController.nudgeTrim(which as 'start' | 'end', Number(delta));
-      });
-    });
-
-    this.root.querySelector('#btn-mark-in')!.addEventListener('click', () => playerController.markTrimToPlayhead('start'));
-    this.root.querySelector('#btn-mark-out')!.addEventListener('click', () => playerController.markTrimToPlayhead('end'));
-    this.root.querySelector('#btn-preview-clip')!.addEventListener('click', () => playerController.previewClip());
-    this.root.querySelector('#btn-dl-ogg')!.addEventListener('click', () => playerController.downloadClip('ogg'));
-    this.root.querySelector('#btn-dl-mp3')!.addEventListener('click', () => playerController.downloadClip('mp3'));
+  protected onConnect(): void {
+    playerController.on('playback', (snap) => this.syncPlayback(snap), this.signal);
+    playerController.on('state', () => this.syncState(), this.signal);
+    playerController.on('trim', () => this.syncTrim(), this.signal);
+    this.syncState();
+    this.syncTrim();
   }
 
   private syncState(): void {
@@ -454,26 +349,9 @@ export class OtrPlayerDock extends HTMLElement {
   }
 
   private syncTrim(): void {
-    const tl = playerController.timeline;
     this.trimToggleBtn.classList.toggle('active', playerController.trimEnabled);
 
-    if (
-      playerController.trimEnabled &&
-      tl &&
-      playerController.trimStartMs != null &&
-      playerController.trimEndMs != null
-    ) {
-      this.trimDrawerEl.style.display = 'block';
-      this.trimStartValEl.textContent = formatClock(playerController.trimStartMs, tl.timezone, true);
-      this.trimEndValEl.textContent = formatClock(playerController.trimEndMs, tl.timezone, true);
-      this.trimDurValEl.textContent = formatDuration(
-        (playerController.trimEndMs - playerController.trimStartMs) / 1000,
-      );
-    } else {
-      this.trimDrawerEl.style.display = 'none';
-    }
-
-    if (tl) {
+    if (playerController.timeline) {
       this.timelineEl.setState({
         trimEnabled: playerController.trimEnabled,
         trimStartMs: playerController.trimStartMs,

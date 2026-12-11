@@ -1,5 +1,6 @@
-import { formatClock, type ShowBlock, type TimelineChunk } from '../api';
+import type { ShowBlock, TimelineChunk } from '../api';
 import { emit } from '../dom';
+import { formatClock } from '../lib/format';
 import { createSheet } from '../shared-styles';
 
 export interface TimelineState {
@@ -72,8 +73,8 @@ const timelineSheet = createSheet(`
   .track {
     position: relative;
     height: 56px;
-    background: #0e131d;
-    border: 1px solid #262f42;
+    background: var(--surface-deep, #0e131d);
+    border: 1px solid var(--border, #262f42);
     border-radius: 10px;
     cursor: pointer;
     overflow: visible;
@@ -98,7 +99,7 @@ const timelineSheet = createSheet(`
     top: -4px;
     bottom: -4px;
     width: 2px;
-    background: #f8fafc;
+    background: var(--text-strong, #f8fafc);
     box-shadow: 0 0 8px rgba(248, 250, 252, 0.8);
     pointer-events: none;
     z-index: 12;
@@ -112,7 +113,7 @@ const timelineSheet = createSheet(`
     width: 10px;
     height: 10px;
     border-radius: 999px;
-    background: #f8fafc;
+    background: var(--text-strong, #f8fafc);
   }
   .hover-line {
     position: absolute;
@@ -128,9 +129,9 @@ const timelineSheet = createSheet(`
     position: absolute;
     top: -2px;
     bottom: -2px;
-    background: rgba(245, 158, 11, 0.24);
-    border-top: 2px solid #f59e0b;
-    border-bottom: 2px solid #f59e0b;
+    background: var(--amber-dim, rgba(245, 158, 11, 0.24));
+    border-top: 2px solid var(--amber, #f59e0b);
+    border-bottom: 2px solid var(--amber, #f59e0b);
     z-index: 14;
     display: none;
     cursor: grab;
@@ -143,7 +144,7 @@ const timelineSheet = createSheet(`
     top: -3px;
     bottom: -3px;
     width: 14px;
-    background: #f59e0b;
+    background: var(--amber, #f59e0b);
     cursor: ew-resize;
     display: flex;
     align-items: center;
@@ -171,7 +172,7 @@ const timelineSheet = createSheet(`
     height: 22px;
     margin-top: 4px;
     font-size: 11px;
-    color: #8c96ad;
+    color: var(--muted, #8c96ad);
     font-variant-numeric: tabular-nums;
   }
   .tick {

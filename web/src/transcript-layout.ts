@@ -66,7 +66,7 @@ const MAX_PARAGRAPH_SPAN_MS = 45_000;
  * and show transitions become section headers.
  */
 export function buildTranscriptBlocks(
-  segments: IndexedSegment[],
+  segments: readonly IndexedSegment[],
   opts: { filtered?: boolean } = {},
 ): TranscriptBlock[] {
   const blocks: TranscriptBlock[] = [];
@@ -186,7 +186,10 @@ export function buildTranscriptBlocks(
 }
 
 /** Binary search for the segment covering playheadMs (with 1.5s trailing grace). */
-export function findSegmentAtMs(segments: IndexedSegment[], playheadMs: number | null): IndexedSegment | null {
+export function findSegmentAtMs(
+  segments: readonly IndexedSegment[],
+  playheadMs: number | null,
+): IndexedSegment | null {
   if (playheadMs == null || segments.length === 0) return null;
 
   let lo = 0;

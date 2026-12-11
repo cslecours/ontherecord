@@ -1,4 +1,5 @@
-import { formatClock, type TimelineChunk } from './api';
+import type { TimelineChunk } from './api';
+import { formatClock } from './lib/format';
 
 export interface PlaybackSnapshot {
   playing: boolean;

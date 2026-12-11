@@ -3,12 +3,12 @@ import {
   fetchStatus,
   fetchTimeline,
   fetchTranscript,
-  formatClock,
-  formatDateISO,
   type StationView,
   type TimelineResponse,
 } from './api';
 import { AudioDvrEngine, type PlaybackSnapshot } from './audio-engine';
+import { formatClock, formatDateISO } from './lib/format';
+import { isAbortError } from './lib/http';
 import { findSegmentAtMs, foldAccentLower, type IndexedSegment } from './transcript-layout';
 
 export interface RoutePlayerParams {
@@ -22,6 +22,16 @@ export interface LocateSegmentDetail {
   smooth: boolean;
 }
 
+export type TranscriptStatus = 'idle' | 'loading' | 'ready' | 'error';
+
+export interface PlayerEventMap {
+  state: void;
+  trim: void;
+  transcript: void;
+  playback: PlaybackSnapshot;
+  'locate-segment': LocateSegmentDetail;
+}
+
 /**
  * Singleton persistent DVR player controller shared by the bottom-docked player
  * (<otr-player-dock>) and the Listen view (<otr-player>). Keeps audio playback,
@@ -30,29 +40,29 @@ export interface LocateSegmentDetail {
 export class PlayerController extends EventTarget {
   private engine = new AudioDvrEngine();
 
-  public stations: StationView[] = [];
-  public timezone = 'UTC';
-  public timeline: TimelineResponse | null = null;
-  public selectedStation = '';
-  public selectedDate = '';
-  public zoomed = true;
+  private _stations: StationView[] = [];
+  private _timezone = 'UTC';
+  private _timeline: TimelineResponse | null = null;
+  private _selectedStation = '';
+  private _selectedDate = '';
+  private _zoomed = true;
 
-  public trimEnabled = false;
-  public trimStartMs: number | null = null;
-  public trimEndMs: number | null = null;
+  private _trimEnabled = false;
+  private _trimStartMs: number | null = null;
+  private _trimEndMs: number | null = null;
 
-  public segments: IndexedSegment[] = [];
-  public transcriptStatus: 'idle' | 'loading' | 'ready' | 'error' = 'idle';
-  public transcriptError = '';
-  public autoFollow = true;
-  public transcriptFilter = '';
-  public activeSegment: IndexedSegment | null = null;
-  public activeSegmentId: number | null = null;
+  private _segments: IndexedSegment[] = [];
+  private _transcriptStatus: TranscriptStatus = 'idle';
+  private _transcriptError = '';
+  private _autoFollow = true;
+  private _transcriptFilter = '';
+  private _activeSegment: IndexedSegment | null = null;
+  private _activeSegmentId: number | null = null;
 
   private initialized = false;
   private initPromise: Promise<void> | null = null;
-  private timelineLoadSeq = 0;
-  private transcriptLoadSeq = 0;
+  private timelineAC: AbortController | null = null;
+  private transcriptAC: AbortController | null = null;
   private pendingLocateOnTranscriptLoad = false;
   private keysBound = false;
 
@@ -66,6 +76,68 @@ export class PlayerController extends EventTarget {
     this.engine.startTicker();
   }
 
+  public get stations(): readonly StationView[] {
+    return this._stations;
+  }
+  public get timezone(): string {
+    return this._timezone;
+  }
+  public get timeline(): TimelineResponse | null {
+    return this._timeline;
+  }
+  public get selectedStation(): string {
+    return this._selectedStation;
+  }
+  public get selectedDate(): string {
+    return this._selectedDate;
+  }
+  public get zoomed(): boolean {
+    return this._zoomed;
+  }
+  public get trimEnabled(): boolean {
+    return this._trimEnabled;
+  }
+  public get trimStartMs(): number | null {
+    return this._trimStartMs;
+  }
+  public get trimEndMs(): number | null {
+    return this._trimEndMs;
+  }
+  public get segments(): readonly IndexedSegment[] {
+    return this._segments;
+  }
+  public get transcriptStatus(): TranscriptStatus {
+    return this._transcriptStatus;
+  }
+  public get transcriptError(): string {
+    return this._transcriptError;
+  }
+  public get autoFollow(): boolean {
+    return this._autoFollow;
+  }
+  public get transcriptFilter(): string {
+    return this._transcriptFilter;
+  }
+  public get activeSegment(): IndexedSegment | null {
+    return this._activeSegment;
+  }
+  public get activeSegmentId(): number | null {
+    return this._activeSegmentId;
+  }
+
+  /** Subscribes to a strongly-typed controller event; pass an AbortSignal for automatic cleanup. */
+  public on<K extends keyof PlayerEventMap>(
+    type: K,
+    listener: (detail: PlayerEventMap[K]) => void,
+    signal?: AbortSignal,
+  ): void {
+    this.addEventListener(
+      type,
+      (e) => listener((e as CustomEvent<PlayerEventMap[K]>).detail),
+      signal ? { signal } : undefined,
+    );
+  }
+
   public bindGlobalKeys(): void {
     if (this.keysBound) return;
     this.keysBound = true;
@@ -77,7 +149,7 @@ export class PlayerController extends EventTarget {
   }
 
   public getActiveSegment(): IndexedSegment | null {
-    return this.activeSegment;
+    return this._activeSegment;
   }
 
   public async ensureInitialized(): Promise<void> {
@@ -87,15 +159,17 @@ export class PlayerController extends EventTarget {
     this.initPromise = (async () => {
       try {
         await this.refreshStations();
-        if (!this.selectedStation && this.stations.length > 0) {
-          this.selectedStation = this.stations[0].ID;
+        if (!this._selectedStation && this._stations.length > 0) {
+          this._selectedStation = this._stations[0].ID;
         }
         this.initialized = true;
-        if (this.selectedStation) {
-          await this.loadTimeline(this.selectedStation, this.selectedDate || undefined);
+        if (this._selectedStation) {
+          await this.loadTimeline(this._selectedStation, this._selectedDate || undefined);
         }
       } catch (err) {
-        this.engine.setNotice(`Failed to load stations: ${(err as Error).message}`);
+        if (!isAbortError(err)) {
+          this.engine.setNotice(`Failed to load stations: ${(err as Error).message}`);
+        }
       } finally {
         this.initPromise = null;
       }
@@ -106,8 +180,8 @@ export class PlayerController extends EventTarget {
 
   public async refreshStations(): Promise<void> {
     const st = await fetchStatus();
-    this.stations = st.Stations || [];
-    if (st.Timezone) this.timezone = st.Timezone;
+    this._stations = st.Stations || [];
+    if (st.Timezone) this._timezone = st.Timezone;
     this.emitState();
   }
 
@@ -128,26 +202,29 @@ export class PlayerController extends EventTarget {
       return;
     }
 
-    if (this.stations.length === 0) {
+    if (this._stations.length === 0) {
       try {
         await this.refreshStations();
       } catch (err) {
-        this.engine.setNotice(`Failed to load stations: ${(err as Error).message}`);
+        if (!isAbortError(err)) {
+          this.engine.setNotice(`Failed to load stations: ${(err as Error).message}`);
+        }
         return;
       }
     }
     this.initialized = true;
 
-    const targetStation = station || this.selectedStation || this.stations[0]?.ID || '';
+    const targetStation = station || this._selectedStation || this._stations[0]?.ID || '';
     if (!targetStation) return;
 
-    const targetDate = date || (atMs != null ? formatDateISO(atMs, this.timezone) : this.selectedDate || undefined);
+    const targetDate =
+      date || (atMs != null ? formatDateISO(atMs, this._timezone) : this._selectedDate || undefined);
 
     // If the requested station & date are already loaded, seek immediately without reloading.
     if (
-      this.timeline &&
-      this.timeline.station.id === targetStation &&
-      (!targetDate || this.timeline.date === targetDate)
+      this._timeline &&
+      this._timeline.station.id === targetStation &&
+      (!targetDate || this._timeline.date === targetDate)
     ) {
       if (atMs != null) {
         this.seek(atMs, true, { locate: true });
@@ -168,14 +245,16 @@ export class PlayerController extends EventTarget {
     opts: { initialAtMs?: number; autoPlay?: boolean; locateAfterLoad?: boolean } = {},
   ): Promise<void> {
     if (!station) return;
-    const seq = ++this.timelineLoadSeq;
+    this.timelineAC?.abort();
+    const ac = new AbortController();
+    this.timelineAC = ac;
 
     this.engine.loadChunks([], 'UTC');
     this.engine.setNotice('Loading timeline…');
 
     try {
-      const tl = await fetchTimeline(station, date);
-      if (seq !== this.timelineLoadSeq) return;
+      const tl = await fetchTimeline(station, date, ac.signal);
+      if (ac.signal.aborted) return;
 
       if (tl.chunks.length === 0 && !date && tl.available_dates.length > 0) {
         const latest = tl.available_dates[0];
@@ -184,13 +263,13 @@ export class PlayerController extends EventTarget {
         }
       }
 
-      this.timeline = tl;
-      this.timezone = tl.timezone || this.timezone;
-      this.selectedStation = tl.station.id;
-      this.selectedDate = tl.date;
-      this.trimEnabled = false;
-      this.trimStartMs = null;
-      this.trimEndMs = null;
+      this._timeline = tl;
+      this._timezone = tl.timezone || this._timezone;
+      this._selectedStation = tl.station.id;
+      this._selectedDate = tl.date;
+      this._trimEnabled = false;
+      this._trimStartMs = null;
+      this._trimEndMs = null;
 
       this.engine.loadChunks(tl.chunks, tl.timezone);
       this.pendingLocateOnTranscriptLoad = Boolean(opts.locateAfterLoad);
@@ -215,52 +294,55 @@ export class PlayerController extends EventTarget {
         this.engine.setNotice('No recordings available for this station on this date.');
       }
     } catch (err) {
-      if (seq !== this.timelineLoadSeq) return;
+      if (ac.signal.aborted || isAbortError(err)) return;
       this.engine.setNotice(`Error loading timeline: ${(err as Error).message}`);
     }
   }
 
   private async loadTranscript(station: string, date: string): Promise<void> {
-    const seq = ++this.transcriptLoadSeq;
-    this.segments = [];
-    this.activeSegment = null;
-    this.activeSegmentId = null;
-    this.transcriptStatus = 'loading';
-    this.transcriptError = '';
+    this.transcriptAC?.abort();
+    const ac = new AbortController();
+    this.transcriptAC = ac;
+
+    this._segments = [];
+    this._activeSegment = null;
+    this._activeSegmentId = null;
+    this._transcriptStatus = 'loading';
+    this._transcriptError = '';
     this.emitTranscript();
 
     try {
-      const res = await fetchTranscript(station, date);
-      if (seq !== this.transcriptLoadSeq) return;
+      const res = await fetchTranscript(station, date, ac.signal);
+      if (ac.signal.aborted) return;
 
-      this.segments = (res.segments || []).map((seg, index) => ({
+      this._segments = (res.segments || []).map((seg, index) => ({
         seg,
         startMs: Date.parse(seg.started_at_utc),
         endMs: Date.parse(seg.ended_at_utc),
         normText: foldAccentLower(seg.text),
         index,
       }));
-      this.transcriptStatus = 'ready';
+      this._transcriptStatus = 'ready';
       this.updateActiveSegment(this.engine.getSnapshot().playheadMs);
       this.emitTranscript();
 
       if (this.pendingLocateOnTranscriptLoad) {
         this.pendingLocateOnTranscriptLoad = false;
-        this.emitLocate(this.activeSegmentId, true);
+        this.emitLocate(this._activeSegmentId, true);
       }
     } catch (err) {
-      if (seq !== this.transcriptLoadSeq) return;
-      this.transcriptStatus = 'error';
-      this.transcriptError = (err as Error).message;
+      if (ac.signal.aborted || isAbortError(err)) return;
+      this._transcriptStatus = 'error';
+      this._transcriptError = (err as Error).message;
       this.pendingLocateOnTranscriptLoad = false;
       this.emitTranscript();
     }
   }
 
   private updateActiveSegment(playheadMs: number | null): void {
-    const match = findSegmentAtMs(this.segments, playheadMs);
-    this.activeSegment = match;
-    this.activeSegmentId = match ? match.seg.id : null;
+    const match = findSegmentAtMs(this._segments, playheadMs);
+    this._activeSegment = match;
+    this._activeSegmentId = match ? match.seg.id : null;
   }
 
   public togglePlay(): void {
@@ -274,7 +356,7 @@ export class PlayerController extends EventTarget {
   public seek(targetMs: number, autoplay: boolean, opts: { locate?: boolean } = {}): void {
     this.engine.seek(targetMs, autoplay);
     if (opts.locate) {
-      this.emitLocate(this.activeSegmentId, true);
+      this.emitLocate(this._activeSegmentId, true);
     }
   }
 
@@ -284,139 +366,139 @@ export class PlayerController extends EventTarget {
   }
 
   public toggleZoom(): void {
-    this.zoomed = !this.zoomed;
+    this._zoomed = !this._zoomed;
     this.emitState();
   }
 
   public setAutoFollow(enabled: boolean): void {
-    this.autoFollow = enabled;
+    this._autoFollow = enabled;
     this.emitState();
   }
 
   public setTranscriptFilter(filter: string): void {
-    this.transcriptFilter = filter;
+    this._transcriptFilter = filter;
     this.emitTranscript();
   }
 
   public locatePlayhead(): void {
-    this.emitLocate(this.activeSegmentId, true);
+    this.emitLocate(this._activeSegmentId, true);
   }
 
   public stepDate(deltaDays: number): void {
-    if (!this.timeline) return;
-    const [y, m, d] = this.timeline.date.split('-').map(Number);
+    if (!this._timeline) return;
+    const [y, m, d] = this._timeline.date.split('-').map(Number);
     const next = new Date(Date.UTC(y, m - 1, d + deltaDays)).toISOString().slice(0, 10);
-    void this.loadTimeline(this.selectedStation, next);
+    void this.loadTimeline(this._selectedStation, next);
   }
 
   public jumpToLocalTime(hh: number, mm: number): void {
-    if (!this.timeline || Number.isNaN(hh) || Number.isNaN(mm)) return;
-    const targetMs = Date.parse(this.timeline.day_start_utc) + (hh * 60 + mm) * 60_000;
+    if (!this._timeline || Number.isNaN(hh) || Number.isNaN(mm)) return;
+    const targetMs = Date.parse(this._timeline.day_start_utc) + (hh * 60 + mm) * 60_000;
     this.seek(targetMs, true, { locate: true });
   }
 
   public toggleTrimMode(): void {
-    if (!this.timeline || this.timeline.chunks.length === 0) return;
-    this.trimEnabled = !this.trimEnabled;
-    if (this.trimEnabled) {
-      const firstMs = Date.parse(this.timeline.chunks[0].started_at_utc);
-      const lastMs = Date.parse(this.timeline.chunks[this.timeline.chunks.length - 1].ended_at_utc);
+    if (!this._timeline || this._timeline.chunks.length === 0) return;
+    this._trimEnabled = !this._trimEnabled;
+    if (this._trimEnabled) {
+      const firstMs = Date.parse(this._timeline.chunks[0].started_at_utc);
+      const lastMs = Date.parse(this._timeline.chunks[this._timeline.chunks.length - 1].ended_at_utc);
       const center = this.engine.getSnapshot().playheadMs ?? firstMs;
-      this.trimStartMs = Math.max(firstMs, center - 30_000);
-      this.trimEndMs = Math.min(lastMs, this.trimStartMs + 120_000);
-      if (this.trimEndMs - this.trimStartMs < 5_000) {
-        this.trimStartMs = firstMs;
-        this.trimEndMs = Math.min(lastMs, firstMs + 60_000);
+      this._trimStartMs = Math.max(firstMs, center - 30_000);
+      this._trimEndMs = Math.min(lastMs, this._trimStartMs + 120_000);
+      if (this._trimEndMs - this._trimStartMs < 5_000) {
+        this._trimStartMs = firstMs;
+        this._trimEndMs = Math.min(lastMs, firstMs + 60_000);
       }
     }
     this.emitTrim();
   }
 
   public setTrimRange(startMs: number, endMs: number): void {
-    this.trimStartMs = startMs;
-    this.trimEndMs = endMs;
+    this._trimStartMs = startMs;
+    this._trimEndMs = endMs;
     this.emitTrim();
   }
 
   public markTrimToPlayhead(which: 'start' | 'end'): void {
     const p = this.engine.getSnapshot().playheadMs;
     if (p == null) return;
-    if (which === 'start' && this.trimEndMs != null) {
-      this.trimStartMs = Math.min(p, this.trimEndMs - 5_000);
+    if (which === 'start' && this._trimEndMs != null) {
+      this._trimStartMs = Math.min(p, this._trimEndMs - 5_000);
       this.emitTrim();
-    } else if (which === 'end' && this.trimStartMs != null) {
-      this.trimEndMs = Math.max(p, this.trimStartMs + 5_000);
+    } else if (which === 'end' && this._trimStartMs != null) {
+      this._trimEndMs = Math.max(p, this._trimStartMs + 5_000);
       this.emitTrim();
     }
   }
 
   public nudgeTrim(which: 'start' | 'end', deltaSec: number): void {
-    if (this.trimStartMs == null || this.trimEndMs == null || !this.timeline) return;
-    const minMs = Date.parse(this.timeline.day_start_utc);
-    const maxMs = Date.parse(this.timeline.day_end_utc);
+    if (this._trimStartMs == null || this._trimEndMs == null || !this._timeline) return;
+    const minMs = Date.parse(this._timeline.day_start_utc);
+    const maxMs = Date.parse(this._timeline.day_end_utc);
     const maxSpan = 60 * 60_000;
 
     if (which === 'start') {
-      let s = Math.max(minMs, Math.min(this.trimStartMs + deltaSec * 1000, this.trimEndMs - 5_000));
-      if (this.trimEndMs - s > maxSpan) s = this.trimEndMs - maxSpan;
-      this.trimStartMs = s;
+      let s = Math.max(minMs, Math.min(this._trimStartMs + deltaSec * 1000, this._trimEndMs - 5_000));
+      if (this._trimEndMs - s > maxSpan) s = this._trimEndMs - maxSpan;
+      this._trimStartMs = s;
     } else {
-      let e = Math.min(maxMs, Math.max(this.trimEndMs + deltaSec * 1000, this.trimStartMs + 5_000));
-      if (e - this.trimStartMs > maxSpan) e = this.trimStartMs + maxSpan;
-      this.trimEndMs = e;
+      let e = Math.min(maxMs, Math.max(this._trimEndMs + deltaSec * 1000, this._trimStartMs + 5_000));
+      if (e - this._trimStartMs > maxSpan) e = this._trimStartMs + maxSpan;
+      this._trimEndMs = e;
     }
     this.emitTrim();
   }
 
   public snapTrimToRange(which: 'start' | 'end', startMs: number, endMs: number): void {
-    if (!this.timeline || this.timeline.chunks.length === 0) return;
-    const minMs = Date.parse(this.timeline.day_start_utc);
-    const maxMs = Date.parse(this.timeline.day_end_utc);
+    if (!this._timeline || this._timeline.chunks.length === 0) return;
+    const minMs = Date.parse(this._timeline.day_start_utc);
+    const maxMs = Date.parse(this._timeline.day_end_utc);
     const maxSpan = 60 * 60_000;
 
-    if (!this.trimEnabled) {
-      this.trimEnabled = true;
-      this.trimStartMs = Math.max(minMs, startMs);
-      this.trimEndMs = Math.min(maxMs, Math.max(endMs, startMs + 15_000));
+    if (!this._trimEnabled) {
+      this._trimEnabled = true;
+      this._trimStartMs = Math.max(minMs, startMs);
+      this._trimEndMs = Math.min(maxMs, Math.max(endMs, startMs + 15_000));
     }
 
     if (which === 'start') {
-      this.trimStartMs = Math.max(minMs, startMs);
-      if (this.trimEndMs == null || this.trimEndMs < this.trimStartMs + 5_000) {
-        this.trimEndMs = Math.min(maxMs, Math.max(endMs, this.trimStartMs + 15_000));
+      this._trimStartMs = Math.max(minMs, startMs);
+      if (this._trimEndMs == null || this._trimEndMs < this._trimStartMs + 5_000) {
+        this._trimEndMs = Math.min(maxMs, Math.max(endMs, this._trimStartMs + 15_000));
       }
-      if (this.trimEndMs - this.trimStartMs > maxSpan) {
-        this.trimEndMs = this.trimStartMs + maxSpan;
+      if (this._trimEndMs - this._trimStartMs > maxSpan) {
+        this._trimEndMs = this._trimStartMs + maxSpan;
       }
     } else {
-      this.trimEndMs = Math.min(maxMs, endMs);
-      if (this.trimStartMs == null || this.trimStartMs > this.trimEndMs - 5_000) {
-        this.trimStartMs = Math.max(minMs, Math.min(startMs, this.trimEndMs - 15_000));
+      this._trimEndMs = Math.min(maxMs, endMs);
+      if (this._trimStartMs == null || this._trimStartMs > this._trimEndMs - 5_000) {
+        this._trimStartMs = Math.max(minMs, Math.min(startMs, this._trimEndMs - 15_000));
       }
-      if (this.trimEndMs - this.trimStartMs > maxSpan) {
-        this.trimStartMs = this.trimEndMs - maxSpan;
+      if (this._trimEndMs - this._trimStartMs > maxSpan) {
+        this._trimStartMs = this._trimEndMs - maxSpan;
       }
     }
 
     this.emitTrim();
     this.engine.setNotice(
       `Clip ${which === 'start' ? 'In' : 'Out'} snapped to ${formatClock(
-        which === 'start' ? this.trimStartMs! : this.trimEndMs!,
-        this.timeline.timezone,
+        which === 'start' ? this._trimStartMs! : this._trimEndMs!,
+        this._timeline.timezone,
         true,
       )}`,
     );
   }
 
   public previewClip(): void {
-    if (this.trimStartMs != null && this.trimEndMs != null) {
-      this.engine.previewRange(this.trimStartMs, this.trimEndMs);
+    if (this._trimStartMs != null && this._trimEndMs != null) {
+      this.engine.previewRange(this._trimStartMs, this._trimEndMs);
     }
   }
 
   public downloadClip(format: 'ogg' | 'mp3'): void {
-    if (!this.timeline || this.trimStartMs == null || this.trimEndMs == null) return;
-    const url = buildClipURL(this.timeline.station.id, this.trimStartMs, this.trimEndMs, format);
+    if (!this._timeline || this._trimStartMs == null || this._trimEndMs == null) return;
+    const url = buildClipURL(this._timeline.station.id, this._trimStartMs, this._trimEndMs, format);
     const a = document.createElement('a');
     a.href = url;
     a.download = '';
@@ -428,20 +510,35 @@ export class PlayerController extends EventTarget {
 
   public copyDeepLink(): void {
     const playheadMs = this.engine.getSnapshot().playheadMs;
-    if (!this.timeline || playheadMs == null) return;
+    if (!this._timeline || playheadMs == null) return;
     const url = new URL('/listen', window.location.origin);
-    url.searchParams.set('station', this.timeline.station.id);
+    url.searchParams.set('station', this._timeline.station.id);
     url.searchParams.set('at', new Date(playheadMs).toISOString());
-    void navigator.clipboard.writeText(url.toString()).then(() => {
-      this.engine.setNotice(`Copied link at ${formatClock(playheadMs, this.timeline!.timezone)}`);
-    });
+    if (!navigator.clipboard) {
+      this.engine.setNotice('Clipboard unavailable in this context.');
+      return;
+    }
+    const tz = this._timeline.timezone;
+    void navigator.clipboard.writeText(url.toString()).then(
+      () => this.engine.setNotice(`Copied link at ${formatClock(playheadMs, tz)}`),
+      () => this.engine.setNotice('Failed to copy link to clipboard.'),
+    );
   }
 
   private onKeyDown(e: KeyboardEvent): void {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const origin = (e.composedPath()[0] ?? e.target) as HTMLElement | null;
     const tag = origin?.tagName;
-    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || origin?.isContentEditable) return;
+    if (
+      tag === 'INPUT' ||
+      tag === 'SELECT' ||
+      tag === 'TEXTAREA' ||
+      tag === 'BUTTON' ||
+      tag === 'A' ||
+      origin?.isContentEditable
+    ) {
+      return;
+    }
 
     if (e.code === 'Space') {
       e.preventDefault();

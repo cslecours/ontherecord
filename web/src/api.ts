@@ -1,3 +1,5 @@
+import { requestJSON, requestVoid } from './lib/http';
+
 export interface StationState {
   station_id: string;
   status: string;
@@ -213,49 +215,64 @@ export interface SettingsPayload {
   glossary: string[];
 }
 
-export async function fetchStatus(): Promise<StatusResponse> {
-  const res = await fetch('/api/status');
-  if (!res.ok) throw new Error(`Status error: HTTP ${res.status}`);
-  return res.json();
+export function fetchStatus(signal?: AbortSignal): Promise<StatusResponse> {
+  return requestJSON<StatusResponse>('/api/status', { signal, fallbackError: 'Status error' });
 }
 
-export async function fetchTimeline(station: string, date?: string): Promise<TimelineResponse> {
+export function fetchTimeline(
+  station: string,
+  date?: string,
+  signal?: AbortSignal,
+): Promise<TimelineResponse> {
   const params = new URLSearchParams();
   if (station) params.set('station', station);
   if (date) params.set('date', date);
-  const res = await fetch(`/api/timeline?${params.toString()}`);
-  if (!res.ok) throw new Error(`Timeline error: HTTP ${res.status}`);
-  return res.json();
+  return requestJSON<TimelineResponse>(`/api/timeline?${params.toString()}`, {
+    signal,
+    fallbackError: 'Timeline error',
+  });
 }
 
-export async function fetchChunks(opts: { station?: string; show?: string; date?: string }): Promise<AudioChunkRow[]> {
+export async function fetchChunks(
+  opts: { station?: string; show?: string; date?: string },
+  signal?: AbortSignal,
+): Promise<AudioChunkRow[]> {
   const params = new URLSearchParams();
   if (opts.station) params.set('station', opts.station);
   if (opts.show) params.set('show', opts.show);
   if (opts.date) params.set('date', opts.date);
-  const res = await fetch(`/api/chunks?${params.toString()}`);
-  if (!res.ok) throw new Error(`Chunks error: HTTP ${res.status}`);
-  const data = await res.json();
-  return Array.isArray(data) ? data : [];
+  const data = await requestJSON<unknown>(`/api/chunks?${params.toString()}`, {
+    signal,
+    fallbackError: 'Chunks error',
+  });
+  return Array.isArray(data) ? (data as AudioChunkRow[]) : [];
 }
 
-export async function fetchTranscript(station: string, date?: string): Promise<TranscriptResponse> {
+export function fetchTranscript(
+  station: string,
+  date?: string,
+  signal?: AbortSignal,
+): Promise<TranscriptResponse> {
   const params = new URLSearchParams({ station });
   if (date) params.set('date', date);
-  const res = await fetch(`/api/transcript?${params.toString()}`);
-  if (!res.ok) throw new Error(`Transcript error: HTTP ${res.status}`);
-  return res.json();
+  return requestJSON<TranscriptResponse>(`/api/transcript?${params.toString()}`, {
+    signal,
+    fallbackError: 'Transcript error',
+  });
 }
 
-export async function fetchSearch(opts: {
-  q: string;
-  station?: string;
-  show?: string;
-  from?: string;
-  to?: string;
-  limit?: number;
-  offset?: number;
-}): Promise<SearchResponse> {
+export function fetchSearch(
+  opts: {
+    q: string;
+    station?: string;
+    show?: string;
+    from?: string;
+    to?: string;
+    limit?: number;
+    offset?: number;
+  },
+  signal?: AbortSignal,
+): Promise<SearchResponse> {
   const params = new URLSearchParams({ q: opts.q });
   if (opts.station) params.set('station', opts.station);
   if (opts.show) params.set('show', opts.show);
@@ -263,83 +280,80 @@ export async function fetchSearch(opts: {
   if (opts.to) params.set('to', opts.to);
   if (opts.limit) params.set('limit', String(opts.limit));
   if (opts.offset) params.set('offset', String(opts.offset));
-  const res = await fetch(`/api/search?${params.toString()}`);
-  if (!res.ok) throw new Error(await res.text() || `Search error: HTTP ${res.status}`);
-  return res.json();
-}
-
-export async function fetchSettings(): Promise<SettingsPayload> {
-  const res = await fetch('/api/settings');
-  if (!res.ok) throw new Error(`Settings error: HTTP ${res.status}`);
-  return res.json();
-}
-
-export async function saveStations(stations: StationConfig[]): Promise<{ status: string; count: number }> {
-  const res = await fetch('/api/settings/stations', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ stations }),
+  return requestJSON<SearchResponse>(`/api/search?${params.toString()}`, {
+    signal,
+    fallbackError: 'Search error',
   });
-  if (!res.ok) throw new Error((await res.text()).trim() || `Save failed: HTTP ${res.status}`);
-  return res.json();
 }
 
-export async function saveGlossary(glossary: string[]): Promise<{ status: string; count: number; glossary: string[] }> {
-  const res = await fetch('/api/settings/glossary', {
+export function fetchSettings(signal?: AbortSignal): Promise<SettingsPayload> {
+  return requestJSON<SettingsPayload>('/api/settings', { signal, fallbackError: 'Settings error' });
+}
+
+export function saveStations(stations: StationConfig[]): Promise<{ status: string; count: number }> {
+  return requestJSON('/api/settings/stations', {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ glossary }),
+    json: { stations },
+    fallbackError: 'Save failed',
   });
-  if (!res.ok) throw new Error((await res.text()).trim() || `Save failed: HTTP ${res.status}`);
-  return res.json();
 }
 
-export async function importSettingsYAML(yamlText: string): Promise<{ status: string; stations: number; glossary: number }> {
-  const res = await fetch('/api/settings/import', {
+export function saveGlossary(
+  glossary: string[],
+): Promise<{ status: string; count: number; glossary: string[] }> {
+  return requestJSON('/api/settings/glossary', {
+    method: 'PUT',
+    json: { glossary },
+    fallbackError: 'Save failed',
+  });
+}
+
+export function importSettingsYAML(
+  yamlText: string,
+): Promise<{ status: string; stations: number; glossary: number }> {
+  return requestJSON('/api/settings/import', {
     method: 'POST',
     headers: { 'Content-Type': 'application/yaml' },
     body: yamlText,
+    fallbackError: 'Import failed',
   });
-  if (!res.ok) throw new Error((await res.text()).trim() || `Import failed: HTTP ${res.status}`);
-  return res.json();
 }
 
-export async function fetchJobs(opts: { status?: string; station?: string; limit?: number } = {}): Promise<JobsResponse> {
+export function fetchJobs(
+  opts: { status?: string; station?: string; limit?: number } = {},
+  signal?: AbortSignal,
+): Promise<JobsResponse> {
   const params = new URLSearchParams();
   if (opts.status) params.set('status', opts.status);
   if (opts.station) params.set('station', opts.station);
   if (opts.limit) params.set('limit', String(opts.limit));
   const qs = params.toString();
-  const res = await fetch(qs ? `/api/jobs?${qs}` : '/api/jobs');
-  if (!res.ok) throw new Error(`Jobs error: HTTP ${res.status}`);
-  return res.json();
+  return requestJSON<JobsResponse>(qs ? `/api/jobs?${qs}` : '/api/jobs', {
+    signal,
+    fallbackError: 'Jobs error',
+  });
 }
 
-export async function retryJob(chunkID: string): Promise<void> {
-  const res = await fetch(`/api/jobs/${encodeURIComponent(chunkID)}/retry`, { method: 'POST' });
-  if (!res.ok) throw new Error((await res.text()).trim() || `Retry failed: HTTP ${res.status}`);
+export function retryJob(chunkID: string): Promise<void> {
+  return requestVoid(`/api/jobs/${encodeURIComponent(chunkID)}/retry`, {
+    method: 'POST',
+    fallbackError: 'Retry failed',
+  });
 }
 
-export async function retryFailedJobs(): Promise<{ requeued: number }> {
-  const res = await fetch('/api/jobs/retry-failed', { method: 'POST' });
-  if (!res.ok) throw new Error((await res.text()).trim() || `Retry failed: HTTP ${res.status}`);
-  return res.json();
+export function retryFailedJobs(): Promise<{ requeued: number }> {
+  return requestJSON('/api/jobs/retry-failed', {
+    method: 'POST',
+    fallbackError: 'Retry failed',
+  });
 }
 
-export function formatHumanDuration(totalSec: number | undefined): string {
-  if (!totalSec || totalSec <= 0) return '—';
-  const s = Math.round(totalSec);
-  const days = Math.floor(s / 86400);
-  const hrs = Math.floor((s % 86400) / 3600);
-  const mins = Math.floor((s % 3600) / 60);
-  const secs = s % 60;
-  if (days > 0) return `${days}d ${hrs}h`;
-  if (hrs > 0) return `${hrs}h ${mins}m`;
-  if (mins > 0) return `${mins}m ${secs}s`;
-  return `${secs}s`;
-}
-
-export function buildClipURL(station: string, startMs: number, endMs: number, format: 'ogg' | 'mp3'): string {
+export function buildClipURL(
+  station: string,
+  startMs: number,
+  endMs: number,
+  format: 'ogg' | 'mp3',
+): string {
   const params = new URLSearchParams({
     station,
     start: new Date(startMs).toISOString(),
@@ -347,97 +361,4 @@ export function buildClipURL(station: string, startMs: number, endMs: number, fo
     format,
   });
   return `/api/clip?${params.toString()}`;
-}
-
-const clockFormatterCache = new Map<string, Intl.DateTimeFormat>();
-const dateLongFormatterCache = new Map<string, Intl.DateTimeFormat>();
-const dateISOFormatterCache = new Map<string, Intl.DateTimeFormat>();
-
-function getCachedFormatter(
-  cache: Map<string, Intl.DateTimeFormat>,
-  key: string,
-  create: () => Intl.DateTimeFormat,
-): Intl.DateTimeFormat {
-  let fmt = cache.get(key);
-  if (!fmt) {
-    fmt = create();
-    cache.set(key, fmt);
-  }
-  return fmt;
-}
-
-export function formatClock(ms: number, tz: string, withSeconds = true): string {
-  const key = `${tz}:${withSeconds ? 's' : 'm'}`;
-  const fmt = getCachedFormatter(
-    clockFormatterCache,
-    key,
-    () =>
-      new Intl.DateTimeFormat('en-CA', {
-        timeZone: tz,
-        hour: '2-digit',
-        minute: '2-digit',
-        second: withSeconds ? '2-digit' : undefined,
-        hour12: false,
-      }),
-  );
-  return fmt.format(ms);
-}
-
-export function formatDateLong(ms: number, tz: string): string {
-  const fmt = getCachedFormatter(
-    dateLongFormatterCache,
-    tz,
-    () =>
-      new Intl.DateTimeFormat('en-CA', {
-        timeZone: tz,
-        weekday: 'short',
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-        timeZoneName: 'short',
-      }),
-  );
-  return fmt.format(ms);
-}
-
-export function formatDateISO(ms: number, tz: string): string {
-  const fmt = getCachedFormatter(
-    dateISOFormatterCache,
-    tz,
-    () =>
-      new Intl.DateTimeFormat('en-CA', {
-        timeZone: tz,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }),
-  );
-  return fmt.format(ms);
-}
-
-export function formatDateTimeShort(iso: string | undefined, tz: string): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  return `${formatDateISO(d.getTime(), tz)} ${formatClock(d.getTime(), tz)}`;
-}
-
-export function formatDuration(totalSec: number): string {
-  const s = Math.max(0, Math.round(totalSec));
-  const hrs = Math.floor(s / 3600);
-  const mins = Math.floor((s % 3600) / 60);
-  const secs = s % 60;
-  const pad = (n: number) => String(n).padStart(2, '0');
-  if (hrs > 0) return `${hrs}:${pad(mins)}:${pad(secs)}`;
-  return `${pad(mins)}:${pad(secs)}`;
-}
-
-export function formatBytes(bytes: number): string {
-  const kb = 1024;
-  const mb = kb * 1024;
-  const gb = mb * 1024;
-  if (bytes >= gb) return `${(bytes / gb).toFixed(2)} GiB`;
-  if (bytes >= mb) return `${(bytes / mb).toFixed(1)} MiB`;
-  if (bytes >= kb) return `${(bytes / kb).toFixed(1)} KiB`;
-  return `${bytes} B`;
 }

@@ -1,43 +1,33 @@
-import { fetchChunks, fetchStatus, formatBytes, formatDateTimeShort, formatDuration, type AudioChunkRow, type StationView } from '../api';
+import { fetchChunks, fetchStatus, type AudioChunkRow, type StationView } from '../api';
 import { esc, navigateTo } from '../dom';
 import { iconPlay } from '../icons';
+import { OtrElement } from '../lib/element';
+import { formatBytes, formatDateTimeShort, formatDuration } from '../lib/format';
+import { isAbortError } from '../lib/http';
 import { createSheet, sharedStyles } from '../shared-styles';
 
 const chunksSheet = createSheet(`
   form { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; }
   label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.78rem; color: var(--muted, #8c96ad); }
-  .partial { color: #f59e0b; font-size: 0.72rem; font-weight: 700; margin-left: 0.35rem; }
+  .partial { color: var(--amber, #f59e0b); font-size: 0.72rem; font-weight: 700; margin-left: 0.35rem; }
 `);
 
-export class OtrChunks extends HTMLElement {
-  private root: ShadowRoot;
+export class OtrChunks extends OtrElement {
   private stations: StationView[] = [];
   private timezone = 'UTC';
   private station = '';
   private show = '';
   private date = '';
   private chunks: AudioChunkRow[] = [];
-  private initialized = false;
 
   constructor() {
-    super();
-    this.root = this.attachShadow({ mode: 'open' });
-    this.root.adoptedStyleSheets = [sharedStyles, chunksSheet];
+    super([sharedStyles, chunksSheet]);
   }
 
-  connectedCallback(): void {
-    if (!this.initialized) {
-      this.renderShell();
-      this.bindEvents();
-      this.initialized = true;
-    }
-    void this.init();
-  }
-
-  private renderShell(): void {
+  protected renderShell(): void {
     this.root.innerHTML = `
       <div class="stack">
-        <section class="card" id="error-card" style="display:none;">
+        <section class="card" id="error-card" style="display:none;" role="status" aria-live="polite">
           <p class="err" id="error-text" style="margin:0;"></p>
         </section>
 
@@ -65,8 +55,8 @@ export class OtrChunks extends HTMLElement {
     `;
   }
 
-  private bindEvents(): void {
-    this.root.querySelector<HTMLFormElement>('#filter-form')!.addEventListener('submit', (e) => {
+  protected bindEvents(): void {
+    this.$<HTMLFormElement>('#filter-form').addEventListener('submit', (e) => {
       e.preventDefault();
       const fd = new FormData(e.currentTarget as HTMLFormElement);
       this.station = String(fd.get('station') || '');
@@ -87,9 +77,13 @@ export class OtrChunks extends HTMLElement {
     });
   }
 
+  protected onConnect(): void {
+    void this.init();
+  }
+
   private setError(msg: string): void {
-    const card = this.root.querySelector<HTMLElement>('#error-card')!;
-    const txt = this.root.querySelector<HTMLElement>('#error-text')!;
+    const card = this.$('#error-card');
+    const txt = this.$('#error-text');
     if (msg) {
       txt.textContent = msg;
       card.style.display = 'block';
@@ -99,34 +93,41 @@ export class OtrChunks extends HTMLElement {
   }
 
   private async init(): Promise<void> {
+    const signal = this.nextRequestSignal('init');
     try {
-      const st = await fetchStatus();
+      const st = await fetchStatus(signal);
+      if (signal.aborted) return;
       this.stations = st.Stations || [];
       this.timezone = st.Timezone;
-      this.root.querySelector('#tz-label')!.textContent = this.timezone;
-      const sel = this.root.querySelector<HTMLSelectElement>('#station-select')!;
+      this.$('#tz-label').textContent = this.timezone;
+      const sel = this.$<HTMLSelectElement>('#station-select');
       sel.innerHTML =
         `<option value="">All stations</option>` +
         this.stations.map((s) => `<option value="${esc(s.ID)}">${esc(s.Name)}</option>`).join('');
       sel.value = this.station;
       await this.loadChunks();
     } catch (err) {
+      if (signal.aborted || isAbortError(err)) return;
       this.setError((err as Error).message);
     }
   }
 
   private async loadChunks(): Promise<void> {
+    const signal = this.nextRequestSignal('chunks');
     try {
-      this.chunks = await fetchChunks({ station: this.station, show: this.show, date: this.date });
+      const rows = await fetchChunks({ station: this.station, show: this.show, date: this.date }, signal);
+      if (signal.aborted) return;
+      this.chunks = rows;
       this.setError('');
       this.renderTable();
     } catch (err) {
+      if (signal.aborted || isAbortError(err)) return;
       this.setError((err as Error).message);
     }
   }
 
   private renderTable(): void {
-    const body = this.root.querySelector<HTMLElement>('#chunks-body')!;
+    const body = this.$('#chunks-body');
     body.innerHTML =
       this.chunks.length === 0
         ? '<p class="meta">No chunks match the current filter.</p>'
@@ -151,7 +152,7 @@ export class OtrChunks extends HTMLElement {
                   <td>${c.show_name ? esc(c.show_name) : '<span class="meta">—</span>'}</td>
                   <td>${formatDuration(c.duration_sec)}</td>
                   <td class="meta">${formatBytes(c.size_bytes)}</td>
-                  <td><button class="btn sm" data-chunk-idx="${idx}">${iconPlay} Open in Player</button></td>
+                  <td><button type="button" class="btn sm" data-chunk-idx="${idx}">${iconPlay} Open in Player</button></td>
                 </tr>
               `,
                 )

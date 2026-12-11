@@ -1,16 +1,15 @@
+import { fetchJobs, retryFailedJobs, retryJob, type JobsResponse } from '../api';
+import { esc, navigateTo } from '../dom';
+import { iconPlay, iconRefresh } from '../icons';
+import { OtrElement } from '../lib/element';
 import {
-  fetchJobs,
   formatClock,
   formatDateISO,
   formatDateTimeShort,
   formatDuration,
   formatHumanDuration,
-  retryFailedJobs,
-  retryJob,
-  type JobsResponse,
-} from '../api';
-import { esc, navigateTo } from '../dom';
-import { iconPlay, iconRefresh } from '../icons';
+} from '../lib/format';
+import { isAbortError } from '../lib/http';
 import { createSheet, sharedStyles } from '../shared-styles';
 
 const jobsSheet = createSheet(`
@@ -30,13 +29,13 @@ const jobsSheet = createSheet(`
     align-items: center;
     gap: 0.5rem;
   }
-  .active-title { font-weight: 700; color: #f8fafc; font-size: 0.95rem; }
+  .active-title { font-weight: 700; color: var(--text-strong, #f8fafc); font-size: 0.95rem; }
   .active-sub { font-size: 0.82rem; color: var(--muted, #8c96ad); font-variant-numeric: tabular-nums; }
 
-  .mini-bar { width: 110px; height: 7px; background: #1f2737; border-radius: 999px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 0.45rem; }
+  .mini-bar { width: 110px; height: 7px; background: var(--bar-track, #1f2737); border-radius: 999px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 0.45rem; }
   .tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
   .tab {
-    background: #101520;
+    background: var(--surface-pill, #101520);
     border: 1px solid var(--border, #262f42);
     color: var(--muted, #8c96ad);
     border-radius: 8px;
@@ -46,17 +45,16 @@ const jobsSheet = createSheet(`
     font-weight: 600;
     cursor: pointer;
   }
-  .tab:hover { color: #e8ecf5; border-color: #3b4c6e; }
-  .tab.active { background: rgba(96, 165, 250, 0.18); border-color: #60a5fa; color: #fff; }
+  .tab:hover { color: var(--text, #e8ecf5); border-color: var(--border-hover, #3b4c6e); }
+  .tab.active { background: rgba(96, 165, 250, 0.18); border-color: var(--accent, #60a5fa); color: #fff; }
   .clickable { cursor: pointer; }
   .clickable:hover td { background: rgba(96, 165, 250, 0.06); }
   .mono { font-variant-numeric: tabular-nums; }
   .toast { font-size: 0.82rem; min-height: 1.2em; }
 `);
 
-export class OtrJobs extends HTMLElement {
-  private root: ShadowRoot;
-  private timer: number | null = null;
+export class OtrJobs extends OtrElement {
+  private stopPoll: (() => void) | null = null;
   private autoRefresh = true;
   private statusFilter = 'all';
   private stationFilter = '';
@@ -64,75 +62,16 @@ export class OtrJobs extends HTMLElement {
   private feedback = '';
   private feedbackErr = false;
   private loadError = '';
-  private initialized = false;
   private stationOptionsKey = '';
 
   constructor() {
-    super();
-    this.root = this.attachShadow({ mode: 'open' });
-    this.root.adoptedStyleSheets = [sharedStyles, jobsSheet];
+    super([sharedStyles, jobsSheet]);
   }
 
-  connectedCallback(): void {
-    if (!this.initialized) {
-      this.renderShell();
-      this.bindEvents();
-      this.initialized = true;
-    }
-    void this.refresh();
-    this.startTimer();
-  }
-
-  disconnectedCallback(): void {
-    this.stopTimer();
-  }
-
-  private startTimer(): void {
-    this.stopTimer();
-    if (this.autoRefresh) {
-      this.timer = window.setInterval(() => void this.refresh(), 5_000);
-    }
-  }
-
-  private stopTimer(): void {
-    if (this.timer != null) {
-      window.clearInterval(this.timer);
-      this.timer = null;
-    }
-  }
-
-  private async refresh(): Promise<void> {
-    try {
-      this.data = await fetchJobs({
-        status: this.statusFilter === 'all' ? '' : this.statusFilter,
-        station: this.stationFilter || undefined,
-        limit: 60,
-      });
-      this.loadError = '';
-      this.render();
-    } catch (err) {
-      this.loadError = `Failed to load transcription jobs: ${(err as Error).message}`;
-      this.renderError();
-    }
-  }
-
-  private statusBadge(status: string): string {
-    switch (status) {
-      case 'done':
-        return 'green';
-      case 'processing':
-        return 'amber';
-      case 'failed':
-        return 'red';
-      default:
-        return 'muted';
-    }
-  }
-
-  private renderShell(): void {
+  protected renderShell(): void {
     this.root.innerHTML = `
       <div class="stack">
-        <section class="card" id="error-card" style="display:none;">
+        <section class="card" id="error-card" style="display:none;" role="status" aria-live="polite">
           <p class="err" id="error-text" style="margin:0;"></p>
         </section>
 
@@ -140,9 +79,9 @@ export class OtrJobs extends HTMLElement {
           <div class="head-row">
             <h2 id="pipeline-title">Transcription Pipeline</h2>
             <div class="group">
-              <button class="btn sm amber" id="btn-retry-all" style="display:none;"></button>
-              <button class="btn sm active" id="btn-auto">Auto-refresh (5s): On</button>
-              <button class="btn sm" id="btn-refresh">${iconRefresh} Refresh</button>
+              <button type="button" class="btn sm amber" id="btn-retry-all" style="display:none;"></button>
+              <button type="button" class="btn sm active" id="btn-auto">Auto-refresh (5s): On</button>
+              <button type="button" class="btn sm" id="btn-refresh">${iconRefresh} Refresh</button>
             </div>
           </div>
 
@@ -174,7 +113,7 @@ export class OtrJobs extends HTMLElement {
           </div>
 
           <div class="bar"><div class="fill green" id="pipeline-fill" style="width:0%"></div></div>
-          <div id="toast" class="toast" style="margin-top:0.55rem;display:none;"></div>
+          <div id="toast" class="toast" style="margin-top:0.55rem;display:none;" role="status" aria-live="polite"></div>
         </section>
 
         <section class="card" id="active-card" style="display:none;">
@@ -206,11 +145,11 @@ export class OtrJobs extends HTMLElement {
             <h2>Jobs (<span id="jobs-count">0</span>)</h2>
             <div class="group">
               <div class="tabs">
-                <button class="tab active" data-status="all">Recent Activity</button>
-                <button class="tab" data-status="done">Done (0)</button>
-                <button class="tab" data-status="processing">Active (0)</button>
-                <button class="tab" data-status="failed">Failed (0)</button>
-                <button class="tab" data-status="pending">Pending (0)</button>
+                <button type="button" class="tab active" data-status="all">Recent Activity</button>
+                <button type="button" class="tab" data-status="done">Done (0)</button>
+                <button type="button" class="tab" data-status="processing">Active (0)</button>
+                <button type="button" class="tab" data-status="failed">Failed (0)</button>
+                <button type="button" class="tab" data-status="pending">Pending (0)</button>
               </div>
               <select id="station-filter" title="Filter by station">
                 <option value="">All stations</option>
@@ -223,7 +162,7 @@ export class OtrJobs extends HTMLElement {
     `;
   }
 
-  private bindEvents(): void {
+  protected bindEvents(): void {
     this.root.addEventListener('click', (e) => {
       const target = e.target as HTMLElement | null;
       if (!target) return;
@@ -235,7 +174,7 @@ export class OtrJobs extends HTMLElement {
 
       if (target.closest('#btn-auto')) {
         this.autoRefresh = !this.autoRefresh;
-        this.startTimer();
+        this.syncPolling();
         this.renderControls();
         return;
       }
@@ -274,8 +213,7 @@ export class OtrJobs extends HTMLElement {
       if (stationRow) {
         const stId = stationRow.dataset.filterStation!;
         this.stationFilter = this.stationFilter === stId ? '' : stId;
-        const sel = this.root.querySelector<HTMLSelectElement>('#station-filter');
-        if (sel) sel.value = this.stationFilter;
+        this.$<HTMLSelectElement>('#station-filter').value = this.stationFilter;
         void this.refresh();
       }
     });
@@ -287,6 +225,56 @@ export class OtrJobs extends HTMLElement {
         void this.refresh();
       }
     });
+  }
+
+  protected onConnect(): void {
+    void this.refresh();
+    this.syncPolling();
+  }
+
+  protected onDisconnect(): void {
+    this.stopPoll?.();
+    this.stopPoll = null;
+  }
+
+  private syncPolling(): void {
+    this.stopPoll?.();
+    this.stopPoll = this.autoRefresh ? this.startPolling(() => this.refresh(), 5_000) : null;
+  }
+
+  private async refresh(): Promise<void> {
+    const signal = this.nextRequestSignal('jobs');
+    try {
+      const res = await fetchJobs(
+        {
+          status: this.statusFilter === 'all' ? '' : this.statusFilter,
+          station: this.stationFilter || undefined,
+          limit: 60,
+        },
+        signal,
+      );
+      if (signal.aborted) return;
+      this.data = res;
+      this.loadError = '';
+      this.render();
+    } catch (err) {
+      if (signal.aborted || isAbortError(err)) return;
+      this.loadError = `Failed to load transcription jobs: ${(err as Error).message}`;
+      this.renderError();
+    }
+  }
+
+  private statusBadge(status: string): string {
+    switch (status) {
+      case 'done':
+        return 'green';
+      case 'processing':
+        return 'amber';
+      case 'failed':
+        return 'red';
+      default:
+        return 'muted';
+    }
   }
 
   private async handleRetryAll(): Promise<void> {
@@ -316,9 +304,8 @@ export class OtrJobs extends HTMLElement {
   }
 
   private renderError(): void {
-    const card = this.root.querySelector<HTMLElement>('#error-card');
-    const txt = this.root.querySelector<HTMLElement>('#error-text');
-    if (!card || !txt) return;
+    const card = this.$('#error-card');
+    const txt = this.$('#error-text');
     if (this.loadError) {
       txt.textContent = this.loadError;
       card.style.display = 'block';
@@ -328,8 +315,7 @@ export class OtrJobs extends HTMLElement {
   }
 
   private renderFeedback(): void {
-    const toast = this.root.querySelector<HTMLElement>('#toast');
-    if (!toast) return;
+    const toast = this.$('#toast');
     if (this.feedback) {
       toast.textContent = this.feedback;
       toast.className = `toast ${this.feedbackErr ? 'err' : 'ok'}`;
@@ -340,14 +326,12 @@ export class OtrJobs extends HTMLElement {
   }
 
   private renderControls(): void {
-    const autoBtn = this.root.querySelector<HTMLButtonElement>('#btn-auto');
-    if (autoBtn) {
-      autoBtn.classList.toggle('active', this.autoRefresh);
-      autoBtn.textContent = `Auto-refresh (5s): ${this.autoRefresh ? 'On' : 'Off'}`;
-    }
-    this.root.querySelectorAll<HTMLButtonElement>('[data-status]').forEach((btn) => {
+    const autoBtn = this.$<HTMLButtonElement>('#btn-auto');
+    autoBtn.classList.toggle('active', this.autoRefresh);
+    autoBtn.textContent = `Auto-refresh (5s): ${this.autoRefresh ? 'On' : 'Off'}`;
+    for (const btn of this.$all<HTMLButtonElement>('[data-status]')) {
       btn.classList.toggle('active', btn.dataset.status === this.statusFilter);
-    });
+    }
   }
 
   private render(): void {
@@ -356,8 +340,7 @@ export class OtrJobs extends HTMLElement {
     if (!d) return;
 
     for (const id of ['#pipeline-card', '#active-card', '#stations-card', '#jobs-card']) {
-      const el = this.root.querySelector<HTMLElement>(id);
-      if (el) el.style.display = 'block';
+      this.$(id).style.display = 'block';
     }
 
     const s = d.summary;
@@ -375,10 +358,10 @@ export class OtrJobs extends HTMLElement {
           ? `~${formatHumanDuration(s.eta_sec)}`
           : 'Measuring…';
 
-    this.root.querySelector('#pipeline-title')!.textContent =
+    this.$('#pipeline-title').textContent =
       `Transcription Pipeline (${tz} · updated ${formatClock(nowMs, tz, true)})`;
 
-    const retryAllBtn = this.root.querySelector<HTMLButtonElement>('#btn-retry-all')!;
+    const retryAllBtn = this.$<HTMLButtonElement>('#btn-retry-all');
     if (s.failed > 0) {
       retryAllBtn.style.display = '';
       const label = `Retry All Failed (${s.failed})`;
@@ -392,36 +375,34 @@ export class OtrJobs extends HTMLElement {
 
     this.renderControls();
 
-    this.root.querySelector('#stat-done')!.textContent = s.done.toLocaleString();
-    this.root.querySelector('#stat-total')!.textContent = `/ ${total.toLocaleString()}`;
-    this.root.querySelector('#stat-done-lbl')!.textContent =
+    this.$('#stat-done').textContent = s.done.toLocaleString();
+    this.$('#stat-total').textContent = `/ ${total.toLocaleString()}`;
+    this.$('#stat-done-lbl').textContent =
       `Chunks done (${donePct.toFixed(1)}% · ${formatHumanDuration(s.done_audio_sec)} audio)`;
 
-    this.root.querySelector('#stat-speed')!.textContent = speedLabel;
-    this.root.querySelector('#stat-speed-lbl')!.textContent =
+    this.$('#stat-speed').textContent = speedLabel;
+    this.$('#stat-speed-lbl').textContent =
       `Avg speed (last 30 chunks · ${s.chunks_last_hour ?? 0}/hr)`;
 
-    this.root.querySelector('#stat-pending')!.textContent = formatHumanDuration(s.pending_audio_sec);
-    this.root.querySelector('#stat-pending-lbl')!.textContent =
+    this.$('#stat-pending').textContent = formatHumanDuration(s.pending_audio_sec);
+    this.$('#stat-pending-lbl').textContent =
       `Pending audio (${s.pending.toLocaleString()} queued, ${s.processing} active)`;
 
-    const etaEl = this.root.querySelector('#stat-eta')!;
+    const etaEl = this.$('#stat-eta');
     etaEl.textContent = etaLabel;
     etaEl.className = `val ${s.pending === 0 ? 'green' : ''}`;
 
-    this.root.querySelector('#stat-segments')!.textContent = s.segments.toLocaleString();
+    this.$('#stat-segments').textContent = s.segments.toLocaleString();
 
-    const failedEl = this.root.querySelector('#stat-failed')!;
+    const failedEl = this.$('#stat-failed');
     failedEl.textContent = s.failed.toLocaleString();
     failedEl.className = `val ${s.failed > 0 ? 'red' : ''}`;
 
-    this.root.querySelector<HTMLElement>('#pipeline-fill')!.style.width = `${donePct.toFixed(1)}%`;
+    this.$('#pipeline-fill').style.width = `${donePct.toFixed(1)}%`;
     this.renderFeedback();
 
-    // Processing now section
-    this.root.querySelector('#active-count')!.textContent = String(d.active.length);
-    const activeBody = this.root.querySelector('#active-body')!;
-    activeBody.innerHTML =
+    this.$('#active-count').textContent = String(d.active.length);
+    this.$('#active-body').innerHTML =
       d.active.length === 0
         ? `<p class="meta" style="margin:0;">${
             s.pending > 0
@@ -458,8 +439,7 @@ export class OtrJobs extends HTMLElement {
               .join('')}
           </div>`;
 
-    // Progress by station table body
-    this.root.querySelector('#station-tbody')!.innerHTML = d.by_station
+    this.$('#station-tbody').innerHTML = d.by_station
       .map((st) => {
         const stTotal = st.done + st.pending + st.processing + st.failed;
         const pct = stTotal > 0 ? (st.done / stTotal) * 100 : 0;
@@ -485,8 +465,7 @@ export class OtrJobs extends HTMLElement {
       })
       .join('');
 
-    // Jobs header counts + station filter options (rebuilt only when station list changes)
-    this.root.querySelector('#jobs-count')!.textContent = String(d.jobs.length);
+    this.$('#jobs-count').textContent = String(d.jobs.length);
     const tabLabels: Record<string, string> = {
       all: 'Recent Activity',
       done: `Done (${s.done})`,
@@ -494,13 +473,13 @@ export class OtrJobs extends HTMLElement {
       failed: `Failed (${s.failed})`,
       pending: `Pending (${s.pending})`,
     };
-    this.root.querySelectorAll<HTMLButtonElement>('[data-status]').forEach((btn) => {
+    for (const btn of this.$all<HTMLButtonElement>('[data-status]')) {
       const k = btn.dataset.status!;
       if (tabLabels[k]) btn.textContent = tabLabels[k];
-    });
+    }
 
     const nextKey = d.by_station.map((st) => `${st.id}:${st.name}`).join('|');
-    const sel = this.root.querySelector<HTMLSelectElement>('#station-filter')!;
+    const sel = this.$<HTMLSelectElement>('#station-filter');
     if (nextKey !== this.stationOptionsKey) {
       this.stationOptionsKey = nextKey;
       sel.innerHTML =
@@ -511,9 +490,7 @@ export class OtrJobs extends HTMLElement {
       sel.value = this.stationFilter;
     }
 
-    // Jobs table body
-    const jobsBody = this.root.querySelector('#jobs-body')!;
-    jobsBody.innerHTML =
+    this.$('#jobs-body').innerHTML =
       d.jobs.length === 0
         ? `<p class="meta" style="margin:0;">No jobs match this filter.</p>`
         : `<table>
@@ -560,10 +537,10 @@ export class OtrJobs extends HTMLElement {
                       <td>${detail}</td>
                       <td>
                         <div class="group">
-                          <button class="btn sm" data-play-station="${esc(j.station_id)}" data-play-at="${esc(j.started_at_utc)}" title="Open in Listen">${iconPlay}</button>
+                          <button type="button" class="btn sm" data-play-station="${esc(j.station_id)}" data-play-at="${esc(j.started_at_utc)}" title="Open in Listen" aria-label="Open in Listen">${iconPlay}</button>
                           ${
                             j.transcript_status !== 'processing' && j.transcript_status !== 'pending'
-                              ? `<button class="btn sm" data-retry="${esc(j.id)}" title="Re-transcribe this chunk">${iconRefresh}</button>`
+                              ? `<button type="button" class="btn sm" data-retry="${esc(j.id)}" title="Re-transcribe this chunk" aria-label="Re-transcribe this chunk">${iconRefresh}</button>`
                               : ''
                           }
                         </div>

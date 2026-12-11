@@ -1,3 +1,4 @@
+import { OtrElement } from '../lib/element';
 import { playerController } from '../player-controller';
 import { createSheet } from '../shared-styles';
 import './otr-player-dock';
@@ -28,28 +29,28 @@ const appSheet = createSheet(`
     background: rgba(20, 25, 35, 0.94);
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
-    border-bottom: 1px solid #262f42;
+    border-bottom: 1px solid var(--border, #262f42);
   }
   .brand {
     font-size: 1.1rem;
     font-weight: 800;
     letter-spacing: 0.02em;
     cursor: pointer;
-    color: #f8fafc;
+    color: var(--text-strong, #f8fafc);
     text-decoration: none;
   }
-  .brand span { color: #60a5fa; }
+  .brand span { color: var(--accent, #60a5fa); }
   nav { display: flex; flex-wrap: wrap; gap: 1.2rem; }
   nav a {
-    color: #8c96ad;
+    color: var(--muted, #8c96ad);
     text-decoration: none;
     font-weight: 600;
     font-size: 0.92rem;
     padding: 0.25rem 0;
     border-bottom: 2px solid transparent;
   }
-  nav a:hover { color: #e8ecf5; }
-  nav a.active { color: #fff; border-bottom-color: #60a5fa; }
+  nav a:hover { color: var(--text, #e8ecf5); }
+  nav a.active { color: #fff; border-bottom-color: var(--accent, #60a5fa); }
   main {
     max-width: 1140px;
     margin: 1.4rem auto 0;
@@ -58,41 +59,79 @@ const appSheet = createSheet(`
   .route-err { color: var(--red, #ef4444); font-size: 0.9rem; }
 `);
 
-export class OtrApp extends HTMLElement {
-  private root: ShadowRoot;
-  private initialized = false;
+export class OtrApp extends OtrElement {
   private navSeq = 0;
   private currentRoute: Route | null = null;
   private resizeObserver: ResizeObserver | null = null;
-  private popHandler = () => void this.renderRoute();
+  private outletEl!: HTMLElement;
+  private navLinks: HTMLAnchorElement[] = [];
 
   constructor() {
-    super();
-    this.root = this.attachShadow({ mode: 'open' });
-    this.root.adoptedStyleSheets = [appSheet];
+    super([appSheet]);
   }
 
-  connectedCallback(): void {
-    if (!this.initialized) {
-      this.renderShell();
-      this.initialized = true;
-    }
+  protected renderShell(): void {
+    this.root.innerHTML = `
+      <header>
+        <a class="brand" href="/" data-route="/">on<span>the</span>record</a>
+        <nav>
+          <a href="/listen" data-route="/listen">Listen</a>
+          <a href="/search" data-route="/search">Search</a>
+          <a href="/jobs" data-route="/jobs">Jobs</a>
+          <a href="/status" data-route="/status">Status</a>
+          <a href="/settings" data-route="/settings">Settings</a>
+          <a href="/chunks" data-route="/chunks">Raw Chunks</a>
+        </nav>
+      </header>
+      <main id="outlet"></main>
+      <otr-player-dock></otr-player-dock>
+    `;
+
+    this.outletEl = this.$('#outlet');
+    this.navLinks = this.$all<HTMLAnchorElement>('nav a');
+  }
+
+  protected bindEvents(): void {
+    this.root.addEventListener('click', (e) => {
+      const me = e as MouseEvent;
+      if (me.defaultPrevented || me.button !== 0 || me.metaKey || me.ctrlKey || me.shiftKey || me.altKey) {
+        return;
+      }
+      const link = (e.target as HTMLElement | null)?.closest<HTMLAnchorElement>('[data-route]');
+      if (!link) return;
+      e.preventDefault();
+      this.navigate(link.dataset.route!);
+    });
+
+    const onPrefetch = (e: Event) => {
+      const link = (e.target as HTMLElement | null)?.closest<HTMLAnchorElement>('[data-route]');
+      if (link) this.prefetch(link.dataset.route!);
+    };
+    this.root.addEventListener('pointerover', onPrefetch);
+    this.root.addEventListener('focusin', onPrefetch);
+
+    this.root.addEventListener('navigate', (e: Event) => {
+      const path = (e as CustomEvent<{ path: string }>).detail.path;
+      this.navigate(path);
+    });
+  }
+
+  protected onConnect(): void {
     playerController.bindGlobalKeys();
     this.observeChromeSizes();
     void this.renderRoute();
-    window.addEventListener('popstate', this.popHandler);
+    window.addEventListener('popstate', () => void this.renderRoute(), { signal: this.signal });
   }
 
-  disconnectedCallback(): void {
-    window.removeEventListener('popstate', this.popHandler);
+  protected onDisconnect(): void {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
   }
 
   private observeChromeSizes(): void {
     this.resizeObserver?.disconnect();
-    const header = this.root.querySelector<HTMLElement>('header');
-    const dock = this.root.querySelector<HTMLElement>('otr-player-dock');
+    const header = this.$opt<HTMLElement>('header');
+    const dock = this.$opt<HTMLElement>('otr-player-dock');
     const syncVars = () => {
       if (header) {
         document.documentElement.style.setProperty(
@@ -138,76 +177,37 @@ export class OtrApp extends HTMLElement {
     }
   }
 
-  private renderShell(): void {
-    this.root.innerHTML = `
-      <header>
-        <a class="brand" href="/" data-route="/">on<span>the</span>record</a>
-        <nav>
-          <a href="/listen" data-route="/listen">Listen</a>
-          <a href="/search" data-route="/search">Search</a>
-          <a href="/jobs" data-route="/jobs">Jobs</a>
-          <a href="/status" data-route="/status">Status</a>
-          <a href="/settings" data-route="/settings">Settings</a>
-          <a href="/chunks" data-route="/chunks">Raw Chunks</a>
-        </nav>
-      </header>
-      <main id="outlet"></main>
-      <otr-player-dock></otr-player-dock>
-    `;
-
-    this.root.addEventListener('click', (e) => {
-      const link = (e.target as HTMLElement | null)?.closest<HTMLAnchorElement>('[data-route]');
-      if (!link) return;
-      e.preventDefault();
-      this.navigate(link.dataset.route!);
-    });
-
-    const onPrefetch = (e: Event) => {
-      const link = (e.target as HTMLElement | null)?.closest<HTMLAnchorElement>('[data-route]');
-      if (link) this.prefetch(link.dataset.route!);
-    };
-    this.root.addEventListener('pointerover', onPrefetch);
-    this.root.addEventListener('focusin', onPrefetch);
-
-    this.root.addEventListener('navigate', (e: Event) => {
-      const path = (e as CustomEvent<{ path: string }>).detail.path;
-      this.navigate(path);
-    });
-  }
-
   private async renderRoute(): Promise<void> {
     const route = this.routeForPath(window.location.pathname);
     const prevRoute = this.currentRoute;
     const cfg = ROUTES[route];
     const seq = ++this.navSeq;
 
-    this.root.querySelectorAll<HTMLAnchorElement>('nav a').forEach((a) => {
+    for (const a of this.navLinks) {
       const target = a.dataset.route!.replace('/', '');
       a.classList.toggle('active', target === route);
-    });
-
-    const outlet = this.root.querySelector('#outlet')!;
+    }
 
     if (!customElements.get(cfg.tag)) {
       try {
         await cfg.load();
       } catch (err) {
         if (seq !== this.navSeq) return;
-        outlet.innerHTML = '';
         const p = document.createElement('p');
         p.className = 'route-err';
         p.textContent = `Failed to load view: ${(err as Error).message}`;
-        outlet.appendChild(p);
+        this.outletEl.replaceChildren(p);
         return;
       }
       if (seq !== this.navSeq) return;
     }
 
-    const alreadyMounted = prevRoute === route && outlet.firstElementChild?.tagName.toLowerCase() === cfg.tag;
+    const alreadyMounted =
+      prevRoute === route && this.outletEl.firstElementChild?.tagName.toLowerCase() === cfg.tag;
     this.currentRoute = route;
 
     if (!alreadyMounted) {
-      outlet.replaceChildren(document.createElement(cfg.tag));
+      this.outletEl.replaceChildren(document.createElement(cfg.tag));
       if (prevRoute != null) {
         window.scrollTo({ top: 0, behavior: 'auto' });
       }
