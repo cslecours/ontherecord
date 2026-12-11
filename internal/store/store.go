@@ -81,6 +81,8 @@ type Store interface {
 	InsertChunk(ctx context.Context, chunk AudioChunk) error
 	GetChunk(ctx context.Context, id string) (AudioChunk, error)
 	ListChunks(ctx context.Context, filter ChunkFilter) ([]AudioChunk, error)
+	ListChunksOverlapping(ctx context.Context, stationID string, startUTC, endUTC time.Time) ([]AudioChunk, error)
+	ListAvailableDates(ctx context.Context, stationID string, loc *time.Location) ([]string, error)
 	OldestActiveChunks(ctx context.Context, limit int) ([]AudioChunk, error)
 	MarkChunkDeleted(ctx context.Context, id string, deletedAt time.Time) error
 	StorageStats(ctx context.Context) (StorageStats, error)

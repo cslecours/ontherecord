@@ -6,10 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html/template"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -19,18 +20,20 @@ import (
 	"github.com/cslecours/ontherecord/internal/store"
 )
 
-//go:embed templates/*.html
-var templatesFS embed.FS
+//go:embed all:dist
+var distEmbedFS embed.FS
 
-// Server serves the read-only LAN status dashboard, chunk browser, audio range streamer,
-// JSON status endpoints, and /healthz.
+// Server serves the JSON REST API, HTTP Byte-Range audio streaming, ffmpeg clip
+// exporter, /healthz, and the embedded Web Components SPA.
 type Server struct {
-	cfg     *config.Config
-	store   store.Store
-	backend storage.Backend
-	log     *slog.Logger
-	tmpl    *template.Template
-	mux     *http.ServeMux
+	cfg        *config.Config
+	store      store.Store
+	backend    storage.Backend
+	log        *slog.Logger
+	mux        *http.ServeMux
+	clipSem    chan struct{}
+	renderClip clipRenderFunc
+	distFS     fs.FS
 }
 
 func NewServer(cfg *config.Config, st store.Store, backend storage.Backend, log *slog.Logger) (*Server, error) {
@@ -38,38 +41,9 @@ func NewServer(cfg *config.Config, st store.Store, backend storage.Backend, log 
 		log = slog.Default()
 	}
 
-	funcMap := template.FuncMap{
-		"fmtBytes":    formatBytes,
-		"fmtDuration": formatDurationSec,
-		"fmtLocal": func(t *time.Time) string {
-			if t == nil || t.IsZero() {
-				return "—"
-			}
-			return t.In(cfg.Location).Format("2006-01-02 15:04:05")
-		},
-		"fmtLocalVal": func(t time.Time) string {
-			if t.IsZero() {
-				return "—"
-			}
-			return t.In(cfg.Location).Format("2006-01-02 15:04:05")
-		},
-		"statusClass": func(status string) string {
-			switch status {
-			case "recording":
-				return "badge-green"
-			case "idle_off_schedule":
-				return "badge-muted"
-			case "reconnecting":
-				return "badge-amber"
-			default:
-				return "badge-red"
-			}
-		},
-	}
-
-	tmpl, err := template.New("").Funcs(funcMap).ParseFS(templatesFS, "templates/*.html")
+	sub, err := fs.Sub(distEmbedFS, "dist")
 	if err != nil {
-		return nil, fmt.Errorf("parse web templates: %w", err)
+		return nil, fmt.Errorf("init embedded dist fs: %w", err)
 	}
 
 	s := &Server{
@@ -77,9 +51,11 @@ func NewServer(cfg *config.Config, st store.Store, backend storage.Backend, log 
 		store:   st,
 		backend: backend,
 		log:     log,
-		tmpl:    tmpl,
 		mux:     http.NewServeMux(),
+		clipSem: make(chan struct{}, maxConcurrentClipJobs),
+		distFS:  sub,
 	}
+	s.renderClip = s.defaultClipRender
 	s.routes()
 	return s, nil
 }
@@ -88,11 +64,43 @@ func (s *Server) Handler() http.Handler { return s.mux }
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
-	s.mux.HandleFunc("GET /", s.handleDashboard)
-	s.mux.HandleFunc("GET /chunks", s.handleChunksPage)
 	s.mux.HandleFunc("GET /audio/{id}", s.handleAudioStream)
 	s.mux.HandleFunc("GET /api/status", s.handleAPIStatus)
 	s.mux.HandleFunc("GET /api/chunks", s.handleAPIChunks)
+	s.mux.HandleFunc("GET /api/timeline", s.handleAPITimeline)
+	s.mux.HandleFunc("GET /api/clip", s.handleAPIClip)
+	s.mux.HandleFunc("GET /", s.handleSPA)
+}
+
+func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
+	cleanPath := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+
+	// Serve real static assets (JS/CSS/icons) when they exist in dist/.
+	if cleanPath != "" && cleanPath != "." {
+		if f, err := s.distFS.Open(cleanPath); err == nil {
+			defer f.Close()
+			if st, statErr := f.Stat(); statErr == nil && !st.IsDir() {
+				http.FileServer(http.FS(s.distFS)).ServeHTTP(w, r)
+				return
+			}
+		}
+		// Don't fall back to SPA index for unknown /api/ or /audio/ routes.
+		if strings.HasPrefix(cleanPath, "api/") || strings.HasPrefix(cleanPath, "audio/") {
+			http.NotFound(w, r)
+			return
+		}
+	}
+
+	indexBytes, err := fs.ReadFile(s.distFS, "index.html")
+	if err != nil {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte("<!doctype html><title>ontherecord</title><p>Web UI assets not built yet. Run <code>make build-web</code>.</p>"))
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(indexBytes)
 }
 
 func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
@@ -103,7 +111,6 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "db unhealthy: "+err.Error(), http.StatusServiceUnavailable)
 		return
 	}
-	// Confirm staging directory is accessible and writable.
 	probeFile := filepath.Join(s.cfg.Storage.StagingPath, ".healthcheck")
 	if err := os.WriteFile(probeFile, []byte("ok"), 0o644); err != nil {
 		http.Error(w, "storage staging unhealthy: "+err.Error(), http.StatusServiceUnavailable)
@@ -126,14 +133,14 @@ type stationView struct {
 }
 
 type dashboardData struct {
-	Timezone       string
-	NowLocal       string
-	Stats          store.StorageStats
-	QuotaBytes     int64
-	SoftCapBytes   int64
-	UsagePct       float64
-	EstDaysLeft    string
-	Stations       []stationView
+	Timezone     string
+	NowLocal     string
+	Stats        store.StorageStats
+	QuotaBytes   int64
+	SoftCapBytes int64
+	UsagePct     float64
+	EstDaysLeft  string
+	Stations     []stationView
 }
 
 func (s *Server) buildDashboardData(ctx context.Context) (dashboardData, error) {
@@ -202,31 +209,6 @@ func (s *Server) buildDashboardData(ctx context.Context) (dashboardData, error) 
 	}, nil
 }
 
-func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/" {
-		http.NotFound(w, r)
-		return
-	}
-	data, err := s.buildDashboardData(r.Context())
-	if err != nil {
-		http.Error(w, "failed to load dashboard: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := s.tmpl.ExecuteTemplate(w, "dashboard.html", data); err != nil {
-		s.log.Error("render dashboard", "err", err)
-	}
-}
-
-type chunksPageData struct {
-	Timezone        string
-	Stations        []config.Station
-	SelectedStation string
-	SelectedShow    string
-	SelectedDate    string
-	Chunks          []store.AudioChunk
-}
-
 func (s *Server) parseChunkFilter(r *http.Request) (store.ChunkFilter, string) {
 	q := r.URL.Query()
 	filter := store.ChunkFilter{
@@ -244,27 +226,6 @@ func (s *Server) parseChunkFilter(r *http.Request) (store.ChunkFilter, string) {
 		}
 	}
 	return filter, dateStr
-}
-
-func (s *Server) handleChunksPage(w http.ResponseWriter, r *http.Request) {
-	filter, dateStr := s.parseChunkFilter(r)
-	chunks, err := s.store.ListChunks(r.Context(), filter)
-	if err != nil {
-		http.Error(w, "failed to load chunks: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	data := chunksPageData{
-		Timezone:        s.cfg.Timezone,
-		Stations:        s.cfg.Stations,
-		SelectedStation: filter.StationID,
-		SelectedShow:    filter.ShowID,
-		SelectedDate:    dateStr,
-		Chunks:          chunks,
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := s.tmpl.ExecuteTemplate(w, "chunks.html", data); err != nil {
-		s.log.Error("render chunks page", "err", err)
-	}
 }
 
 func (s *Server) handleAudioStream(w http.ResponseWriter, r *http.Request) {
@@ -315,31 +276,9 @@ func (s *Server) handleAPIChunks(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if chunks == nil {
+		chunks = []store.AudioChunk{}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(chunks)
-}
-
-func formatBytes(b int64) string {
-	const (
-		kb = 1024.0
-		mb = kb * 1024
-		gb = mb * 1024
-	)
-	switch {
-	case float64(b) >= gb:
-		return fmt.Sprintf("%.2f GiB", float64(b)/gb)
-	case float64(b) >= mb:
-		return fmt.Sprintf("%.1f MiB", float64(b)/mb)
-	case float64(b) >= kb:
-		return fmt.Sprintf("%.1f KiB", float64(b)/kb)
-	default:
-		return fmt.Sprintf("%d B", b)
-	}
-}
-
-func formatDurationSec(sec float64) string {
-	d := time.Duration(sec * float64(time.Second)).Round(time.Second)
-	mins := int(d.Minutes())
-	remSec := int(d.Seconds()) % 60
-	return fmt.Sprintf("%02d:%02d", mins, remSec)
 }

@@ -1,0 +1,97 @@
+// Shared constructable stylesheet adopted by all Shadow DOM Web Components (zero dependencies).
+const sharedCSS = `
+  *, *::before, *::after { box-sizing: border-box; }
+  .stack { display: grid; gap: 1rem; }
+  .card {
+    background: var(--surface, #141923);
+    border: 1px solid var(--border, #262f42);
+    border-radius: 12px;
+    padding: 1.15rem 1.25rem;
+  }
+  h2 {
+    margin: 0 0 0.85rem;
+    font-size: 0.88rem;
+    color: var(--muted, #8c96ad);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    background: var(--surface-2, #1b2230);
+    border: 1px solid #2a354b;
+    border-radius: 8px;
+    padding: 0.44rem 0.78rem;
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.86rem;
+    font-weight: 500;
+    color: var(--text, #e8ecf5);
+    line-height: 1.2;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  .btn:hover { background: #232d40; }
+  .btn.primary {
+    background: var(--accent, #60a5fa);
+    border-color: var(--accent, #60a5fa);
+    color: #0b0e14;
+    font-weight: 700;
+  }
+  .btn.primary:hover { background: #93c5fd; border-color: #93c5fd; }
+  .btn.amber, .btn.active {
+    background: rgba(245, 158, 11, 0.18);
+    border-color: var(--amber, #f59e0b);
+    color: #fbbf24;
+  }
+  .btn.sm { padding: 0.3rem 0.56rem; font-size: 0.78rem; }
+  .btn svg { width: 14px; height: 14px; flex-shrink: 0; }
+  .group { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+  select, input[type="time"], input[type="date"], input[type="text"] {
+    background: #0e131d;
+    border: 1px solid var(--border, #262f42);
+    border-radius: 8px;
+    padding: 0.4rem 0.65rem;
+    font: inherit;
+    font-size: 0.88rem;
+    color: var(--text, #e8ecf5);
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 0.89rem; }
+  th, td {
+    text-align: left;
+    padding: 0.62rem 0.55rem;
+    border-bottom: 1px solid var(--border, #262f42);
+    vertical-align: middle;
+  }
+  th {
+    color: var(--muted, #8c96ad);
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  tr:last-child td { border-bottom: none; }
+  .badge {
+    display: inline-block;
+    padding: 0.18rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .badge.green { background: rgba(34, 197, 94, 0.16); color: #22c55e; }
+  .badge.muted { background: rgba(140, 150, 173, 0.16); color: #8c96ad; }
+  .badge.amber { background: rgba(245, 158, 11, 0.18); color: #f59e0b; }
+  .badge.red { background: rgba(239, 68, 68, 0.16); color: #ef4444; }
+  .meta { color: var(--muted, #8c96ad); font-size: 0.8rem; }
+  .err { color: var(--red, #ef4444); font-size: 0.8rem; max-width: 280px; word-break: break-word; }
+`;
+
+export const sharedStyles = new CSSStyleSheet();
+sharedStyles.replaceSync(sharedCSS);
+
+export function createSheet(cssText: string): CSSStyleSheet {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(cssText);
+  return sheet;
+}

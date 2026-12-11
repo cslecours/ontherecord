@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,8 +16,8 @@ import (
 	"github.com/cslecours/ontherecord/internal/store"
 )
 
-func TestWebDashboardHealthAndRangeAudio(t *testing.T) {
-	ctx := context.Background()
+func setupTestServer(t *testing.T) (*Server, *storage.LocalFS, *store.SQLiteStore, string) {
+	t.Helper()
 	tmp := t.TempDir()
 	audioDir := filepath.Join(tmp, "audio")
 	stagingDir := filepath.Join(audioDir, ".tmp")
@@ -43,40 +44,52 @@ stations:
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
+	t.Cleanup(func() { _ = st.Close() })
 
-	// Seed one audio chunk.
-	src := filepath.Join(stagingDir, "seed.ogg")
-	payload := []byte("0123456789abcdefghijklmnopqrstuvwxyz")
+	srv, err := NewServer(cfg, st, backend, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return srv, backend, st, stagingDir
+}
+
+func seedChunk(t *testing.T, backend *storage.LocalFS, st *store.SQLiteStore, stagingDir, id, showID, showName string, started time.Time, dur time.Duration, payload []byte) {
+	t.Helper()
+	ctx := context.Background()
+	src := filepath.Join(stagingDir, id+".ogg")
 	if err := os.WriteFile(src, payload, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	started := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
 	key := backend.ObjectKey("station-alpha", started, "ogg")
 	size, sum, err := backend.PutFromFile(ctx, key, src)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := st.InsertChunk(ctx, store.AudioChunk{
-		ID:             "chunk-1",
+		ID:             id,
 		StationID:      "station-alpha",
-		ShowID:         "morning",
-		ShowName:       "Morning Show",
+		ShowID:         showID,
+		ShowName:       showName,
 		ObjectKey:      key,
 		StorageBackend: backend.Name(),
 		StartedAtUTC:   started,
-		EndedAtUTC:     started.Add(15 * time.Minute),
-		DurationSec:    900,
+		EndedAtUTC:     started.Add(dur),
+		DurationSec:    dur.Seconds(),
 		SizeBytes:      size,
 		SHA256:         sum,
 	}); err != nil {
 		t.Fatal(err)
 	}
+}
 
-	srv, err := NewServer(cfg, st, backend, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestWebHealthRangeTimelineAndClip(t *testing.T) {
+	srv, backend, st, stagingDir := setupTestServer(t)
+
+	// 2026-06-10 11:00 UTC = 07:00 EDT
+	t1 := time.Date(2026, 6, 10, 11, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 6, 10, 11, 15, 0, 0, time.UTC)
+	seedChunk(t, backend, st, stagingDir, "chunk-1", "morning", "Morning Show", t1, 15*time.Minute, []byte("0123456789abcdefghijklmnopqrstuvwxyz"))
+	seedChunk(t, backend, st, stagingDir, "chunk-2", "morning", "Morning Show", t2, 15*time.Minute, []byte("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"))
 
 	// 1. /healthz
 	rec := httptest.NewRecorder()
@@ -85,29 +98,79 @@ stations:
 		t.Fatalf("/healthz expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
 
-	// 2. Dashboard HTML
-	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Alpha Talk") {
-		t.Fatalf("/ expected 200 containing Alpha Talk, got %d", rec.Code)
+	// 2. SPA routes return 200 HTML
+	for _, route := range []string{"/", "/listen", "/status", "/chunks"} {
+		rec = httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, route, nil))
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), "text/html") {
+			t.Fatalf("%s expected 200 text/html, got %d (%s)", route, rec.Code, rec.Header().Get("Content-Type"))
+		}
 	}
 
-	// 3. Chunks HTML
-	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/chunks?station=station-alpha", nil))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "/audio/chunk-1") {
-		t.Fatalf("/chunks expected 200 containing /audio/chunk-1, got %d", rec.Code)
-	}
-
-	// 4. HTTP Byte-Range audio streaming
+	// 3. HTTP Byte-Range audio streaming
 	req := httptest.NewRequest(http.MethodGet, "/audio/chunk-1", nil)
 	req.Header.Set("Range", "bytes=0-9")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusPartialContent {
-		t.Fatalf("/audio/chunk-1 Range expected 206, got %d", rec.Code)
+	if rec.Code != http.StatusPartialContent || rec.Body.String() != "0123456789" {
+		t.Fatalf("/audio/chunk-1 Range expected 206 '0123456789', got %d %q", rec.Code, rec.Body.String())
 	}
-	if rec.Body.String() != "0123456789" {
-		t.Fatalf("unexpected Range body %q", rec.Body.String())
+
+	// 4. /api/timeline returns ASC chunks, merged show block, and available_dates
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/timeline?station=station-alpha&date=2026-06-10", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("/api/timeline expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var tl timelineResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &tl); err != nil {
+		t.Fatalf("decode timeline JSON: %v", err)
+	}
+	if len(tl.Chunks) != 2 || tl.Chunks[0].ID != "chunk-1" || tl.Chunks[1].ID != "chunk-2" {
+		t.Fatalf("expected 2 ASC chunks, got %+v", tl.Chunks)
+	}
+	if len(tl.ShowBlocks) != 1 || tl.ShowBlocks[0].ShowName != "Morning Show" {
+		t.Fatalf("expected 1 merged show block, got %+v", tl.ShowBlocks)
+	}
+	if len(tl.AvailableDates) != 1 || tl.AvailableDates[0] != "2026-06-10" {
+		t.Fatalf("expected available_dates=[2026-06-10], got %+v", tl.AvailableDates)
+	}
+
+	// 5. /api/clip validates max duration (>60m)
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/clip?station=station-alpha&start=2026-06-10T11:00:00Z&end=2026-06-10T12:30:00Z", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for >60m clip, got %d", rec.Code)
+	}
+
+	// 6. /api/clip invokes renderer across chunk-1 + chunk-2 boundary with exact offset & duration
+	var gotOffset, gotDur float64
+	var gotFormat string
+	var gotConcat string
+	srv.renderClip = func(_ context.Context, listPath string, offsetSec, durSec float64, format, outPath string) error {
+		b, err := os.ReadFile(listPath)
+		if err != nil {
+			return err
+		}
+		gotConcat = string(b)
+		gotOffset = offsetSec
+		gotDur = durSec
+		gotFormat = format
+		return os.WriteFile(outPath, []byte("EXPORTED_MP3_BYTES"), 0o644)
+	}
+
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/clip?station=station-alpha&start=2026-06-10T11:10:00Z&end=2026-06-10T11:20:00Z&format=mp3", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("/api/clip expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if gotFormat != "mp3" || gotOffset != 600 || gotDur != 600 {
+		t.Fatalf("unexpected clip render params: format=%s offset=%.1f dur=%.1f", gotFormat, gotOffset, gotDur)
+	}
+	if strings.Count(gotConcat, "file '") != 2 {
+		t.Fatalf("expected 2 files in ffconcat list, got:\n%s", gotConcat)
+	}
+	if rec.Body.String() != "EXPORTED_MP3_BYTES" || !strings.Contains(rec.Header().Get("Content-Disposition"), ".mp3") {
+		t.Fatalf("unexpected clip response body=%q cd=%q", rec.Body.String(), rec.Header().Get("Content-Disposition"))
 	}
 }

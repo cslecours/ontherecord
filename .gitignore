@@ -1,4 +1,4 @@
-dist/
+/dist/
 samples/
 *.db
 *.db-wal
@@ -7,3 +7,6 @@ streams.txt
 streams.json
 config.yaml
 .DS_Store
+web/node_modules/
+internal/web/dist/*
+!internal/web/dist/.gitkeep

@@ -202,6 +202,65 @@ func (s *SQLiteStore) ListChunks(ctx context.Context, f ChunkFilter) ([]AudioChu
 	return out, rows.Err()
 }
 
+func (s *SQLiteStore) ListChunksOverlapping(ctx context.Context, stationID string, startUTC, endUTC time.Time) ([]AudioChunk, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, station_id, show_id, show_name, object_key, storage_backend,
+		       started_at_utc, ended_at_utc, duration_sec, size_bytes, sha256,
+		       is_partial, transcript_status, deleted_at_utc
+		FROM audio_chunks
+		WHERE deleted_at_utc IS NULL
+		  AND station_id = ?
+		  AND started_at_utc < ?
+		  AND ended_at_utc > ?
+		ORDER BY started_at_utc ASC
+	`, stationID, formatTime(endUTC), formatTime(startUTC))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []AudioChunk
+	for rows.Next() {
+		c, err := scanChunk(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) ListAvailableDates(ctx context.Context, stationID string, loc *time.Location) ([]string, error) {
+	if loc == nil {
+		loc = time.UTC
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT started_at_utc
+		FROM audio_chunks
+		WHERE deleted_at_utc IS NULL AND station_id = ?
+		ORDER BY started_at_utc DESC
+	`, stationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	seen := make(map[string]struct{})
+	var dates []string
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		d := parseTime(raw).In(loc).Format("2006-01-02")
+		if _, ok := seen[d]; !ok {
+			seen[d] = struct{}{}
+			dates = append(dates, d)
+		}
+	}
+	return dates, rows.Err()
+}
+
 func (s *SQLiteStore) OldestActiveChunks(ctx context.Context, limit int) ([]AudioChunk, error) {
 	if limit <= 0 {
 		limit = 100

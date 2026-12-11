@@ -31,6 +31,12 @@ type Backend interface {
 	UsageBytes(ctx context.Context) (int64, error)
 }
 
+// LocalPathProvider is optionally implemented by filesystem-backed storage drivers
+// so ffmpeg clip concatenation can read files directly without copying to /tmp.
+type LocalPathProvider interface {
+	LocalPath(key string) (string, bool)
+}
+
 // LocalFS implements Backend on a local filesystem / ZFS dataset.
 type LocalFS struct {
 	root        string
@@ -59,6 +65,14 @@ func NewLocalFS(root, stagingPath string) (*LocalFS, error) {
 }
 
 func (l *LocalFS) Name() string { return "local" }
+
+func (l *LocalFS) LocalPath(key string) (string, bool) {
+	full, err := l.resolvePath(key)
+	if err != nil {
+		return "", false
+	}
+	return full, true
+}
 
 // ObjectKey builds a deterministic, S3-compatible object key:
 // stations/<stationID>/<YYYY>/<MM>/<DD>/<YYYYMMDDTHHMMSSZ>.<ext>
