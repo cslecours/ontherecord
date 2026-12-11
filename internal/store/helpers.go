@@ -59,3 +59,171 @@ func highlightMatch(text string, foldedTokens []string) string {
 	}
 	return strings.Join(words, " ")
 }
+
+func collectSearchVariants(primary string, expanded []string) []string {
+	seen := make(map[string]struct{}, 1+len(expanded))
+	var out []string
+	add := func(raw string) {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			return
+		}
+		key := foldAccentsLower(trimmed)
+		if _, ok := seen[key]; ok {
+			return
+		}
+		seen[key] = struct{}{}
+		out = append(out, trimmed)
+	}
+	add(primary)
+	for _, v := range expanded {
+		add(v)
+	}
+	return out
+}
+
+func collectHighlightTokens(variants []string) []string {
+	seen := make(map[string]struct{})
+	var tokens []string
+	for _, v := range variants {
+		for _, tok := range strings.Fields(foldAccentsLower(v)) {
+			if tok == "" {
+				continue
+			}
+			if len(variants) > 1 && len([]rune(tok)) < 2 {
+				continue
+			}
+			if _, ok := seen[tok]; ok {
+				continue
+			}
+			seen[tok] = struct{}{}
+			tokens = append(tokens, tok)
+		}
+	}
+	return tokens
+}
+
+// NormalizeSearchAliases trims, validates, and deduplicates search alias rules.
+func NormalizeSearchAliases(in []SearchAlias) []SearchAlias {
+	seenCanonical := make(map[string]struct{}, len(in))
+	var out []SearchAlias
+	for _, item := range in {
+		canonical := strings.TrimSpace(item.Canonical)
+		if canonical == "" {
+			continue
+		}
+		ckey := foldAccentsLower(canonical)
+		if _, dup := seenCanonical[ckey]; dup {
+			continue
+		}
+		seenCanonical[ckey] = struct{}{}
+
+		et := strings.ToUpper(strings.TrimSpace(item.EntityType))
+		if et != "PERSON" && et != "ORG" {
+			et = ""
+		}
+
+		seenAlias := map[string]struct{}{ckey: {}}
+		var aliases []string
+		for _, raw := range item.Aliases {
+			a := strings.TrimSpace(raw)
+			if a == "" {
+				continue
+			}
+			akey := foldAccentsLower(a)
+			if _, dup := seenAlias[akey]; dup {
+				continue
+			}
+			seenAlias[akey] = struct{}{}
+			aliases = append(aliases, a)
+		}
+		out = append(out, SearchAlias{
+			Canonical:  canonical,
+			EntityType: et,
+			Aliases:    aliases,
+		})
+	}
+	return out
+}
+
+// NormalizeWatchlistRules trims, defaults, and deduplicates watchlist rules.
+func NormalizeWatchlistRules(in []WatchlistRule) []WatchlistRule {
+	seenIDs := make(map[string]struct{}, len(in))
+	var out []WatchlistRule
+	for i, r := range in {
+		name := strings.TrimSpace(r.Name)
+		terms := normalizeGlossary(r.Terms)
+		if name == "" && len(terms) > 0 {
+			name = terms[0]
+		}
+		if name == "" || len(terms) == 0 {
+			continue
+		}
+		id := slugifyRuleID(r.ID)
+		if id == "" {
+			id = slugifyRuleID(name)
+		}
+		if id == "" {
+			id = "rule"
+		}
+		baseID := id
+		for suffix := 2; ; suffix++ {
+			if _, dup := seenIDs[id]; !dup {
+				break
+			}
+			id = baseID + "-" + string(rune('0'+(i%10)))
+			if _, dup := seenIDs[id]; dup {
+				id = baseID + "-" + itoaSimple(suffix)
+			}
+		}
+		seenIDs[id] = struct{}{}
+
+		cooldown := r.CooldownMinutes
+		if cooldown <= 0 {
+			cooldown = 30
+		}
+		if cooldown > 1440 {
+			cooldown = 1440
+		}
+		out = append(out, WatchlistRule{
+			ID:              id,
+			Name:            name,
+			Terms:           terms,
+			StationIDs:      normalizeGlossary(r.StationIDs),
+			Enabled:         r.Enabled,
+			EmailEnabled:    r.EmailEnabled,
+			CooldownMinutes: cooldown,
+		})
+	}
+	return out
+}
+
+func slugifyRuleID(raw string) string {
+	s := foldAccentsLower(strings.TrimSpace(raw))
+	var b strings.Builder
+	lastDash := false
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			lastDash = false
+		} else if !lastDash && b.Len() > 0 {
+			b.WriteByte('-')
+			lastDash = true
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
+func itoaSimple(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(buf[i:])
+}

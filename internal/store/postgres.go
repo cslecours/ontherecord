@@ -90,6 +90,7 @@ func (p *PostgresStore) migrate(ctx context.Context) error {
 	}{
 		{1, "migrations_pg/001_init.sql"},
 		{2, "migrations_pg/002_job_metrics.sql"},
+		{3, "migrations_pg/003_milestone3_intel.sql"},
 	}
 
 	for _, m := range migrations {
@@ -1057,7 +1058,8 @@ func (p *PostgresStore) ListTranscriptSegments(ctx context.Context, stationID st
 
 func (p *PostgresStore) SearchTranscripts(ctx context.Context, f SearchFilter) ([]SearchHit, error) {
 	q := strings.TrimSpace(f.Query)
-	if q == "" {
+	variants := collectSearchVariants(q, f.ExpandedQueries)
+	if len(variants) == 0 {
 		return []SearchHit{}, nil
 	}
 
@@ -1071,55 +1073,60 @@ func (p *PostgresStore) SearchTranscripts(ctx context.Context, f SearchFilter) (
 	}
 
 	var filters []string
-	args := []any{q}
+	args := []any{variants}
 	argN := 2
 
 	if f.StationID != "" {
-		filters = append(filters, fmt.Sprintf("station_id = $%d", argN))
+		filters = append(filters, fmt.Sprintf("s.station_id = $%d", argN))
 		args = append(args, f.StationID)
 		argN++
 	}
 	if f.ShowID != "" {
-		filters = append(filters, fmt.Sprintf("show_id = $%d", argN))
+		filters = append(filters, fmt.Sprintf("s.show_id = $%d", argN))
 		args = append(args, f.ShowID)
 		argN++
 	}
 	if f.FromUTC != nil {
-		filters = append(filters, fmt.Sprintf("started_at_utc >= $%d", argN))
+		filters = append(filters, fmt.Sprintf("s.started_at_utc >= $%d", argN))
 		args = append(args, f.FromUTC.UTC())
 		argN++
 	}
 	if f.ToUTC != nil {
-		filters = append(filters, fmt.Sprintf("started_at_utc < $%d", argN))
+		filters = append(filters, fmt.Sprintf("s.started_at_utc < $%d", argN))
 		args = append(args, f.ToUTC.UTC())
 		argN++
 	}
 
 	extraWhere := ""
 	if len(filters) > 0 {
-		extraWhere = " AND " + strings.Join(filters, " AND ")
+		extraWhere = "WHERE " + strings.Join(filters, " AND ")
 	}
 
 	sqlQuery := fmt.Sprintf(`
-		WITH q AS (
+		WITH variants AS (
 			SELECT
-				lower(immutable_unaccent($1)) AS norm,
-				websearch_to_tsquery('french', immutable_unaccent($1)) AS tsq
+				lower(immutable_unaccent(v)) AS norm,
+				websearch_to_tsquery('french', immutable_unaccent(v)) AS tsq
+			FROM unnest($1::text[]) AS v
+			WHERE btrim(v) <> ''
 		)
 		SELECT
 			s.id, s.chunk_id, s.station_id, s.show_id, s.show_name,
 			s.started_at_utc, s.ended_at_utc, s.text, s.avg_logprob,
-			(
-				COALESCE(ts_rank_cd(s.tsv, q.tsq), 0) * 2.0
-				+ CASE WHEN s.text_norm LIKE '%%' || q.norm || '%%' THEN 1.5 ELSE 0 END
-				+ COALESCE(word_similarity(q.norm, s.text_norm), 0)
+			MAX(
+				COALESCE(ts_rank_cd(s.tsv, v.tsq), 0) * 2.0
+				+ CASE WHEN length(v.norm) >= 3 AND s.text_norm LIKE '%%' || v.norm || '%%' THEN 1.5 ELSE 0 END
+				+ CASE WHEN length(v.norm) >= 4 THEN COALESCE(word_similarity(v.norm, s.text_norm), 0) ELSE 0 END
 			) AS rank_score
-		FROM transcript_segments s, q
-		WHERE (
-			(q.tsq <> ''::tsquery AND s.tsv @@ q.tsq)
-			OR s.text_norm LIKE '%%' || q.norm || '%%'
-			OR (length(q.norm) >= 4 AND word_similarity(q.norm, s.text_norm) >= 0.50)
-		)%s
+		FROM transcript_segments s
+		JOIN variants v ON (
+			(v.tsq <> ''::tsquery AND s.tsv @@ v.tsq)
+			OR (length(v.norm) >= 3 AND s.text_norm LIKE '%%' || v.norm || '%%')
+			OR (length(v.norm) >= 4 AND word_similarity(v.norm, s.text_norm) >= 0.50)
+		)
+		%s
+		GROUP BY s.id, s.chunk_id, s.station_id, s.show_id, s.show_name,
+		         s.started_at_utc, s.ended_at_utc, s.text, s.avg_logprob
 		ORDER BY rank_score DESC, s.started_at_utc DESC
 		LIMIT $%d OFFSET $%d
 	`, extraWhere, argN, argN+1)
@@ -1132,7 +1139,7 @@ func (p *PostgresStore) SearchTranscripts(ctx context.Context, f SearchFilter) (
 	}
 	defer rows.Close()
 
-	tokens := strings.Fields(foldAccentsLower(q))
+	tokens := collectHighlightTokens(variants)
 	var hits []SearchHit
 	for rows.Next() {
 		var h SearchHit

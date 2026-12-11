@@ -90,13 +90,14 @@ type TranscriptSegment struct {
 
 // SearchFilter scopes full-text & fuzzy transcript queries.
 type SearchFilter struct {
-	Query     string
-	StationID string
-	ShowID    string
-	FromUTC   *time.Time
-	ToUTC     *time.Time
-	Limit     int
-	Offset    int
+	Query           string
+	ExpandedQueries []string
+	StationID       string
+	ShowID          string
+	FromUTC         *time.Time
+	ToUTC           *time.Time
+	Limit           int
+	Offset          int
 }
 
 // SearchHit pairs a matched TranscriptSegment with a highlighted snippet and relevance score.
@@ -171,6 +172,106 @@ type JobFilter struct {
 	Offset    int
 }
 
+// SearchAlias maps a canonical entity/topic name to alternate spellings,
+// phonetic Whisper variants, or acronyms for search expansion and NER canonicalization.
+type SearchAlias struct {
+	Canonical  string   `json:"canonical" yaml:"canonical"`
+	EntityType string   `json:"entity_type,omitempty" yaml:"entity_type,omitempty"` // "" | PERSON | ORG
+	Aliases    []string `json:"aliases" yaml:"aliases"`
+}
+
+// WatchlistRule defines a tracked person, organization, or phrase that logs hits
+// and optionally dispatches cooldown-deduplicated SMTPS email alerts.
+type WatchlistRule struct {
+	ID              string   `json:"id" yaml:"id"`
+	Name            string   `json:"name" yaml:"name"`
+	Terms           []string `json:"terms" yaml:"terms"`
+	StationIDs      []string `json:"station_ids,omitempty" yaml:"station_ids,omitempty"`
+	Enabled         bool     `json:"enabled" yaml:"enabled"`
+	EmailEnabled    bool     `json:"email_enabled" yaml:"email_enabled"`
+	CooldownMinutes int      `json:"cooldown_minutes" yaml:"cooldown_minutes"`
+}
+
+// WatchlistHit records one matched transcript segment for a WatchlistRule.
+type WatchlistHit struct {
+	ID           int64     `json:"id"`
+	RuleID       string    `json:"rule_id"`
+	RuleName     string    `json:"rule_name"`
+	MatchedTerm  string    `json:"matched_term"`
+	ChunkID      string    `json:"chunk_id"`
+	SegmentID    int64     `json:"segment_id,omitempty"`
+	StationID    string    `json:"station_id"`
+	ShowID       string    `json:"show_id,omitempty"`
+	ShowName     string    `json:"show_name,omitempty"`
+	StartedAtUTC time.Time `json:"started_at_utc"`
+	EndedAtUTC   time.Time `json:"ended_at_utc"`
+	Snippet      string    `json:"snippet"`
+	Notified     bool      `json:"notified"`
+	CreatedAtUTC time.Time `json:"created_at_utc"`
+}
+
+// WatchlistHitFilter scopes ListWatchlistHits queries.
+type WatchlistHitFilter struct {
+	RuleID    string
+	StationID string
+	FromUTC   *time.Time
+	ToUTC     *time.Time
+	Limit     int
+	Offset    int
+}
+
+// TranscriptEntity records one extracted PERSON or ORG mention inside a transcript segment.
+type TranscriptEntity struct {
+	ID           int64     `json:"id"`
+	ChunkID      string    `json:"chunk_id"`
+	SegmentID    int64     `json:"segment_id,omitempty"`
+	StationID    string    `json:"station_id"`
+	ShowID       string    `json:"show_id,omitempty"`
+	ShowName     string    `json:"show_name,omitempty"`
+	StartedAtUTC time.Time `json:"started_at_utc"`
+	EndedAtUTC   time.Time `json:"ended_at_utc"`
+	EntityText   string    `json:"entity_text"`
+	EntityNorm   string    `json:"entity_norm"`
+	EntityType   string    `json:"entity_type"` // PERSON | ORG
+	Source       string    `json:"source"`      // alias | glossary | heuristic | worker
+	Snippet      string    `json:"snippet"`
+}
+
+// MentionFilter scopes ListMentionSummaries queries.
+type MentionFilter struct {
+	StationID  string
+	EntityType string // "" | PERSON | ORG
+	FromUTC    *time.Time
+	ToUTC      *time.Time
+	Limit      int
+	Offset     int
+}
+
+// EntitySummary aggregates mention counts for one canonical entity over a time window.
+type EntitySummary struct {
+	EntityText    string    `json:"entity_text"`
+	EntityNorm    string    `json:"entity_norm"`
+	EntityType    string    `json:"entity_type"`
+	MentionCount  int64     `json:"mention_count"`
+	StationCount  int       `json:"station_count"`
+	Stations      []string  `json:"stations"`
+	Shows         []string  `json:"shows,omitempty"`
+	FirstSeenUTC  time.Time `json:"first_seen_utc"`
+	LastSeenUTC   time.Time `json:"last_seen_utc"`
+	SampleSnippet string    `json:"sample_snippet"`
+}
+
+// OccurrenceFilter scopes ListEntityOccurrences queries.
+type OccurrenceFilter struct {
+	EntityNorm string
+	EntityType string
+	StationID  string
+	FromUTC    *time.Time
+	ToUTC      *time.Time
+	Limit      int
+	Offset     int
+}
+
 // Store defines the metadata, settings, transcription queue, and search persistence interface.
 type Store interface {
 	Ping(ctx context.Context) error
@@ -209,7 +310,21 @@ type Store interface {
 	RetryTranscriptionJob(ctx context.Context, chunkID string) error
 	RetryFailedTranscriptionJobs(ctx context.Context) (int64, error)
 	ListTranscriptSegments(ctx context.Context, stationID string, startUTC, endUTC time.Time) ([]TranscriptSegment, error)
+	ListChunkTranscriptSegments(ctx context.Context, chunkID string) ([]TranscriptSegment, error)
+	ListTranscribedChunks(ctx context.Context, fromUTC *time.Time, limit int) ([]AudioChunk, error)
 	SearchTranscripts(ctx context.Context, filter SearchFilter) ([]SearchHit, error)
+
+	// Milestone 3A: Search Aliases, Watchlist Alerts & Entity Mentions
+	ListSearchAliases(ctx context.Context) ([]SearchAlias, error)
+	ReplaceSearchAliases(ctx context.Context, aliases []SearchAlias) error
+	ListWatchlistRules(ctx context.Context) ([]WatchlistRule, error)
+	ReplaceWatchlistRules(ctx context.Context, rules []WatchlistRule) error
+	ReplaceChunkEntities(ctx context.Context, chunkID string, entities []TranscriptEntity) error
+	ListMentionSummaries(ctx context.Context, filter MentionFilter) ([]EntitySummary, error)
+	ListEntityOccurrences(ctx context.Context, filter OccurrenceFilter) ([]TranscriptEntity, error)
+	CountTranscriptEntities(ctx context.Context) (int64, error)
+	ReplaceChunkWatchlistHits(ctx context.Context, chunkID string, hits []WatchlistHit) error
+	ListWatchlistHits(ctx context.Context, filter WatchlistHitFilter) ([]WatchlistHit, error)
 }
 
 // StationChangeWatcher is optionally implemented by stores that support push

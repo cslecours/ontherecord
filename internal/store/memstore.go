@@ -28,15 +28,21 @@ type memChunkRec struct {
 // MemStore is a thread-safe in-memory Store implementation used for fast,
 // zero-dependency Go unit tests outside of PostgreSQL integration tests.
 type MemStore struct {
-	mu       sync.RWMutex
-	chunks   map[string]*memChunkRec
-	byKey    map[string]string
-	states   map[string]StationState
-	alerts   map[string]AlertState
-	stations []config.Station
-	glossary []string
-	segments []TranscriptSegment
-	nextSeg  int64
+	mu             sync.RWMutex
+	chunks         map[string]*memChunkRec
+	byKey          map[string]string
+	states         map[string]StationState
+	alerts         map[string]AlertState
+	stations       []config.Station
+	glossary       []string
+	aliases        []SearchAlias
+	watchlistRules []WatchlistRule
+	watchlistHits  []WatchlistHit
+	entities       []TranscriptEntity
+	segments       []TranscriptSegment
+	nextSeg        int64
+	nextHit        int64
+	nextEnt        int64
 }
 
 // NewMemStore creates an empty in-memory Store.
@@ -47,6 +53,8 @@ func NewMemStore() *MemStore {
 		states:  make(map[string]StationState),
 		alerts:  make(map[string]AlertState),
 		nextSeg: 1,
+		nextHit: 1,
+		nextEnt: 1,
 	}
 }
 
@@ -737,8 +745,8 @@ func (m *MemStore) SearchTranscripts(_ context.Context, f SearchFilter) ([]Searc
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	qNorm := foldAccentsLower(strings.TrimSpace(f.Query))
-	if qNorm == "" {
+	variants := collectSearchVariants(f.Query, f.ExpandedQueries)
+	if len(variants) == 0 {
 		return []SearchHit{}, nil
 	}
 	limit := f.Limit
@@ -750,7 +758,14 @@ func (m *MemStore) SearchTranscripts(_ context.Context, f SearchFilter) ([]Searc
 		offset = 0
 	}
 
-	tokens := strings.Fields(qNorm)
+	variantTokens := make([][]string, 0, len(variants))
+	for _, v := range variants {
+		if toks := strings.Fields(foldAccentsLower(v)); len(toks) > 0 {
+			variantTokens = append(variantTokens, toks)
+		}
+	}
+	highlightTokens := collectHighlightTokens(variants)
+
 	var all []TranscriptSegment
 	for _, seg := range m.segments {
 		if f.StationID != "" && seg.StationID != f.StationID {
@@ -775,14 +790,36 @@ func (m *MemStore) SearchTranscripts(_ context.Context, f SearchFilter) ([]Searc
 	matched := 0
 	for _, seg := range all {
 		hay := foldAccentsLower(seg.Text)
-		ok := true
-		for _, tok := range tokens {
-			if !strings.Contains(hay, tok) {
-				ok = false
+		hayWords := strings.FieldsFunc(hay, func(r rune) bool {
+			return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'))
+		})
+		segMatch := false
+		for _, toks := range variantTokens {
+			allMatch := true
+			for _, tok := range toks {
+				if len([]rune(tok)) <= 2 {
+					foundWord := false
+					for _, w := range hayWords {
+						if w == tok {
+							foundWord = true
+							break
+						}
+					}
+					if !foundWord {
+						allMatch = false
+						break
+					}
+				} else if !strings.Contains(hay, tok) {
+					allMatch = false
+					break
+				}
+			}
+			if allMatch {
+				segMatch = true
 				break
 			}
 		}
-		if !ok {
+		if !segMatch {
 			continue
 		}
 		if matched < offset {
@@ -791,7 +828,7 @@ func (m *MemStore) SearchTranscripts(_ context.Context, f SearchFilter) ([]Searc
 		}
 		hits = append(hits, SearchHit{
 			TranscriptSegment: seg,
-			Headline:          highlightMatch(seg.Text, tokens),
+			Headline:          highlightMatch(seg.Text, highlightTokens),
 			Rank:              1.0,
 		})
 		matched++
@@ -800,4 +837,353 @@ func (m *MemStore) SearchTranscripts(_ context.Context, f SearchFilter) ([]Searc
 		}
 	}
 	return hits, nil
+}
+
+func (m *MemStore) ListChunkTranscriptSegments(_ context.Context, chunkID string) ([]TranscriptSegment, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []TranscriptSegment
+	for _, seg := range m.segments {
+		if seg.ChunkID == chunkID {
+			out = append(out, seg)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].StartedAtUTC.Equal(out[j].StartedAtUTC) {
+			return out[i].StartedAtUTC.Before(out[j].StartedAtUTC)
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out, nil
+}
+
+func (m *MemStore) ListTranscribedChunks(_ context.Context, fromUTC *time.Time, limit int) ([]AudioChunk, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if limit <= 0 || limit > 5000 {
+		limit = 500
+	}
+	var out []AudioChunk
+	for _, rec := range m.chunks {
+		if rec.chunk.TranscriptStatus != "done" {
+			continue
+		}
+		if fromUTC != nil && rec.chunk.StartedAtUTC.Before(fromUTC.UTC()) {
+			continue
+		}
+		out = append(out, rec.chunk)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].StartedAtUTC.After(out[j].StartedAtUTC)
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (m *MemStore) ListSearchAliases(_ context.Context) ([]SearchAlias, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]SearchAlias, len(m.aliases))
+	for i, a := range m.aliases {
+		cp := a
+		cp.Aliases = append([]string(nil), a.Aliases...)
+		out[i] = cp
+	}
+	return out, nil
+}
+
+func (m *MemStore) ReplaceSearchAliases(_ context.Context, aliases []SearchAlias) error {
+	clean := NormalizeSearchAliases(aliases)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.aliases = clean
+	return nil
+}
+
+func (m *MemStore) ListWatchlistRules(_ context.Context) ([]WatchlistRule, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]WatchlistRule, len(m.watchlistRules))
+	for i, r := range m.watchlistRules {
+		cp := r
+		cp.Terms = append([]string(nil), r.Terms...)
+		cp.StationIDs = append([]string(nil), r.StationIDs...)
+		out[i] = cp
+	}
+	return out, nil
+}
+
+func (m *MemStore) ReplaceWatchlistRules(_ context.Context, rules []WatchlistRule) error {
+	clean := NormalizeWatchlistRules(rules)
+	keep := make(map[string]struct{}, len(clean))
+	for _, r := range clean {
+		keep[r.ID] = struct{}{}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.watchlistRules = clean
+	keptHits := m.watchlistHits[:0]
+	for _, h := range m.watchlistHits {
+		if _, ok := keep[h.RuleID]; ok {
+			keptHits = append(keptHits, h)
+		}
+	}
+	m.watchlistHits = keptHits
+	return nil
+}
+
+func (m *MemStore) ReplaceChunkEntities(_ context.Context, chunkID string, entities []TranscriptEntity) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	kept := m.entities[:0]
+	for _, e := range m.entities {
+		if e.ChunkID != chunkID {
+			kept = append(kept, e)
+		}
+	}
+	m.entities = kept
+	for _, e := range entities {
+		if strings.TrimSpace(e.EntityText) == "" || strings.TrimSpace(e.EntityNorm) == "" {
+			continue
+		}
+		cp := e
+		cp.ID = m.nextEnt
+		m.nextEnt++
+		cp.ChunkID = chunkID
+		cp.StartedAtUTC = cp.StartedAtUTC.UTC()
+		cp.EndedAtUTC = cp.EndedAtUTC.UTC()
+		m.entities = append(m.entities, cp)
+	}
+	return nil
+}
+
+func (m *MemStore) CountTranscriptEntities(_ context.Context) (int64, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return int64(len(m.entities)), nil
+}
+
+func (m *MemStore) ListMentionSummaries(_ context.Context, f MentionFilter) ([]EntitySummary, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	limit := f.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	offset := f.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	wantType := strings.ToUpper(strings.TrimSpace(f.EntityType))
+
+	type agg struct {
+		summary  EntitySummary
+		stations map[string]struct{}
+		shows    map[string]struct{}
+		lastID   int64
+	}
+	byKey := make(map[string]*agg)
+	for _, e := range m.entities {
+		if f.StationID != "" && e.StationID != f.StationID {
+			continue
+		}
+		if wantType != "" && e.EntityType != wantType {
+			continue
+		}
+		if f.FromUTC != nil && e.StartedAtUTC.Before(f.FromUTC.UTC()) {
+			continue
+		}
+		if f.ToUTC != nil && !e.StartedAtUTC.Before(f.ToUTC.UTC()) {
+			continue
+		}
+		key := e.EntityNorm + "|" + e.EntityType
+		a, ok := byKey[key]
+		if !ok {
+			a = &agg{
+				summary: EntitySummary{
+					EntityText:    e.EntityText,
+					EntityNorm:    e.EntityNorm,
+					EntityType:    e.EntityType,
+					FirstSeenUTC:  e.StartedAtUTC,
+					LastSeenUTC:   e.StartedAtUTC,
+					SampleSnippet: e.Snippet,
+				},
+				stations: make(map[string]struct{}),
+				shows:    make(map[string]struct{}),
+				lastID:   e.ID,
+			}
+			byKey[key] = a
+		}
+		a.summary.MentionCount++
+		a.stations[e.StationID] = struct{}{}
+		if e.ShowName != "" {
+			a.shows[e.ShowName] = struct{}{}
+		}
+		if e.StartedAtUTC.Before(a.summary.FirstSeenUTC) {
+			a.summary.FirstSeenUTC = e.StartedAtUTC
+		}
+		if e.StartedAtUTC.After(a.summary.LastSeenUTC) || (e.StartedAtUTC.Equal(a.summary.LastSeenUTC) && e.ID > a.lastID) {
+			a.summary.LastSeenUTC = e.StartedAtUTC
+			a.summary.EntityText = e.EntityText
+			a.summary.SampleSnippet = e.Snippet
+			a.lastID = e.ID
+		}
+	}
+
+	out := make([]EntitySummary, 0, len(byKey))
+	for _, a := range byKey {
+		for st := range a.stations {
+			a.summary.Stations = append(a.summary.Stations, st)
+		}
+		sort.Strings(a.summary.Stations)
+		a.summary.StationCount = len(a.summary.Stations)
+		for sh := range a.shows {
+			a.summary.Shows = append(a.summary.Shows, sh)
+		}
+		sort.Strings(a.summary.Shows)
+		out = append(out, a.summary)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].MentionCount != out[j].MentionCount {
+			return out[i].MentionCount > out[j].MentionCount
+		}
+		if out[i].StationCount != out[j].StationCount {
+			return out[i].StationCount > out[j].StationCount
+		}
+		return out[i].LastSeenUTC.After(out[j].LastSeenUTC)
+	})
+	if offset >= len(out) {
+		return nil, nil
+	}
+	out = out[offset:]
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (m *MemStore) ListEntityOccurrences(_ context.Context, f OccurrenceFilter) ([]TranscriptEntity, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	normKey := foldAccentsLower(strings.TrimSpace(f.EntityNorm))
+	if normKey == "" {
+		return []TranscriptEntity{}, nil
+	}
+	limit := f.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	offset := f.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	wantType := strings.ToUpper(strings.TrimSpace(f.EntityType))
+
+	var out []TranscriptEntity
+	for _, e := range m.entities {
+		if e.EntityNorm != normKey {
+			continue
+		}
+		if wantType != "" && e.EntityType != wantType {
+			continue
+		}
+		if f.StationID != "" && e.StationID != f.StationID {
+			continue
+		}
+		if f.FromUTC != nil && e.StartedAtUTC.Before(f.FromUTC.UTC()) {
+			continue
+		}
+		if f.ToUTC != nil && !e.StartedAtUTC.Before(f.ToUTC.UTC()) {
+			continue
+		}
+		out = append(out, e)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].StartedAtUTC.Equal(out[j].StartedAtUTC) {
+			return out[i].StartedAtUTC.After(out[j].StartedAtUTC)
+		}
+		return out[i].ID > out[j].ID
+	})
+	if offset >= len(out) {
+		return nil, nil
+	}
+	out = out[offset:]
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (m *MemStore) ReplaceChunkWatchlistHits(_ context.Context, chunkID string, hits []WatchlistHit) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	kept := m.watchlistHits[:0]
+	for _, h := range m.watchlistHits {
+		if h.ChunkID != chunkID {
+			kept = append(kept, h)
+		}
+	}
+	m.watchlistHits = kept
+	now := time.Now().UTC()
+	for _, h := range hits {
+		cp := h
+		cp.ID = m.nextHit
+		m.nextHit++
+		cp.ChunkID = chunkID
+		cp.StartedAtUTC = cp.StartedAtUTC.UTC()
+		cp.EndedAtUTC = cp.EndedAtUTC.UTC()
+		if cp.CreatedAtUTC.IsZero() {
+			cp.CreatedAtUTC = now
+		}
+		m.watchlistHits = append(m.watchlistHits, cp)
+	}
+	return nil
+}
+
+func (m *MemStore) ListWatchlistHits(_ context.Context, f WatchlistHitFilter) ([]WatchlistHit, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	limit := f.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	offset := f.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	var out []WatchlistHit
+	for _, h := range m.watchlistHits {
+		if f.RuleID != "" && h.RuleID != f.RuleID {
+			continue
+		}
+		if f.StationID != "" && h.StationID != f.StationID {
+			continue
+		}
+		if f.FromUTC != nil && h.StartedAtUTC.Before(f.FromUTC.UTC()) {
+			continue
+		}
+		if f.ToUTC != nil && !h.StartedAtUTC.Before(f.ToUTC.UTC()) {
+			continue
+		}
+		out = append(out, h)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].StartedAtUTC.Equal(out[j].StartedAtUTC) {
+			return out[i].StartedAtUTC.After(out[j].StartedAtUTC)
+		}
+		return out[i].ID > out[j].ID
+	})
+	if offset >= len(out) {
+		return nil, nil
+	}
+	out = out[offset:]
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
 }
