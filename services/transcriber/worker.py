@@ -1,30 +1,32 @@
 #!/usr/bin/env python3
 """
-ontherecord-transcriber — 24/7 idle-aware OpenVINO GenAI Whisper worker.
+ontherecord-transcriber — 24/7 idle-aware Whisper worker (OpenVINO iGPU & Apple MLX).
 
 Pulls pending chunks from the ontherecord Go API, runs Silero VAD (ONNX) +
-OpenVINO WhisperPipeline (large-v3-turbo-int4-ov on Intel /dev/dri iGPU),
+Whisper (OpenVINO on Intel /dev/dri iGPU, or MLX Metal GPU on Apple Silicon Macs),
 and submits timestamped transcript segments back to PostgreSQL.
 """
 
 from __future__ import annotations
 
+import io
 import logging
 import os
+import platform
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
+import wave
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 import numpy as np
-import openvino as ov
-import openvino_genai as ov_genai
 import requests
 from huggingface_hub import snapshot_download
 
@@ -39,22 +41,62 @@ log = logging.getLogger("transcriber")
 WEEKDAY_MAP = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
 
 
+def detect_backend() -> str:
+    raw = os.getenv("WHISPER_BACKEND", "auto").strip().lower()
+    if raw in ("openvino", "mlx", "whisper_server"):
+        return raw
+    if os.getenv("WHISPER_SERVER_URL", "").strip():
+        return "whisper_server"
+    if sys.platform == "darwin" and platform.machine() == "arm64":
+        return "mlx"
+    return "openvino"
+
+
+def normalize_lang_code(lang: str) -> Optional[str]:
+    clean = (lang or "").strip()
+    if clean.startswith("<|") and clean.endswith("|>"):
+        clean = clean[2:-2]
+    clean = clean.strip().lower()
+    if not clean or clean == "auto":
+        return None
+    return clean
+
+
 class WorkerConfig:
     def __init__(self) -> None:
+        self.backend = detect_backend()
+        is_remote_or_mac = self.backend in ("mlx", "whisper_server")
+
         self.api_url = os.getenv("ONTHERECORD_API_URL", "http://ontherecord:8080").rstrip("/")
         self.token = os.getenv("WORKER_TOKEN", "").strip()
         self.worker_id = os.getenv("WORKER_ID", "").strip() or socket.gethostname()
-        self.model_id = os.getenv("WHISPER_MODEL", "OpenVINO/whisper-large-v3-turbo-int4-ov").strip()
-        self.device = os.getenv("WHISPER_DEVICE", "GPU").strip()
-        self.models_dir = Path(os.getenv("MODELS_DIR", "/models"))
-        self.poll_sec = float(os.getenv("POLL_INTERVAL_SEC", "20"))
+        self.whisper_server_url = os.getenv(
+            "WHISPER_SERVER_URL", "http://127.0.0.1:8178/inference"
+        ).strip()
+
+        default_model = (
+            "mlx-community/whisper-large-v3-turbo"
+            if self.backend == "mlx"
+            else "OpenVINO/whisper-large-v3-turbo-int4-ov"
+        )
+        self.model_id = os.getenv("WHISPER_MODEL", default_model).strip()
+        self.device = os.getenv(
+            "WHISPER_DEVICE",
+            "METAL" if self.backend == "mlx" else ("SERVER" if self.backend == "whisper_server" else "GPU"),
+        ).strip()
+
+        default_models_dir = "~/.cache/ontherecord-models" if is_remote_or_mac else "/models"
+        self.models_dir = Path(os.path.expanduser(os.getenv("MODELS_DIR", default_models_dir)))
+
+        self.poll_sec = float(os.getenv("POLL_INTERVAL_SEC", "5" if is_remote_or_mac else "20"))
         self.lease_minutes = int(os.getenv("LEASE_MINUTES", "30"))
-        self.max_load_avg = float(os.getenv("MAX_LOAD_AVG", "2.5"))
+        self.max_load_avg = float(os.getenv("MAX_LOAD_AVG", "0" if is_remote_or_mac else "2.5"))
         self.overlap_sec = float(os.getenv("OVERLAP_SEC", "10"))
         self.enable_vad = os.getenv("ENABLE_VAD", "true").lower() in ("1", "true", "yes")
+        self.drain_only = os.getenv("DRAIN_ONLY", "false").lower() in ("1", "true", "yes")
         self.timezone = os.getenv("TZ", "America/Toronto")
-        # Example: "sun 01:00-02:45,daily 03:00-03:15"
-        self.blackout_windows = os.getenv("BLACKOUT_WINDOWS", "sun 01:00-02:45").strip()
+        default_blackout = "" if is_remote_or_mac else "sun 01:00-02:45"
+        self.blackout_windows = os.getenv("BLACKOUT_WINDOWS", default_blackout).strip()
 
 
 def in_blackout_window(spec: str, tz_name: str, now: Optional[datetime] = None) -> bool:
@@ -100,8 +142,19 @@ def host_load_too_high(max_load: float) -> Tuple[bool, float]:
     try:
         _, load5, _ = os.getloadavg()
         return load5 > max_load, load5
-    except OSError:
+    except (AttributeError, OSError):
         return False, 0.0
+
+
+def f32_to_wav_bytes(samples: np.ndarray) -> bytes:
+    pcm16 = (np.clip(samples, -1.0, 1.0) * 32767.0).astype("<i2")
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(SAMPLE_RATE)
+        wf.writeframes(pcm16.tobytes())
+    return buf.getvalue()
 
 
 def decode_audio_to_f32(path: Path, tail_sec: float = 0.0) -> np.ndarray:
@@ -149,39 +202,70 @@ class TranscriberWorker:
         if cfg.token:
             self.session.headers["Authorization"] = f"Bearer {cfg.token}"
 
-        self.pipe: Optional[ov_genai.WhisperPipeline] = None
+        self.pipe: Any = None
+        self.mlx_whisper: Any = None
+        self.mlx_model_dir: Optional[str] = None
         self.vad: Optional[SileroVAD] = None
 
     def init_models(self) -> None:
-        try:
-            os.nice(19)
-        except OSError:
-            pass
+        if self.cfg.backend == "openvino":
+            try:
+                os.nice(19)
+            except (AttributeError, OSError):
+                pass
 
-        core = ov.Core()
-        log.info("OpenVINO %s devices=%s", ov.__version__, core.available_devices)
+        if self.cfg.backend == "whisper_server":
+            log.info("Backend=whisper_server endpoint=%s", self.cfg.whisper_server_url)
+        else:
+            model_slug = self.cfg.model_id.replace("/", "__")
+            model_dir = self.cfg.models_dir / "hf" / model_slug
+            model_dir.mkdir(parents=True, exist_ok=True)
 
-        model_slug = self.cfg.model_id.replace("/", "__")
-        model_dir = self.cfg.models_dir / "hf" / model_slug
-        ov_cache_dir = self.cfg.models_dir / "ov-cache"
-        model_dir.mkdir(parents=True, exist_ok=True)
-        ov_cache_dir.mkdir(parents=True, exist_ok=True)
+            log.info(
+                "Backend=%s ensuring Whisper model %s in %s",
+                self.cfg.backend,
+                self.cfg.model_id,
+                model_dir,
+            )
+            snapshot_download(repo_id=self.cfg.model_id, local_dir=str(model_dir))
 
-        log.info("Ensuring Whisper model %s in %s", self.cfg.model_id, model_dir)
-        snapshot_download(repo_id=self.cfg.model_id, local_dir=str(model_dir))
+            t0 = time.monotonic()
+            if self.cfg.backend == "mlx":
+                import mlx_whisper  # type: ignore[import-not-found]
 
-        t0 = time.monotonic()
-        self.pipe = ov_genai.WhisperPipeline(
-            str(model_dir), self.cfg.device, CACHE_DIR=str(ov_cache_dir)
-        )
-        log.info(
-            "WhisperPipeline ready on %s in %.1fs",
-            self.cfg.device,
-            time.monotonic() - t0,
-        )
+                self.mlx_whisper = mlx_whisper
+                self.mlx_model_dir = str(model_dir)
+                # Warm up Metal kernels once before claiming a job.
+                warmup = np.zeros(SAMPLE_RATE // 2, dtype=np.float32)
+                self.mlx_whisper.transcribe(
+                    warmup,
+                    path_or_hf_repo=self.mlx_model_dir,
+                    language="fr",
+                    task="transcribe",
+                    condition_on_previous_text=False,
+                    verbose=False,
+                )
+                log.info("MLX Whisper ready on Apple Silicon GPU in %.1fs", time.monotonic() - t0)
+            else:
+                import openvino as ov  # type: ignore[import-not-found]
+                import openvino_genai as ov_genai  # type: ignore[import-not-found]
+
+                core = ov.Core()
+                log.info("OpenVINO %s devices=%s", ov.__version__, core.available_devices)
+                ov_cache_dir = self.cfg.models_dir / "ov-cache"
+                ov_cache_dir.mkdir(parents=True, exist_ok=True)
+                self.pipe = ov_genai.WhisperPipeline(
+                    str(model_dir), self.cfg.device, CACHE_DIR=str(ov_cache_dir)
+                )
+                log.info(
+                    "WhisperPipeline ready on %s in %.1fs",
+                    self.cfg.device,
+                    time.monotonic() - t0,
+                )
 
         if self.cfg.enable_vad:
             try:
+                self.cfg.models_dir.mkdir(parents=True, exist_ok=True)
                 self.vad = SileroVAD(self.cfg.models_dir / "silero_vad.onnx")
                 log.info("Silero VAD ONNX ready")
             except Exception as exc:
@@ -237,6 +321,58 @@ class TranscriberWorker:
     def transcribe_window(
         self, samples: np.ndarray, language: str, prompt: str
     ) -> List[Tuple[float, float, str]]:
+        if self.cfg.backend == "whisper_server":
+            wav_bytes = f32_to_wav_bytes(samples)
+            form: Dict[str, Any] = {
+                "response_format": "verbose_json",
+                "temperature": "0.0",
+            }
+            lang_code = normalize_lang_code(language)
+            if lang_code:
+                form["language"] = lang_code
+            if prompt:
+                form["prompt"] = prompt
+            resp = requests.post(
+                self.cfg.whisper_server_url,
+                files={"file": ("window.wav", wav_bytes, "audio/wav")},
+                data=form,
+                timeout=180,
+            )
+            resp.raise_for_status()
+            payload = resp.json()
+            out: List[Tuple[float, float, str]] = []
+            for seg in payload.get("segments") or []:
+                txt = (seg.get("text") or "").strip()
+                if txt:
+                    out.append((float(seg.get("start", 0.0)), float(seg.get("end", 0.0)), txt))
+            if not out:
+                txt = (payload.get("text") or "").strip()
+                if txt:
+                    out.append((0.0, len(samples) / SAMPLE_RATE, txt))
+            return out
+
+        if self.cfg.backend == "mlx":
+            assert self.mlx_whisper is not None and self.mlx_model_dir is not None
+            res = self.mlx_whisper.transcribe(
+                samples,
+                path_or_hf_repo=self.mlx_model_dir,
+                language=normalize_lang_code(language),
+                task="transcribe",
+                initial_prompt=prompt or None,
+                condition_on_previous_text=False,
+                verbose=False,
+            )
+            out: List[Tuple[float, float, str]] = []
+            for seg in res.get("segments") or []:
+                txt = (seg.get("text") or "").strip()
+                if txt:
+                    out.append((float(seg.get("start", 0.0)), float(seg.get("end", 0.0)), txt))
+            if not out:
+                txt = (res.get("text") or "").strip()
+                if txt:
+                    out.append((0.0, len(samples) / SAMPLE_RATE, txt))
+            return out
+
         assert self.pipe is not None
         gen_cfg = self.pipe.get_generation_config()
         gen_cfg.task = "transcribe"
@@ -253,7 +389,7 @@ class TranscriberWorker:
         except TypeError:
             res = self.pipe.generate(samples.tolist(), gen_cfg)
 
-        out: List[Tuple[float, float, str]] = []
+        out = []
         chunks = getattr(res, "chunks", None) or []
         if chunks:
             for seg in chunks:
@@ -424,6 +560,9 @@ class TranscriberWorker:
                 continue
 
             if job is None:
+                if self.cfg.drain_only:
+                    log.info("Queue is empty and DRAIN_ONLY=true; exiting cleanly")
+                    break
                 self.stop_event.wait(self.cfg.poll_sec)
                 continue
 

@@ -1,0 +1,6 @@
+# Lightweight worker dependencies when offloading inference to whisper-server (Vulkan / ROCm / CUDA)
+onnxruntime
+huggingface_hub
+numpy
+requests
+tzdata

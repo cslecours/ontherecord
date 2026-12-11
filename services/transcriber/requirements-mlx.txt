@@ -1,0 +1,6 @@
+# Apple Silicon (M1/M2/M3/M4) native Metal GPU transcription worker dependencies
+mlx-whisper
+onnxruntime
+huggingface_hub
+numpy
+requests

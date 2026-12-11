@@ -10,3 +10,6 @@ config.yaml
 web/node_modules/
 internal/web/dist/*
 !internal/web/dist/.gitkeep
+.venv*/
+__pycache__/
+*.pyc
