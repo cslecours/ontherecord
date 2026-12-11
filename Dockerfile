@@ -1,5 +1,5 @@
 # Stage 1: Build TypeScript Web Components SPA (Node never ships in final image)
-FROM node:22-alpine AS web-builder
+FROM node:26-alpine AS web-builder
 
 WORKDIR /web
 COPY web/package.json web/package-lock.json* ./
