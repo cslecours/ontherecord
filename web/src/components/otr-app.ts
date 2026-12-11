@@ -1,8 +1,10 @@
 import './otr-player';
+import './otr-search';
 import './otr-status';
+import './otr-settings';
 import './otr-chunks';
 
-type Route = 'listen' | 'status' | 'chunks';
+type Route = 'listen' | 'search' | 'status' | 'settings' | 'chunks';
 
 export class OtrApp extends HTMLElement {
   private root: ShadowRoot;
@@ -29,7 +31,9 @@ export class OtrApp extends HTMLElement {
 
   private currentRoute(): Route {
     const p = window.location.pathname;
+    if (p.startsWith('/search')) return 'search';
     if (p.startsWith('/status')) return 'status';
+    if (p.startsWith('/settings')) return 'settings';
     if (p.startsWith('/chunks')) return 'chunks';
     return 'listen';
   }
@@ -45,8 +49,10 @@ export class OtrApp extends HTMLElement {
         :host { display: block; min-height: 100vh; }
         header {
           display: flex;
+          flex-wrap: wrap;
           justify-content: space-between;
           align-items: center;
+          gap: 0.75rem;
           padding: 0.85rem 1.5rem;
           background: #141923;
           border-bottom: 1px solid #262f42;
@@ -60,7 +66,7 @@ export class OtrApp extends HTMLElement {
           text-decoration: none;
         }
         .brand span { color: #60a5fa; }
-        nav { display: flex; gap: 1.25rem; }
+        nav { display: flex; flex-wrap: wrap; gap: 1.2rem; }
         nav a {
           color: #8c96ad;
           text-decoration: none;
@@ -81,7 +87,9 @@ export class OtrApp extends HTMLElement {
         <a class="brand" href="/" data-route="/">on<span>the</span>record</a>
         <nav>
           <a href="/listen" data-route="/listen">Listen</a>
+          <a href="/search" data-route="/search">Search</a>
           <a href="/status" data-route="/status">Status</a>
+          <a href="/settings" data-route="/settings">Settings</a>
           <a href="/chunks" data-route="/chunks">Raw Chunks</a>
         </nav>
       </header>
@@ -105,8 +113,12 @@ export class OtrApp extends HTMLElement {
 
     const outlet = this.root.querySelector('#outlet')!;
     outlet.innerHTML = '';
-    if (route === 'status') {
+    if (route === 'search') {
+      outlet.appendChild(document.createElement('otr-search'));
+    } else if (route === 'status') {
       outlet.appendChild(document.createElement('otr-status'));
+    } else if (route === 'settings') {
+      outlet.appendChild(document.createElement('otr-settings'));
     } else if (route === 'chunks') {
       outlet.appendChild(document.createElement('otr-chunks'));
     } else {

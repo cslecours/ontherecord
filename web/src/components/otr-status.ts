@@ -5,11 +5,15 @@ import { createSheet, sharedStyles } from '../shared-styles';
 
 const statusSheet = createSheet(`
   :host { display: block; }
-  .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+  .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 1rem; margin-bottom: 1rem; }
   .val { font-size: 1.45rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .val.green { color: #22c55e; }
+  .val.amber { color: #f59e0b; }
+  .val.red { color: #ef4444; }
   .lbl { font-size: 0.8rem; color: var(--muted, #8c96ad); }
   .bar { height: 10px; background: #1f2737; border-radius: 999px; overflow: hidden; }
   .fill { height: 100%; background: var(--accent, #60a5fa); }
+  .fill.green { background: #22c55e; }
 `);
 
 export class OtrStatus extends HTMLElement {
@@ -53,6 +57,10 @@ export class OtrStatus extends HTMLElement {
   }
 
   private render(d: StatusResponse): void {
+    const t = d.Transcription || { pending: 0, processing: 0, done: 0, failed: 0, segments: 0 };
+    const totalJobs = t.done + t.pending + t.processing + t.failed;
+    const donePct = totalJobs > 0 ? Math.min(100, (t.done / totalJobs) * 100) : 0;
+
     this.root.innerHTML = `
       <div class="stack">
         <section class="card">
@@ -77,6 +85,33 @@ export class OtrStatus extends HTMLElement {
           </div>
           <div class="bar"><div class="fill" style="width:${d.UsagePct.toFixed(1)}%"></div></div>
           <p class="meta" style="margin:0.6rem 0 0;">Oldest: ${esc(formatDateTimeShort(d.Stats.oldest_chunk_utc, d.Timezone))} &middot; Newest: ${esc(formatDateTimeShort(d.Stats.newest_chunk_utc, d.Timezone))}</p>
+        </section>
+
+        <section class="card">
+          <h2>Transcription Queue</h2>
+          <div class="stats-grid">
+            <div>
+              <div class="val green">${t.done.toLocaleString()}</div>
+              <div class="lbl">Chunks transcribed (${donePct.toFixed(1)}%)</div>
+            </div>
+            <div>
+              <div class="val">${t.pending.toLocaleString()}</div>
+              <div class="lbl">Pending queue</div>
+            </div>
+            <div>
+              <div class="val ${t.processing > 0 ? 'amber' : ''}">${t.processing.toLocaleString()}</div>
+              <div class="lbl">Processing now</div>
+            </div>
+            <div>
+              <div class="val ${t.failed > 0 ? 'red' : ''}">${t.failed.toLocaleString()}</div>
+              <div class="lbl">Failed chunks</div>
+            </div>
+            <div>
+              <div class="val">${t.segments.toLocaleString()}</div>
+              <div class="lbl">Searchable transcript segments</div>
+            </div>
+          </div>
+          <div class="bar"><div class="fill green" style="width:${donePct.toFixed(1)}%"></div></div>
         </section>
 
         <section class="card">

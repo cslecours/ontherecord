@@ -32,6 +32,7 @@ const sharedCSS = `
     transition: background 0.12s, border-color 0.12s;
   }
   .btn:hover { background: #232d40; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
   .btn.primary {
     background: var(--accent, #60a5fa);
     border-color: var(--accent, #60a5fa);
@@ -44,17 +45,27 @@ const sharedCSS = `
     border-color: var(--amber, #f59e0b);
     color: #fbbf24;
   }
+  .btn.danger {
+    background: rgba(239, 68, 68, 0.14);
+    border-color: rgba(239, 68, 68, 0.45);
+    color: #fca5a5;
+  }
+  .btn.danger:hover { background: rgba(239, 68, 68, 0.24); }
   .btn.sm { padding: 0.3rem 0.56rem; font-size: 0.78rem; }
   .btn svg { width: 14px; height: 14px; flex-shrink: 0; }
   .group { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
-  select, input[type="time"], input[type="date"], input[type="text"] {
+  select, input[type="time"], input[type="date"], input[type="text"], input[type="search"], input[type="url"], input[type="number"], textarea {
     background: #0e131d;
     border: 1px solid var(--border, #262f42);
     border-radius: 8px;
-    padding: 0.4rem 0.65rem;
+    padding: 0.42rem 0.65rem;
     font: inherit;
     font-size: 0.88rem;
     color: var(--text, #e8ecf5);
+  }
+  select:focus, input:focus, textarea:focus {
+    outline: none;
+    border-color: var(--accent, #60a5fa);
   }
   table { width: 100%; border-collapse: collapse; font-size: 0.89rem; }
   th, td {
@@ -80,11 +91,20 @@ const sharedCSS = `
     letter-spacing: 0.04em;
   }
   .badge.green { background: rgba(34, 197, 94, 0.16); color: #22c55e; }
+  .badge.blue { background: rgba(96, 165, 250, 0.16); color: #93c5fd; }
   .badge.muted { background: rgba(140, 150, 173, 0.16); color: #8c96ad; }
   .badge.amber { background: rgba(245, 158, 11, 0.18); color: #f59e0b; }
   .badge.red { background: rgba(239, 68, 68, 0.16); color: #ef4444; }
   .meta { color: var(--muted, #8c96ad); font-size: 0.8rem; }
   .err { color: var(--red, #ef4444); font-size: 0.8rem; max-width: 280px; word-break: break-word; }
+  .ok { color: #4ade80; font-size: 0.84rem; }
+  mark {
+    background: rgba(245, 158, 11, 0.3);
+    color: #fde68a;
+    padding: 0.05rem 0.2rem;
+    border-radius: 4px;
+    font-weight: 600;
+  }
 `;
 
 export const sharedStyles = new CSSStyleSheet();

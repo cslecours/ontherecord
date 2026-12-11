@@ -24,16 +24,17 @@ import (
 var distEmbedFS embed.FS
 
 // Server serves the JSON REST API, HTTP Byte-Range audio streaming, ffmpeg clip
-// exporter, /healthz, and the embedded Web Components SPA.
+// exporter, worker queue API, transcript search, DB settings, /healthz, and the embedded SPA.
 type Server struct {
-	cfg        *config.Config
-	store      store.Store
-	backend    storage.Backend
-	log        *slog.Logger
-	mux        *http.ServeMux
-	clipSem    chan struct{}
-	renderClip clipRenderFunc
-	distFS     fs.FS
+	cfg              *config.Config
+	store            store.Store
+	backend          storage.Backend
+	log              *slog.Logger
+	mux              *http.ServeMux
+	clipSem          chan struct{}
+	renderClip       clipRenderFunc
+	distFS           fs.FS
+	onStationsReload func([]config.Station)
 }
 
 func NewServer(cfg *config.Config, st store.Store, backend storage.Backend, log *slog.Logger) (*Server, error) {
@@ -60,6 +61,11 @@ func NewServer(cfg *config.Config, st store.Store, backend storage.Backend, log 
 	return s, nil
 }
 
+// SetStationsReloadCallback registers a hook invoked whenever stations are updated via the Settings API.
+func (s *Server) SetStationsReloadCallback(fn func([]config.Station)) {
+	s.onStationsReload = fn
+}
+
 func (s *Server) Handler() http.Handler { return s.mux }
 
 func (s *Server) routes() {
@@ -69,6 +75,22 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/chunks", s.handleAPIChunks)
 	s.mux.HandleFunc("GET /api/timeline", s.handleAPITimeline)
 	s.mux.HandleFunc("GET /api/clip", s.handleAPIClip)
+	s.mux.HandleFunc("GET /api/search", s.handleAPISearch)
+	s.mux.HandleFunc("GET /api/transcript", s.handleAPITranscript)
+
+	// DB-backed Settings (Option 1B)
+	s.mux.HandleFunc("GET /api/settings", s.handleAPIGetSettings)
+	s.mux.HandleFunc("PUT /api/settings/stations", s.handleAPIPutStations)
+	s.mux.HandleFunc("PUT /api/settings/glossary", s.handleAPIPutGlossary)
+	s.mux.HandleFunc("GET /api/settings/export.yaml", s.handleAPIExportSettingsYAML)
+	s.mux.HandleFunc("POST /api/settings/import", s.handleAPIImportSettingsYAML)
+
+	// Pull-based Transcription Worker API
+	s.mux.HandleFunc("POST /api/worker/claim", s.handleWorkerClaim)
+	s.mux.HandleFunc("POST /api/worker/chunks/{id}/heartbeat", s.handleWorkerHeartbeat)
+	s.mux.HandleFunc("POST /api/worker/chunks/{id}/transcript", s.handleWorkerSubmitTranscript)
+	s.mux.HandleFunc("POST /api/worker/chunks/{id}/fail", s.handleWorkerFail)
+
 	s.mux.HandleFunc("GET /", s.handleSPA)
 }
 
@@ -133,14 +155,15 @@ type stationView struct {
 }
 
 type dashboardData struct {
-	Timezone     string
-	NowLocal     string
-	Stats        store.StorageStats
-	QuotaBytes   int64
-	SoftCapBytes int64
-	UsagePct     float64
-	EstDaysLeft  string
-	Stations     []stationView
+	Timezone      string
+	NowLocal      string
+	Stats         store.StorageStats
+	Transcription store.TranscriptionStats
+	QuotaBytes    int64
+	SoftCapBytes  int64
+	UsagePct      float64
+	EstDaysLeft   string
+	Stations      []stationView
 }
 
 func (s *Server) buildDashboardData(ctx context.Context) (dashboardData, error) {
@@ -148,9 +171,14 @@ func (s *Server) buildDashboardData(ctx context.Context) (dashboardData, error) 
 	if err != nil {
 		return dashboardData{}, err
 	}
+	transStats, _ := s.store.TranscriptionStats(ctx)
 	states, err := s.store.ListStationStates(ctx)
 	if err != nil {
 		return dashboardData{}, err
+	}
+	stations, err := s.store.ListStations(ctx)
+	if err != nil || len(stations) == 0 {
+		stations = s.cfg.Stations
 	}
 
 	stateMap := make(map[string]store.StationState, len(states))
@@ -162,8 +190,8 @@ func (s *Server) buildDashboardData(ctx context.Context) (dashboardData, error) 
 		usageMap[u.StationID] = u
 	}
 
-	views := make([]stationView, 0, len(s.cfg.Stations))
-	for _, st := range s.cfg.Stations {
+	views := make([]stationView, 0, len(stations))
+	for _, st := range stations {
 		stState, ok := stateMap[st.ID]
 		if !ok {
 			stState = store.StationState{StationID: st.ID, Status: "starting"}
@@ -198,14 +226,15 @@ func (s *Server) buildDashboardData(ctx context.Context) (dashboardData, error) 
 	}
 
 	return dashboardData{
-		Timezone:     s.cfg.Timezone,
-		NowLocal:     time.Now().In(s.cfg.Location).Format("2006-01-02 15:04:05 MST"),
-		Stats:        stats,
-		QuotaBytes:   quota,
-		SoftCapBytes: softCap,
-		UsagePct:     pct,
-		EstDaysLeft:  estDays,
-		Stations:     views,
+		Timezone:      s.cfg.Timezone,
+		NowLocal:      time.Now().In(s.cfg.Location).Format("2006-01-02 15:04:05 MST"),
+		Stats:         stats,
+		Transcription: transStats,
+		QuotaBytes:    quota,
+		SoftCapBytes:  softCap,
+		UsagePct:      pct,
+		EstDaysLeft:   estDays,
+		Stations:      views,
 	}, nil
 }
 

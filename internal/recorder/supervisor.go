@@ -2,6 +2,7 @@ package recorder
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -23,7 +24,34 @@ type StreamAlertHook interface {
 	NotifyStreamRecovered(ctx context.Context, stationID, stationName string, downDur time.Duration)
 }
 
-// Manager supervises all configured radio stations concurrently.
+type stationRunner struct {
+	mu      sync.RWMutex
+	station config.Station
+	sig     string
+	cancel  context.CancelFunc
+	done    chan struct{}
+}
+
+func (r *stationRunner) current() config.Station {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.station
+}
+
+func (r *stationRunner) update(st config.Station) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.station = st
+}
+
+// streamSignature hashes the fields that require restarting an active ffmpeg process.
+func streamSignature(st config.Station) string {
+	hdr, _ := json.Marshal(st.Headers)
+	return fmt.Sprintf("%s|%d|%d|%s", st.StreamURL, st.BitrateKbps, st.Channels, string(hdr))
+}
+
+// Manager supervises all configured radio stations concurrently and supports
+// live station/schedule reloads from the DB without restarting the container.
 type Manager struct {
 	cfg      *config.Config
 	backend  storage.Backend
@@ -31,6 +59,10 @@ type Manager struct {
 	alerts   StreamAlertHook
 	log      *slog.Logger
 	ingester *ingester
+
+	mu      sync.Mutex
+	runCtx  context.Context
+	runners map[string]*stationRunner
 }
 
 func NewManager(cfg *config.Config, backend storage.Backend, st store.Store, alerts StreamAlertHook, log *slog.Logger) *Manager {
@@ -44,12 +76,13 @@ func NewManager(cfg *config.Config, backend storage.Backend, st store.Store, ale
 		alerts:   alerts,
 		log:      log,
 		ingester: newIngester(cfg, backend, st, log),
+		runners:  make(map[string]*stationRunner),
 	}
 }
 
 // RecoverStaging salvages any leftover *.part.ogg files from an abrupt shutdown.
-func (m *Manager) RecoverStaging(ctx context.Context) {
-	for _, st := range m.cfg.Stations {
+func (m *Manager) RecoverStaging(ctx context.Context, stations []config.Station) {
+	for _, st := range stations {
 		dir := filepath.Join(m.cfg.Storage.StagingPath, st.ID)
 		count, _ := m.ingester.ingestDir(ctx, st, dir, true)
 		if count > 0 {
@@ -58,39 +91,120 @@ func (m *Manager) RecoverStaging(ctx context.Context) {
 	}
 }
 
-// Run recovers staged files, spawns one supervisor goroutine per station, and waits
+// Run recovers staged files, spawns supervisors for initialStations, and waits
 // for graceful shutdown when ctx is cancelled.
-func (m *Manager) Run(ctx context.Context) {
-	m.RecoverStaging(ctx)
+func (m *Manager) Run(ctx context.Context, initialStations []config.Station) {
+	m.RecoverStaging(ctx, initialStations)
 
-	var wg sync.WaitGroup
-	for _, st := range m.cfg.Stations {
-		wg.Add(1)
-		go func(station config.Station) {
-			defer wg.Done()
-			m.superviseStation(ctx, station)
-		}(st)
+	m.mu.Lock()
+	m.runCtx = ctx
+	m.mu.Unlock()
+
+	m.ApplyStations(initialStations)
+
+	<-ctx.Done()
+
+	// Wait for all active station supervisors to flush and exit cleanly.
+	m.mu.Lock()
+	active := make([]*stationRunner, 0, len(m.runners))
+	for _, r := range m.runners {
+		active = append(active, r)
 	}
-	wg.Wait()
+	m.mu.Unlock()
+
+	for _, r := range active {
+		<-r.done
+	}
 }
 
-func (m *Manager) superviseStation(ctx context.Context, st config.Station) {
-	stationDir := filepath.Join(m.cfg.Storage.StagingPath, st.ID)
+// ApplyStations reconciles running station goroutines with the latest station list
+// from the database (starting new stations, updating schedules in place, restarting
+// stations whose stream URL/encoding changed, and stopping removed stations).
+func (m *Manager) ApplyStations(stations []config.Station) {
+	m.mu.Lock()
+	parentCtx := m.runCtx
+	if parentCtx == nil || parentCtx.Err() != nil {
+		m.mu.Unlock()
+		return
+	}
+
+	desired := make(map[string]config.Station, len(stations))
+	for _, st := range stations {
+		desired[st.ID] = st
+	}
+
+	var toStop []*stationRunner
+	for id, runner := range m.runners {
+		newSt, keep := desired[id]
+		if !keep {
+			runner.cancel()
+			toStop = append(toStop, runner)
+			delete(m.runners, id)
+			continue
+		}
+		if runner.sig != streamSignature(newSt) {
+			m.log.Info("stream parameters changed, restarting station supervisor", "station", id)
+			runner.cancel()
+			toStop = append(toStop, runner)
+			delete(m.runners, id)
+			continue
+		}
+		// Schedule / name / enabled updates apply seamlessly in-place.
+		runner.update(newSt)
+	}
+
+	var toStart []config.Station
+	for _, st := range stations {
+		if _, exists := m.runners[st.ID]; !exists {
+			toStart = append(toStart, st)
+		}
+	}
+	m.mu.Unlock()
+
+	// Wait for stopped/restarting stations to flush their staged files before respawning.
+	for _, r := range toStop {
+		<-r.done
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.runCtx == nil || m.runCtx.Err() != nil {
+		return
+	}
+	for _, st := range toStart {
+		stCtx, cancel := context.WithCancel(m.runCtx)
+		runner := &stationRunner{
+			station: st,
+			sig:     streamSignature(st),
+			cancel:  cancel,
+			done:    make(chan struct{}),
+		}
+		m.runners[st.ID] = runner
+		go func(r *stationRunner) {
+			defer close(r.done)
+			m.superviseStation(stCtx, r)
+		}(runner)
+	}
+}
+
+func (m *Manager) superviseStation(ctx context.Context, runner *stationRunner) {
+	initialSt := runner.current()
+	stationDir := filepath.Join(m.cfg.Storage.StagingPath, initialSt.ID)
 	padBefore := time.Duration(m.cfg.Encoding.PadBeforeSeconds) * time.Second
 	padAfter := time.Duration(m.cfg.Encoding.PadAfterSeconds) * time.Second
 	stallTimeout := time.Duration(m.cfg.Encoding.StallTimeoutSeconds) * time.Second
 	downAlertAfter := time.Duration(m.cfg.Alerts.StreamDownAfterMinutes) * time.Minute
 
 	var (
-		reconnects   int64
-		downSince    *time.Time
-		lastErr      string
-		backoff      = 5 * time.Second
-		maxBackoff   = 60 * time.Second
-		lastChunkAt  *time.Time
+		reconnects  int64
+		downSince   *time.Time
+		lastErr     string
+		backoff     = 5 * time.Second
+		maxBackoff  = 60 * time.Second
+		lastChunkAt *time.Time
 	)
 
-	updateState := func(status, showName, errMsg string) {
+	updateState := func(st config.Station, status, showName, errMsg string) {
 		_ = m.store.UpsertStationState(context.Background(), store.StationState{
 			StationID:         st.ID,
 			Status:            status,
@@ -103,7 +217,7 @@ func (m *Manager) superviseStation(ctx context.Context, st config.Station) {
 		})
 	}
 
-	markHealthy := func(showName string) {
+	markHealthy := func(st config.Station, showName string) {
 		if downSince != nil {
 			downDur := time.Since(*downSince)
 			downSince = nil
@@ -112,16 +226,16 @@ func (m *Manager) superviseStation(ctx context.Context, st config.Station) {
 				m.alerts.NotifyStreamRecovered(ctx, st.ID, st.Name, downDur)
 			}
 		}
-		updateState("recording", showName, "")
+		updateState(st, "recording", showName, "")
 	}
 
-	markOutage := func(showName, errMsg string) {
+	markOutage := func(st config.Station, showName, errMsg string) {
 		now := time.Now().UTC()
 		if downSince == nil {
 			downSince = &now
 		}
 		lastErr = errMsg
-		updateState("reconnecting", showName, errMsg)
+		updateState(st, "reconnecting", showName, errMsg)
 		if m.alerts != nil && time.Since(*downSince) >= downAlertAfter {
 			m.alerts.NotifyStreamDown(ctx, st.ID, st.Name, *downSince, errMsg)
 		}
@@ -132,13 +246,13 @@ func (m *Manager) superviseStation(ctx context.Context, st config.Station) {
 			return
 		}
 
+		st := runner.current()
 		dec := scheduler.Evaluate(st, m.cfg.Location, padBefore, padAfter, time.Now())
 		if !dec.ShouldRecord {
-			// Clear downtime tracking when legitimately off-schedule.
 			downSince = nil
 			lastErr = ""
 			backoff = 5 * time.Second
-			updateState("idle_off_schedule", "", "")
+			updateState(st, "idle_off_schedule", "", "")
 
 			select {
 			case <-ctx.Done():
@@ -153,7 +267,7 @@ func (m *Manager) superviseStation(ctx context.Context, st config.Station) {
 		if err != nil {
 			reconnects++
 			m.log.Error("failed to launch ffmpeg", "station", st.ID, "err", err)
-			markOutage(dec.ShowName, err.Error())
+			markOutage(st, dec.ShowName, err.Error())
 			select {
 			case <-ctx.Done():
 				return
@@ -174,7 +288,7 @@ func (m *Manager) superviseStation(ctx context.Context, st config.Station) {
 		lastSnapSize := int64(-1)
 		sawBytes := false
 
-		updateState("recording", dec.ShowName, lastErr)
+		updateState(st, "recording", dec.ShowName, lastErr)
 
 		ticker := time.NewTicker(3 * time.Second)
 		stoppedBySchedule := false
@@ -187,10 +301,11 @@ func (m *Manager) superviseStation(ctx context.Context, st config.Station) {
 			case <-ctx.Done():
 				ticker.Stop()
 				_ = stopFFmpegGracefully(cmd, waitCh, 8*time.Second)
-				if n, t := m.ingester.ingestDir(context.Background(), st, stationDir, true); n > 0 && t != nil {
+				curSt := runner.current()
+				if n, t := m.ingester.ingestDir(context.Background(), curSt, stationDir, true); n > 0 && t != nil {
 					lastChunkAt = t
 				}
-				updateState("idle_off_schedule", "", "")
+				updateState(curSt, "idle_off_schedule", "", "")
 				return
 
 			case exitErr = <-waitCh:
@@ -198,21 +313,21 @@ func (m *Manager) superviseStation(ctx context.Context, st config.Station) {
 				break sessionLoop
 
 			case <-ticker.C:
-				curDec := scheduler.Evaluate(st, m.cfg.Location, padBefore, padAfter, time.Now())
+				curSt := runner.current()
+				curDec := scheduler.Evaluate(curSt, m.cfg.Location, padBefore, padAfter, time.Now())
 				if !curDec.ShouldRecord {
-					m.log.Info("recording window ended, stopping ffmpeg gracefully", "station", st.ID)
+					m.log.Info("recording window ended, stopping ffmpeg gracefully", "station", curSt.ID)
 					ticker.Stop()
 					_ = stopFFmpegGracefully(cmd, waitCh, 8*time.Second)
 					stoppedBySchedule = true
 					break sessionLoop
 				}
 
-				if n, t := m.ingester.ingestDir(ctx, st, stationDir, false); n > 0 && t != nil {
+				if n, t := m.ingester.ingestDir(ctx, curSt, stationDir, false); n > 0 && t != nil {
 					lastChunkAt = t
-					markHealthy(curDec.ShowName)
+					markHealthy(curSt, curDec.ShowName)
 				}
 
-				// Stall watchdog: verify newest .part.ogg is actively growing.
 				snapName, snapSize := newestPartStat(stationDir)
 				if snapName != "" && (snapName != lastSnapName || snapSize > lastSnapSize) {
 					lastSnapName = snapName
@@ -220,25 +335,25 @@ func (m *Manager) superviseStation(ctx context.Context, st config.Station) {
 					lastGrowTime = time.Now()
 					if !sawBytes && snapSize > 0 {
 						sawBytes = true
-						markHealthy(curDec.ShowName)
+						markHealthy(curSt, curDec.ShowName)
 					} else {
-						updateState("recording", curDec.ShowName, "")
+						updateState(curSt, "recording", curDec.ShowName, "")
 					}
 				} else if time.Since(lastGrowTime) >= stallTimeout {
 					m.log.Warn("ffmpeg output stalled, restarting stream",
-						"station", st.ID, "stalled_for", time.Since(lastGrowTime).Round(time.Second))
+						"station", curSt.ID, "stalled_for", time.Since(lastGrowTime).Round(time.Second))
 					ticker.Stop()
 					_ = stopFFmpegGracefully(cmd, waitCh, 5*time.Second)
 					stalled = true
 					break sessionLoop
 				} else if downSince != nil && m.alerts != nil && time.Since(*downSince) >= downAlertAfter {
-					m.alerts.NotifyStreamDown(ctx, st.ID, st.Name, *downSince, lastErr)
+					m.alerts.NotifyStreamDown(ctx, curSt.ID, curSt.Name, *downSince, lastErr)
 				}
 			}
 		}
 
-		// Finalize any closed/remaining chunks left in staging after ffmpeg exits.
-		if n, t := m.ingester.ingestDir(context.Background(), st, stationDir, true); n > 0 && t != nil {
+		curSt := runner.current()
+		if n, t := m.ingester.ingestDir(context.Background(), curSt, stationDir, true); n > 0 && t != nil {
 			lastChunkAt = t
 		}
 
@@ -262,13 +377,13 @@ func (m *Manager) superviseStation(ctx context.Context, st config.Station) {
 		}
 
 		m.log.Warn("recorder session interrupted, scheduling reconnect",
-			"station", st.ID, "backoff", backoff, "reason", reason)
+			"station", curSt.ID, "backoff", backoff, "reason", reason)
 
 		if time.Since(sessionStart) > 2*time.Minute && sawBytes {
 			backoff = 5 * time.Second
 		}
 
-		markOutage(dec.ShowName, reason)
+		markOutage(curSt, dec.ShowName, reason)
 
 		select {
 		case <-ctx.Done():

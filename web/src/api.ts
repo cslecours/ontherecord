@@ -35,10 +35,19 @@ export interface StorageStats {
   by_station?: StationUsage[];
 }
 
+export interface TranscriptionStats {
+  pending: number;
+  processing: number;
+  done: number;
+  failed: number;
+  segments: number;
+}
+
 export interface StatusResponse {
   Timezone: string;
   NowLocal: string;
   Stats: StorageStats;
+  Transcription?: TranscriptionStats;
   QuotaBytes: number;
   SoftCapBytes: number;
   UsagePct: number;
@@ -91,6 +100,67 @@ export interface AudioChunkRow {
   duration_sec: number;
   size_bytes: number;
   is_partial: boolean;
+  transcript_status?: string;
+}
+
+export interface TranscriptSegment {
+  id: number;
+  chunk_id: string;
+  station_id: string;
+  show_id?: string;
+  show_name?: string;
+  started_at_utc: string;
+  ended_at_utc: string;
+  text: string;
+  avg_logprob?: number;
+}
+
+export interface TranscriptResponse {
+  timezone: string;
+  station: string;
+  date: string;
+  segments: TranscriptSegment[];
+}
+
+export interface SearchHit extends TranscriptSegment {
+  headline: string;
+  rank: number;
+}
+
+export interface SearchResponse {
+  query: string;
+  timezone: string;
+  count: number;
+  hits: SearchHit[];
+}
+
+export interface ShowConfig {
+  id: string;
+  name: string;
+  days: string[];
+  start: string;
+  end: string;
+  record?: boolean;
+}
+
+export interface StationConfig {
+  id: string;
+  name: string;
+  stream_url: string;
+  enabled?: boolean;
+  recording_mode: 'all' | 'scheduled_shows_only';
+  bitrate_kbps?: number;
+  channels?: number;
+  headers?: Record<string, string>;
+  shows?: ShowConfig[];
+  transcribe?: boolean;
+  transcribe_priority?: number;
+  language?: string;
+}
+
+export interface SettingsPayload {
+  stations: StationConfig[];
+  glossary: string[];
 }
 
 export async function fetchStatus(): Promise<StatusResponse> {
@@ -117,6 +187,71 @@ export async function fetchChunks(opts: { station?: string; show?: string; date?
   if (!res.ok) throw new Error(`Chunks error: HTTP ${res.status}`);
   const data = await res.json();
   return Array.isArray(data) ? data : [];
+}
+
+export async function fetchTranscript(station: string, date?: string): Promise<TranscriptResponse> {
+  const params = new URLSearchParams({ station });
+  if (date) params.set('date', date);
+  const res = await fetch(`/api/transcript?${params.toString()}`);
+  if (!res.ok) throw new Error(`Transcript error: HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function fetchSearch(opts: {
+  q: string;
+  station?: string;
+  show?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<SearchResponse> {
+  const params = new URLSearchParams({ q: opts.q });
+  if (opts.station) params.set('station', opts.station);
+  if (opts.show) params.set('show', opts.show);
+  if (opts.from) params.set('from', opts.from);
+  if (opts.to) params.set('to', opts.to);
+  if (opts.limit) params.set('limit', String(opts.limit));
+  if (opts.offset) params.set('offset', String(opts.offset));
+  const res = await fetch(`/api/search?${params.toString()}`);
+  if (!res.ok) throw new Error(await res.text() || `Search error: HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function fetchSettings(): Promise<SettingsPayload> {
+  const res = await fetch('/api/settings');
+  if (!res.ok) throw new Error(`Settings error: HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function saveStations(stations: StationConfig[]): Promise<{ status: string; count: number }> {
+  const res = await fetch('/api/settings/stations', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ stations }),
+  });
+  if (!res.ok) throw new Error((await res.text()).trim() || `Save failed: HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function saveGlossary(glossary: string[]): Promise<{ status: string; count: number; glossary: string[] }> {
+  const res = await fetch('/api/settings/glossary', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ glossary }),
+  });
+  if (!res.ok) throw new Error((await res.text()).trim() || `Save failed: HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function importSettingsYAML(yamlText: string): Promise<{ status: string; stations: number; glossary: number }> {
+  const res = await fetch('/api/settings/import', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/yaml' },
+    body: yamlText,
+  });
+  if (!res.ok) throw new Error((await res.text()).trim() || `Import failed: HTTP ${res.status}`);
+  return res.json();
 }
 
 export function buildClipURL(station: string, startMs: number, endMs: number, format: 'ogg' | 'mp3'): string {

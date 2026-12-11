@@ -59,7 +59,7 @@ func (s *Server) defaultClipRender(ctx context.Context, concatListPath string, o
 func (s *Server) handleAPIClip(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	stationID := strings.TrimSpace(q.Get("station"))
-	if _, ok := s.findStation(stationID); !ok {
+	if _, ok := s.findStation(r, stationID); !ok {
 		http.Error(w, "unknown station", http.StatusNotFound)
 		return
 	}

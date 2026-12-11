@@ -1,5 +1,9 @@
 # Generic example configuration for ontherecord.
-# Copy to config.yaml (gitignored) and replace with your own stations & schedules.
+# Copy to config.yaml (gitignored) and customize for your deployment.
+#
+# When using PostgreSQL, stations, show schedules, and the Whisper glossary can be
+# managed live in the Settings UI (/settings) and backed up via YAML export/import.
+# Any stations or glossary terms listed below act as initial seed data when the DB is empty.
 
 timezone: "America/Toronto"
 
@@ -16,7 +20,23 @@ storage:
   retention_interval: "1h"
 
 database:
+  # Option A — SQLite (single-container local dev / minimal setup):
+  driver: "sqlite"
   path: "/data/ontherecord.db"
+
+  # Option B — PostgreSQL 18 (recommended for accent-insensitive + fuzzy transcript search):
+  # driver: "postgres"
+  # host: "database"
+  # port: 5432
+  # user: "ontherecord"
+  # dbname: "ontherecord"
+  # password_env: "DB_PASSWORD"
+  # sslmode: "disable"
+  # path: "/data/ontherecord.db"   # Optional: auto-imported on first Postgres boot if present
+
+worker:
+  token_env: "WORKER_TOKEN"        # Shared bearer token for /api/worker/*
+  default_language: "<|fr|>"       # Whisper language token (e.g. <|fr|>, <|en|>)
 
 encoding:
   codec: "libopus"
@@ -26,7 +46,7 @@ encoding:
   pad_before_seconds: 60
   pad_after_seconds: 120
   stall_timeout_seconds: 60
-  user_agent: "Mozilla/5.0 (compatible; ontherecord/0.1)"
+  user_agent: "Mozilla/5.0 (compatible; ontherecord/0.2)"
 
 alerts:
   enabled: false
@@ -39,11 +59,20 @@ alerts:
   from: "ontherecord@example.com"
   to: "you@example.com"
 
+# Optional initial seed glossary (proper nouns, hosts, institutions for Whisper prompt).
+glossary:
+  - "Example Host"
+  - "Example Network"
+
+# Optional initial seed stations (live-editable in /settings once persisted to DB).
 stations:
   - id: "station-alpha"
     name: "Example Daytime Talk"
     stream_url: "https://stream.example.invalid/alpha/master.m3u8"
     recording_mode: "scheduled_shows_only"
+    transcribe: true
+    transcribe_priority: 10
+    language: "<|fr|>"
     shows:
       - id: "daytime-block"
         name: "Daytime Live Programming"
@@ -56,6 +85,8 @@ stations:
     name: "Example Regional Feed"
     stream_url: "https://stream.example.invalid/beta.aac"
     recording_mode: "scheduled_shows_only"
+    transcribe: true
+    transcribe_priority: 5
     # Optional per-station overrides:
     # bitrate_kbps: 64
     # channels: 2

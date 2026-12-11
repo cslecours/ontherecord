@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"time"
+
+	"github.com/cslecours/ontherecord/internal/config"
 )
 
 // AudioChunk represents one finalized recorded segment.
@@ -64,20 +66,69 @@ type StationUsage struct {
 
 // StorageStats summarizes active storage across all stations.
 type StorageStats struct {
-	TotalBytes      int64          `json:"total_bytes"`
-	ActiveChunks    int64          `json:"active_chunks"`
-	DeletedChunks   int64          `json:"deleted_chunks"`
-	OldestChunkUTC  *time.Time     `json:"oldest_chunk_utc,omitempty"`
-	NewestChunkUTC  *time.Time     `json:"newest_chunk_utc,omitempty"`
-	BytesLast24h    int64          `json:"bytes_last_24h"`
-	ByStation       []StationUsage `json:"by_station"`
+	TotalBytes     int64          `json:"total_bytes"`
+	ActiveChunks   int64          `json:"active_chunks"`
+	DeletedChunks  int64          `json:"deleted_chunks"`
+	OldestChunkUTC *time.Time     `json:"oldest_chunk_utc,omitempty"`
+	NewestChunkUTC *time.Time     `json:"newest_chunk_utc,omitempty"`
+	BytesLast24h   int64          `json:"bytes_last_24h"`
+	ByStation      []StationUsage `json:"by_station"`
 }
 
-// Store defines the metadata persistence interface (SQLite in M1, portable to Postgres in M2).
+// TranscriptSegment represents one timestamped spoken utterance inside an audio chunk.
+type TranscriptSegment struct {
+	ID           int64     `json:"id"`
+	ChunkID      string    `json:"chunk_id"`
+	StationID    string    `json:"station_id"`
+	ShowID       string    `json:"show_id,omitempty"`
+	ShowName     string    `json:"show_name,omitempty"`
+	StartedAtUTC time.Time `json:"started_at_utc"`
+	EndedAtUTC   time.Time `json:"ended_at_utc"`
+	Text         string    `json:"text"`
+	AvgLogProb   float64   `json:"avg_logprob,omitempty"`
+}
+
+// SearchFilter scopes full-text & fuzzy transcript queries.
+type SearchFilter struct {
+	Query     string
+	StationID string
+	ShowID    string
+	FromUTC   *time.Time
+	ToUTC     *time.Time
+	Limit     int
+	Offset    int
+}
+
+// SearchHit pairs a matched TranscriptSegment with a highlighted snippet and relevance score.
+type SearchHit struct {
+	TranscriptSegment
+	Headline string  `json:"headline"`
+	Rank     float64 `json:"rank"`
+}
+
+// ClaimedJob is handed to a transcription worker when claiming the next pending chunk.
+type ClaimedJob struct {
+	Chunk     AudioChunk  `json:"chunk"`
+	PrevChunk *AudioChunk `json:"prev_chunk,omitempty"`
+	Glossary  []string    `json:"glossary,omitempty"`
+	Language  string      `json:"language"`
+}
+
+// TranscriptionStats reports queue counts for observability.
+type TranscriptionStats struct {
+	Pending    int64 `json:"pending"`
+	Processing int64 `json:"processing"`
+	Done       int64 `json:"done"`
+	Failed     int64 `json:"failed"`
+	Segments   int64 `json:"segments"`
+}
+
+// Store defines the metadata, settings, transcription queue, and search persistence interface.
 type Store interface {
 	Ping(ctx context.Context) error
 	Close() error
 
+	// Chunks & Storage
 	InsertChunk(ctx context.Context, chunk AudioChunk) error
 	GetChunk(ctx context.Context, id string) (AudioChunk, error)
 	ListChunks(ctx context.Context, filter ChunkFilter) ([]AudioChunk, error)
@@ -87,9 +138,24 @@ type Store interface {
 	MarkChunkDeleted(ctx context.Context, id string, deletedAt time.Time) error
 	StorageStats(ctx context.Context) (StorageStats, error)
 
+	// Station runtime telemetry & alerts
 	UpsertStationState(ctx context.Context, st StationState) error
 	ListStationStates(ctx context.Context) ([]StationState, error)
-
 	GetAlertState(ctx context.Context, alertKey string) (AlertState, bool, error)
 	UpsertAlertState(ctx context.Context, state AlertState) error
+
+	// DB-backed Stations & Whisper Glossary (Option 1B)
+	ListStations(ctx context.Context) ([]config.Station, error)
+	ReplaceStations(ctx context.Context, stations []config.Station) error
+	ListGlossary(ctx context.Context) ([]string, error)
+	ReplaceGlossary(ctx context.Context, terms []string) error
+
+	// Transcription queue & search
+	ClaimNextTranscriptionJob(ctx context.Context, workerID string, lease time.Duration, defaultLang string) (*ClaimedJob, error)
+	HeartbeatTranscriptionJob(ctx context.Context, chunkID, workerID string, extend time.Duration) error
+	SaveTranscript(ctx context.Context, chunkID, workerID string, segments []TranscriptSegment) error
+	FailTranscriptionJob(ctx context.Context, chunkID, workerID, errMsg string, retryable bool) error
+	TranscriptionStats(ctx context.Context) (TranscriptionStats, error)
+	ListTranscriptSegments(ctx context.Context, stationID string, startUTC, endUTC time.Time) ([]TranscriptSegment, error)
+	SearchTranscripts(ctx context.Context, filter SearchFilter) ([]SearchHit, error)
 }

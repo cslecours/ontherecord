@@ -65,34 +65,47 @@ func (s *SQLiteStore) migrate(ctx context.Context) error {
 		return fmt.Errorf("create schema_migrations: %w", err)
 	}
 
-	var applied int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM schema_migrations WHERE version = 1`).Scan(&applied)
-	if err != nil {
-		return fmt.Errorf("check migration 1: %w", err)
-	}
-	if applied > 0 {
-		return nil
-	}
-
-	sqlBytes, err := migrationsFS.ReadFile("migrations/001_init.sql")
-	if err != nil {
-		return fmt.Errorf("read migration 001: %w", err)
+	migrations := []struct {
+		version int
+		file    string
+	}{
+		{1, "migrations/001_init.sql"},
+		{2, "migrations/002_milestone2.sql"},
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
+	for _, m := range migrations {
+		var applied int
+		err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM schema_migrations WHERE version = ?`, m.version).Scan(&applied)
+		if err != nil {
+			return fmt.Errorf("check migration %d: %w", m.version, err)
+		}
+		if applied > 0 {
+			continue
+		}
+
+		sqlBytes, err := migrationsFS.ReadFile(m.file)
+		if err != nil {
+			return fmt.Errorf("read migration %d: %w", m.version, err)
+		}
+
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, string(sqlBytes)); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("apply migration %d: %w", m.version, err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at_utc) VALUES (?, ?)`,
+			m.version, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("record migration %d: %w", m.version, err)
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
 	}
-	if _, err := tx.ExecContext(ctx, string(sqlBytes)); err != nil {
-		_ = tx.Rollback()
-		return fmt.Errorf("apply migration 001: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at_utc) VALUES (1, ?)`,
-		time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
-		_ = tx.Rollback()
-		return fmt.Errorf("record migration 001: %w", err)
-	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *SQLiteStore) Ping(ctx context.Context) error {

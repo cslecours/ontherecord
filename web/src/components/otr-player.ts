@@ -2,21 +2,37 @@ import {
   buildClipURL,
   fetchStatus,
   fetchTimeline,
+  fetchTranscript,
   formatClock,
   formatDateISO,
   formatDateLong,
   formatDuration,
   type StationView,
   type TimelineResponse,
+  type TranscriptSegment,
 } from '../api';
 import { AudioDvrEngine, type PlaybackSnapshot } from '../audio-engine';
 import { esc } from '../dom';
-import { iconDownload, iconLink, iconPause, iconPlay, iconScissors } from '../icons';
+import { iconDownload, iconLink, iconPause, iconPlay, iconScissors, iconTranscript } from '../icons';
 import { createSheet, sharedStyles } from '../shared-styles';
 import './otr-timeline';
 import type { OtrTimeline } from './otr-timeline';
 
 const SPEEDS = [1, 1.25, 1.5, 2];
+
+interface IndexedSegment {
+  seg: TranscriptSegment;
+  startMs: number;
+  endMs: number;
+  normText: string;
+}
+
+function foldAccentLower(s: string): string {
+  return s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
 
 const playerSheet = createSheet(`
   :host { display: block; }
@@ -91,6 +107,63 @@ const playerSheet = createSheet(`
   .trim-point { display: flex; flex-direction: column; gap: 0.3rem; }
   .trim-label { font-size: 0.74rem; color: #fbbf24; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700; }
   .trim-val { font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  .tx-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.65rem;
+  }
+  .tx-head h2 { margin: 0; display: inline-flex; align-items: center; gap: 0.4rem; }
+  .tx-head h2 svg { width: 15px; height: 15px; }
+  .tx-body { margin-top: 0.75rem; }
+  .tx-list {
+    max-height: 360px;
+    overflow-y: auto;
+    border: 1px solid var(--border, #262f42);
+    border-radius: 8px;
+    background: #0d121c;
+  }
+  .tx-row {
+    display: grid;
+    grid-template-columns: 74px 1fr auto;
+    gap: 0.65rem;
+    align-items: baseline;
+    padding: 0.45rem 0.7rem;
+    border-bottom: 1px solid rgba(38, 47, 66, 0.55);
+    cursor: pointer;
+    transition: background 0.1s;
+  }
+  .tx-row:last-child { border-bottom: none; }
+  .tx-row:hover { background: rgba(96, 165, 250, 0.08); }
+  .tx-row.active {
+    background: rgba(96, 165, 250, 0.2);
+    border-left: 3px solid #60a5fa;
+    padding-left: calc(0.7rem - 3px);
+  }
+  .tx-ts {
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted, #8c96ad);
+  }
+  .tx-row.active .tx-ts { color: #93c5fd; font-weight: 700; }
+  .tx-text { font-size: 0.9rem; line-height: 1.42; color: #e2e8f0; }
+  .tx-actions { display: inline-flex; gap: 0.25rem; opacity: 0.55; }
+  .tx-row:hover .tx-actions, .tx-row.active .tx-actions { opacity: 1; }
+  .tx-chip {
+    background: #1b2230;
+    border: 1px solid #2e3b52;
+    color: #fbbf24;
+    border-radius: 5px;
+    padding: 0.12rem 0.36rem;
+    font: inherit;
+    font-size: 0.7rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .tx-chip:hover { background: rgba(245, 158, 11, 0.22); border-color: #f59e0b; }
+  .tx-empty { padding: 1.1rem; text-align: center; color: var(--muted, #8c96ad); font-size: 0.86rem; }
 `);
 
 export class OtrPlayer extends HTMLElement {
@@ -107,6 +180,13 @@ export class OtrPlayer extends HTMLElement {
   private trimEnabled = false;
   private trimStartMs: number | null = null;
   private trimEndMs: number | null = null;
+
+  private segments: IndexedSegment[] = [];
+  private transcriptOpen = true;
+  private autoFollow = true;
+  private transcriptFilter = '';
+  private activeSegmentId: number | null = null;
+  private transcriptLoadSeq = 0;
 
   private keyHandler = (e: KeyboardEvent) => this.onKeyDown(e);
   private engineHandler = (e: Event) => this.onEngineChange((e as CustomEvent<PlaybackSnapshot>).detail);
@@ -182,23 +262,49 @@ export class OtrPlayer extends HTMLElement {
       this.renderTrimPanel();
 
       this.engine.loadChunks(tl.chunks, tl.timezone);
+      void this.loadTranscript(tl.station.id, tl.date);
 
       if (tl.chunks.length > 0) {
         let targetMs: number;
+        let autoPlay = false;
         if (this.initialAtMs != null) {
           targetMs = this.initialAtMs;
           this.initialAtMs = null;
+          autoPlay = true;
         } else {
           const lastEnd = Date.parse(tl.chunks[tl.chunks.length - 1].ended_at_utc);
           const firstStart = Date.parse(tl.chunks[0].started_at_utc);
           targetMs = Math.max(firstStart, lastEnd - 5 * 60_000);
         }
-        this.engine.seek(targetMs, false);
+        this.engine.seek(targetMs, autoPlay);
       } else {
         this.engine.setNotice('No recordings available for this station on this date.');
       }
     } catch (err) {
       this.engine.setNotice(`Error loading timeline: ${(err as Error).message}`);
+    }
+  }
+
+  private async loadTranscript(station: string, date: string): Promise<void> {
+    const seq = ++this.transcriptLoadSeq;
+    this.segments = [];
+    this.activeSegmentId = null;
+    this.renderTranscriptList('Loading transcript…');
+
+    try {
+      const res = await fetchTranscript(station, date);
+      if (seq !== this.transcriptLoadSeq) return;
+      this.segments = (res.segments || []).map((seg) => ({
+        seg,
+        startMs: Date.parse(seg.started_at_utc),
+        endMs: Date.parse(seg.ended_at_utc),
+        normText: foldAccentLower(seg.text),
+      }));
+      this.renderTranscriptList();
+      this.syncActiveTranscript(this.engine.getSnapshot().playheadMs);
+    } catch (err) {
+      if (seq !== this.transcriptLoadSeq) return;
+      this.renderTranscriptList(`Transcript unavailable: ${(err as Error).message}`);
     }
   }
 
@@ -241,6 +347,157 @@ export class OtrPlayer extends HTMLElement {
     if (noticeEl) noticeEl.textContent = snap.notice;
 
     this.syncTimeline(snap.playheadMs);
+    this.syncActiveTranscript(snap.playheadMs);
+  }
+
+  private syncActiveTranscript(playheadMs: number | null): void {
+    if (!this.transcriptOpen || playheadMs == null || this.segments.length === 0) return;
+
+    // Binary search for the latest segment with startMs <= playheadMs.
+    let lo = 0;
+    let hi = this.segments.length - 1;
+    let best = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.segments[mid].startMs <= playheadMs) {
+        best = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+
+    let matchId: number | null = null;
+    if (best >= 0 && playheadMs <= this.segments[best].endMs + 1_500) {
+      matchId = this.segments[best].seg.id;
+    }
+
+    if (matchId === this.activeSegmentId) return;
+    if (this.activeSegmentId != null) {
+      this.root.querySelector(`.tx-row[data-seg-id="${this.activeSegmentId}"]`)?.classList.remove('active');
+    }
+    this.activeSegmentId = matchId;
+    if (matchId != null) {
+      const row = this.root.querySelector<HTMLElement>(`.tx-row[data-seg-id="${matchId}"]`);
+      if (row) {
+        row.classList.add('active');
+        if (this.autoFollow) {
+          row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+      }
+    }
+  }
+
+  private snapTrimToSegment(which: 'start' | 'end', seg: IndexedSegment): void {
+    if (!this.timeline || this.timeline.chunks.length === 0) return;
+    const minMs = Date.parse(this.timeline.day_start_utc);
+    const maxMs = Date.parse(this.timeline.day_end_utc);
+    const maxSpan = 60 * 60_000;
+
+    if (!this.trimEnabled) {
+      this.trimEnabled = true;
+      this.trimStartMs = Math.max(minMs, seg.startMs);
+      this.trimEndMs = Math.min(maxMs, Math.max(seg.endMs, seg.startMs + 15_000));
+    }
+
+    if (which === 'start') {
+      this.trimStartMs = Math.max(minMs, seg.startMs);
+      if (this.trimEndMs == null || this.trimEndMs < this.trimStartMs + 5_000) {
+        this.trimEndMs = Math.min(maxMs, Math.max(seg.endMs, this.trimStartMs + 15_000));
+      }
+      if (this.trimEndMs - this.trimStartMs > maxSpan) {
+        this.trimEndMs = this.trimStartMs + maxSpan;
+      }
+    } else {
+      this.trimEndMs = Math.min(maxMs, seg.endMs);
+      if (this.trimStartMs == null || this.trimStartMs > this.trimEndMs - 5_000) {
+        this.trimStartMs = Math.max(minMs, Math.min(seg.startMs, this.trimEndMs - 15_000));
+      }
+      if (this.trimEndMs - this.trimStartMs > maxSpan) {
+        this.trimStartMs = this.trimEndMs - maxSpan;
+      }
+    }
+
+    this.renderTrimPanel();
+    this.syncTimeline(this.engine.getSnapshot().playheadMs);
+    this.engine.setNotice(
+      `Clip ${which === 'start' ? 'In' : 'Out'} snapped to ${formatClock(
+        which === 'start' ? this.trimStartMs! : this.trimEndMs!,
+        this.timeline.timezone,
+        true,
+      )}`,
+    );
+  }
+
+  private renderTranscriptList(statusMsg?: string): void {
+    const countEl = this.root.querySelector<HTMLElement>('#tx-count');
+    const bodyEl = this.root.querySelector<HTMLElement>('#tx-body');
+    const listEl = this.root.querySelector<HTMLElement>('#tx-list');
+    if (!bodyEl || !listEl) return;
+
+    if (countEl) countEl.textContent = `${this.segments.length}`;
+    bodyEl.style.display = this.transcriptOpen ? 'block' : 'none';
+    if (!this.transcriptOpen) return;
+
+    if (statusMsg) {
+      listEl.innerHTML = `<div class="tx-empty">${esc(statusMsg)}</div>`;
+      return;
+    }
+
+    if (this.segments.length === 0) {
+      listEl.innerHTML = `<div class="tx-empty">No transcript available for this day yet. Pending chunks are transcribed automatically in the background.</div>`;
+      return;
+    }
+
+    const filterNorm = foldAccentLower(this.transcriptFilter.trim());
+    const visible = filterNorm
+      ? this.segments.filter((s) => s.normText.includes(filterNorm))
+      : this.segments;
+
+    if (visible.length === 0) {
+      listEl.innerHTML = `<div class="tx-empty">No sentences match "${esc(this.transcriptFilter)}".</div>`;
+      return;
+    }
+
+    const tz = this.timeline?.timezone || 'UTC';
+    listEl.innerHTML = visible
+      .map(
+        (item, idx) => `
+        <div class="tx-row ${item.seg.id === this.activeSegmentId ? 'active' : ''}" data-seg-id="${item.seg.id}" data-vis-idx="${idx}">
+          <span class="tx-ts">${esc(formatClock(item.startMs, tz, true))}</span>
+          <span class="tx-text">${esc(item.seg.text)}</span>
+          <span class="tx-actions">
+            <button type="button" class="tx-chip" data-tx-in="${idx}" title="Set clip start to this quote">In</button>
+            <button type="button" class="tx-chip" data-tx-out="${idx}" title="Set clip end to this quote">Out</button>
+          </span>
+        </div>
+      `,
+      )
+      .join('');
+
+    listEl.querySelectorAll<HTMLElement>('.tx-row').forEach((row) => {
+      row.addEventListener('click', (e) => {
+        if ((e.target as HTMLElement).closest('button')) return;
+        const item = visible[Number(row.dataset.visIdx)];
+        if (item) this.engine.seek(item.startMs, true);
+      });
+    });
+
+    listEl.querySelectorAll<HTMLButtonElement>('[data-tx-in]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const item = visible[Number(btn.dataset.txIn)];
+        if (item) this.snapTrimToSegment('start', item);
+      });
+    });
+
+    listEl.querySelectorAll<HTMLButtonElement>('[data-tx-out]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const item = visible[Number(btn.dataset.txOut)];
+        if (item) this.snapTrimToSegment('end', item);
+      });
+    });
   }
 
   private syncTimeline(playheadMs: number | null): void {
@@ -499,6 +756,20 @@ export class OtrPlayer extends HTMLElement {
 
           <div class="notice"></div>
         </div>
+
+        <section class="card">
+          <div class="tx-head">
+            <h2>${iconTranscript} Synced Transcript (<span id="tx-count">0</span>)</h2>
+            <div class="group">
+              <input type="search" id="tx-filter" placeholder="Filter today's transcript…" style="min-width:190px;" />
+              <button class="btn sm active" id="btn-tx-follow">Auto-follow: On</button>
+              <button class="btn sm" id="btn-tx-toggle">Hide</button>
+            </div>
+          </div>
+          <div class="tx-body" id="tx-body">
+            <div class="tx-list" id="tx-list"></div>
+          </div>
+        </section>
       </div>
     `;
 
@@ -575,6 +846,22 @@ export class OtrPlayer extends HTMLElement {
     });
     this.root.querySelector('#btn-dl-ogg')!.addEventListener('click', () => this.downloadClip('ogg'));
     this.root.querySelector('#btn-dl-mp3')!.addEventListener('click', () => this.downloadClip('mp3'));
+
+    this.root.querySelector<HTMLInputElement>('#tx-filter')!.addEventListener('input', (e) => {
+      this.transcriptFilter = (e.target as HTMLInputElement).value;
+      this.renderTranscriptList();
+    });
+    this.root.querySelector<HTMLButtonElement>('#btn-tx-follow')!.addEventListener('click', (e) => {
+      this.autoFollow = !this.autoFollow;
+      const btn = e.currentTarget as HTMLButtonElement;
+      btn.classList.toggle('active', this.autoFollow);
+      btn.textContent = `Auto-follow: ${this.autoFollow ? 'On' : 'Off'}`;
+    });
+    this.root.querySelector<HTMLButtonElement>('#btn-tx-toggle')!.addEventListener('click', (e) => {
+      this.transcriptOpen = !this.transcriptOpen;
+      (e.currentTarget as HTMLButtonElement).textContent = this.transcriptOpen ? 'Hide' : 'Show';
+      this.renderTranscriptList();
+    });
   }
 }
 

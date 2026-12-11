@@ -46,6 +46,8 @@ func main() {
 	switch os.Args[1] {
 	case "serve":
 		os.Exit(runServe(os.Args[2:]))
+	case "import-sqlite":
+		os.Exit(runImportSQLite(os.Args[2:]))
 	case "probe":
 		os.Exit(runProbe(os.Args[2:]))
 	case "healthcheck":
@@ -65,10 +67,11 @@ func printUsage() {
 	fmt.Fprintln(os.Stderr, `ontherecord — radio stream archiver & diagnostics
 
 Usage:
-  ontherecord serve [flags]         Run the scheduled recorder daemon, retention sweeper, and status UI
-  ontherecord probe [flags]         Soak-test live Icecast/HLS streams for stability, bitrates, and CDN kicks
-  ontherecord healthcheck [flags]   Check a running server's /healthz endpoint (for Docker HEALTHCHECK)
-  ontherecord version               Print build version
+  ontherecord serve [flags]          Run the scheduled recorder daemon, retention sweeper, API, and Web UI
+  ontherecord import-sqlite [flags]  Import legacy SQLite chunks & state into PostgreSQL
+  ontherecord probe [flags]          Soak-test live Icecast/HLS streams for stability, bitrates, and CDN kicks
+  ontherecord healthcheck [flags]    Check a running server's /healthz endpoint (for Docker HEALTHCHECK)
+  ontherecord version                Print build version
 
 Run 'ontherecord <subcommand> -h' for flags.`)
 }
@@ -94,14 +97,8 @@ func runServe(args []string) int {
 		return 1
 	}
 
-	logger.Info("starting ontherecord",
-		"version", version,
-		"timezone", cfg.Timezone,
-		"stations", len(cfg.Stations),
-		"storage_path", cfg.Storage.Path,
-		"db_path", cfg.Database.Path,
-		"listen", cfg.Server.ListenAddr,
-	)
+	initCtx, initCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer initCancel()
 
 	backend, err := storage.NewLocalFS(cfg.Storage.Path, cfg.Storage.StagingPath)
 	if err != nil {
@@ -109,12 +106,58 @@ func runServe(args []string) int {
 		return 1
 	}
 
-	st, err := store.OpenSQLite(cfg.Database.Path)
+	st, err := store.Open(initCtx, cfg.Database)
 	if err != nil {
-		logger.Error("failed to open sqlite store", "err", err)
+		logger.Error("failed to open database store", "driver", cfg.Database.Driver, "err", err)
 		return 1
 	}
 	defer st.Close()
+
+	// Automatic one-time SQLite migration into PostgreSQL when migrating from Milestone 1.
+	if cfg.Database.Driver == "postgres" && cfg.Database.Path != "" {
+		if _, statErr := os.Stat(cfg.Database.Path); statErr == nil {
+			stats, sErr := st.StorageStats(initCtx)
+			if sErr == nil && stats.ActiveChunks == 0 && stats.DeletedChunks == 0 {
+				if nChunks, nStates, impErr := store.ImportSQLite(initCtx, cfg.Database.Path, st); impErr != nil {
+					logger.Warn("auto-import from legacy sqlite failed", "path", cfg.Database.Path, "err", impErr)
+				} else if nChunks > 0 {
+					logger.Info("auto-imported legacy sqlite history into postgres",
+						"sqlite_path", cfg.Database.Path, "chunks", nChunks, "states", nStates)
+				}
+			}
+		}
+	}
+
+	// First-boot auto-seed: populate DB-backed stations & glossary from config.yaml if DB is empty.
+	stations, err := st.ListStations(initCtx)
+	if err != nil {
+		logger.Error("failed to load stations from store", "err", err)
+		return 1
+	}
+	if len(stations) == 0 && len(cfg.Stations) > 0 {
+		if err := st.ReplaceStations(initCtx, cfg.Stations); err != nil {
+			logger.Error("failed to seed initial stations", "err", err)
+			return 1
+		}
+		stations = cfg.Stations
+		logger.Info("seeded stations from config.yaml into database", "count", len(stations))
+	}
+	if existingGlossary, gErr := st.ListGlossary(initCtx); gErr == nil && len(existingGlossary) == 0 && len(cfg.Glossary) > 0 {
+		if err := st.ReplaceGlossary(initCtx, cfg.Glossary); err != nil {
+			logger.Warn("failed to seed initial glossary", "err", err)
+		} else {
+			logger.Info("seeded whisper glossary from config.yaml", "terms", len(cfg.Glossary))
+		}
+	}
+
+	logger.Info("starting ontherecord",
+		"version", version,
+		"db_driver", cfg.Database.Driver,
+		"timezone", cfg.Timezone,
+		"stations", len(stations),
+		"storage_path", cfg.Storage.Path,
+		"listen", cfg.Server.ListenAddr,
+	)
 
 	alertMgr := alerts.NewManager(cfg.Alerts, st, nil, logger)
 	sweeper := storage.NewRetentionSweeper(
@@ -130,6 +173,7 @@ func runServe(args []string) int {
 		logger.Error("failed to initialize web server", "err", err)
 		return 1
 	}
+	webSrv.SetStationsReloadCallback(recMgr.ApplyStations)
 
 	httpServer := &http.Server{
 		Addr:              cfg.Server.ListenAddr,
@@ -151,12 +195,12 @@ func runServe(args []string) int {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		recMgr.Run(ctx)
+		recMgr.Run(ctx, stations)
 	}()
 
 	httpErrCh := make(chan error, 1)
 	go func() {
-		logger.Info("HTTP status server listening", "addr", cfg.Server.ListenAddr)
+		logger.Info("HTTP server listening", "addr", cfg.Server.ListenAddr)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			httpErrCh <- err
 		}
@@ -179,6 +223,39 @@ func runServe(args []string) int {
 
 	wg.Wait()
 	logger.Info("ontherecord stopped cleanly")
+	return 0
+}
+
+func runImportSQLite(args []string) int {
+	fs := flag.NewFlagSet("import-sqlite", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	configPath := fs.String("config", "/etc/ontherecord/config.yaml", "Path to target config.yaml")
+	sqlitePath := fs.String("sqlite", "/data/ontherecord.db", "Path to legacy SQLite database")
+	if err := fs.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return 0
+		}
+		return 2
+	}
+	cfg, err := config.Load(*configPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "load config failed: %v\n", err)
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	dst, err := store.Open(ctx, cfg.Database)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "open destination db failed: %v\n", err)
+		return 1
+	}
+	defer dst.Close()
+	nChunks, nStates, err := store.ImportSQLite(ctx, *sqlitePath, dst)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "import failed: %v\n", err)
+		return 1
+	}
+	fmt.Printf("Imported %d chunks and %d station states from %s\n", nChunks, nStates, *sqlitePath)
 	return 0
 }
 

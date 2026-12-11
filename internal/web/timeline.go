@@ -46,8 +46,8 @@ type timelineResponse struct {
 	ShowBlocks     []showBlock     `json:"show_blocks"`
 }
 
-func (s *Server) findStation(id string) (config.Station, bool) {
-	for _, st := range s.cfg.Stations {
+func (s *Server) findStation(r *http.Request, id string) (config.Station, bool) {
+	for _, st := range s.currentStations(r) {
 		if st.ID == id {
 			return st, true
 		}
@@ -58,10 +58,11 @@ func (s *Server) findStation(id string) (config.Station, bool) {
 func (s *Server) handleAPITimeline(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	stationID := strings.TrimSpace(q.Get("station"))
-	if stationID == "" && len(s.cfg.Stations) > 0 {
-		stationID = s.cfg.Stations[0].ID
+	stations := s.currentStations(r)
+	if stationID == "" && len(stations) > 0 {
+		stationID = stations[0].ID
 	}
-	st, ok := s.findStation(stationID)
+	st, ok := s.findStation(r, stationID)
 	if !ok {
 		http.Error(w, "unknown station", http.StatusNotFound)
 		return

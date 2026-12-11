@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -29,8 +30,10 @@ type Config struct {
 	Storage  StorageConfig  `yaml:"storage"`
 	Database DatabaseConfig `yaml:"database"`
 	Encoding EncodingConfig `yaml:"encoding"`
+	Worker   WorkerConfig   `yaml:"worker"`
 	Alerts   AlertsConfig   `yaml:"alerts"`
 	Stations []Station      `yaml:"stations"`
+	Glossary []string       `yaml:"glossary,omitempty"`
 
 	Location *time.Location `yaml:"-"`
 }
@@ -50,7 +53,24 @@ type StorageConfig struct {
 }
 
 type DatabaseConfig struct {
-	Path string `yaml:"path"`
+	Driver      string `yaml:"driver"`       // "sqlite" (default) | "postgres"
+	Path        string `yaml:"path"`         // SQLite file path
+	DSNEnv      string `yaml:"dsn_env"`      // Optional full Postgres DSN env var (e.g. DATABASE_URL)
+	Host        string `yaml:"host"`         // Postgres host
+	Port        int    `yaml:"port"`         // Postgres port (default 5432)
+	User        string `yaml:"user"`         // Postgres user
+	DBName      string `yaml:"dbname"`       // Postgres database name
+	PasswordEnv string `yaml:"password_env"` // Postgres password env var (default DB_PASSWORD)
+	SSLMode     string `yaml:"sslmode"`      // Postgres sslmode (default disable for internal Docker net)
+
+	DSN string `yaml:"-"`
+}
+
+type WorkerConfig struct {
+	TokenEnv        string `yaml:"token_env"`        // Shared bearer token env var (default WORKER_TOKEN)
+	DefaultLanguage string `yaml:"default_language"` // Whisper language token (default <|fr|>)
+
+	Token string `yaml:"-"`
 }
 
 type EncodingConfig struct {
@@ -81,15 +101,18 @@ type AlertsConfig struct {
 }
 
 type Station struct {
-	ID            string            `yaml:"id"`
-	Name          string            `yaml:"name"`
-	StreamURL     string            `yaml:"stream_url"`
-	Enabled       *bool             `yaml:"enabled,omitempty"`
-	RecordingMode string            `yaml:"recording_mode"`
-	BitrateKbps   int               `yaml:"bitrate_kbps,omitempty"`
-	Channels      int               `yaml:"channels,omitempty"`
-	Headers       map[string]string `yaml:"headers,omitempty"`
-	Shows         []Show            `yaml:"shows,omitempty"`
+	ID                 string            `yaml:"id" json:"id"`
+	Name               string            `yaml:"name" json:"name"`
+	StreamURL          string            `yaml:"stream_url" json:"stream_url"`
+	Enabled            *bool             `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	RecordingMode      string            `yaml:"recording_mode" json:"recording_mode"`
+	BitrateKbps        int               `yaml:"bitrate_kbps,omitempty" json:"bitrate_kbps,omitempty"`
+	Channels           int               `yaml:"channels,omitempty" json:"channels,omitempty"`
+	Headers            map[string]string `yaml:"headers,omitempty" json:"headers,omitempty"`
+	Shows              []Show            `yaml:"shows,omitempty" json:"shows,omitempty"`
+	Transcribe         *bool             `yaml:"transcribe,omitempty" json:"transcribe,omitempty"`
+	TranscribePriority int               `yaml:"transcribe_priority,omitempty" json:"transcribe_priority,omitempty"`
+	Language           string            `yaml:"language,omitempty" json:"language,omitempty"`
 }
 
 func (s Station) IsEnabled() bool {
@@ -99,20 +122,27 @@ func (s Station) IsEnabled() bool {
 	return *s.Enabled
 }
 
-type Show struct {
-	ID     string   `yaml:"id"`
-	Name   string   `yaml:"name"`
-	Days   []string `yaml:"days"`
-	Start  string   `yaml:"start"` // HH:MM (24-hour local time)
-	End    string   `yaml:"end"`   // HH:MM (24-hour local time; may be <= Start for overnight shows)
-	Record *bool    `yaml:"record,omitempty"`
+func (s Station) ShouldTranscribe() bool {
+	if s.Transcribe == nil {
+		return true
+	}
+	return *s.Transcribe
+}
 
-	// Parsed fields populated during Validate().
-	Weekdays    map[time.Weekday]bool `yaml:"-"`
-	StartHour   int                   `yaml:"-"`
-	StartMinute int                   `yaml:"-"`
-	EndHour     int                   `yaml:"-"`
-	EndMinute   int                   `yaml:"-"`
+type Show struct {
+	ID     string   `yaml:"id" json:"id"`
+	Name   string   `yaml:"name" json:"name"`
+	Days   []string `yaml:"days" json:"days"`
+	Start  string   `yaml:"start" json:"start"` // HH:MM (24-hour local time)
+	End    string   `yaml:"end" json:"end"`     // HH:MM (24-hour local time; may be <= Start for overnight shows)
+	Record *bool    `yaml:"record,omitempty" json:"record,omitempty"`
+
+	// Parsed fields populated during ValidateStations().
+	Weekdays    map[time.Weekday]bool `yaml:"-" json:"-"`
+	StartHour   int                   `yaml:"-" json:"-"`
+	StartMinute int                   `yaml:"-" json:"-"`
+	EndHour     int                   `yaml:"-" json:"-"`
+	EndMinute   int                   `yaml:"-" json:"-"`
 }
 
 func (s Show) ShouldRecord() bool {
@@ -172,9 +202,61 @@ func (c *Config) applyDefaults() {
 	if c.Storage.RetentionInterval <= 0 {
 		c.Storage.RetentionInterval = time.Hour
 	}
+
+	if strings.TrimSpace(c.Database.Driver) == "" {
+		if strings.TrimSpace(c.Database.Host) != "" || strings.TrimSpace(c.Database.DSNEnv) != "" {
+			c.Database.Driver = "postgres"
+		} else {
+			c.Database.Driver = "sqlite"
+		}
+	}
+	c.Database.Driver = strings.ToLower(strings.TrimSpace(c.Database.Driver))
 	if strings.TrimSpace(c.Database.Path) == "" {
 		c.Database.Path = "/data/ontherecord.db"
 	}
+	if c.Database.Port <= 0 {
+		c.Database.Port = 5432
+	}
+	if strings.TrimSpace(c.Database.User) == "" {
+		c.Database.User = "ontherecord"
+	}
+	if strings.TrimSpace(c.Database.DBName) == "" {
+		c.Database.DBName = "ontherecord"
+	}
+	if strings.TrimSpace(c.Database.PasswordEnv) == "" {
+		c.Database.PasswordEnv = "DB_PASSWORD"
+	}
+	if strings.TrimSpace(c.Database.SSLMode) == "" {
+		c.Database.SSLMode = "disable"
+	}
+	if c.Database.Driver == "postgres" {
+		if c.Database.DSNEnv != "" && os.Getenv(c.Database.DSNEnv) != "" {
+			c.Database.DSN = os.Getenv(c.Database.DSNEnv)
+		} else if os.Getenv("DATABASE_URL") != "" {
+			c.Database.DSN = os.Getenv("DATABASE_URL")
+		} else if strings.TrimSpace(c.Database.Host) != "" {
+			pw := os.Getenv(c.Database.PasswordEnv)
+			u := &url.URL{
+				Scheme: "postgres",
+				User:   url.UserPassword(c.Database.User, pw),
+				Host:   fmt.Sprintf("%s:%d", strings.TrimSpace(c.Database.Host), c.Database.Port),
+				Path:   "/" + strings.TrimSpace(c.Database.DBName),
+			}
+			q := u.Query()
+			q.Set("sslmode", c.Database.SSLMode)
+			u.RawQuery = q.Encode()
+			c.Database.DSN = u.String()
+		}
+	}
+
+	if strings.TrimSpace(c.Worker.TokenEnv) == "" {
+		c.Worker.TokenEnv = "WORKER_TOKEN"
+	}
+	c.Worker.Token = os.Getenv(c.Worker.TokenEnv)
+	if strings.TrimSpace(c.Worker.DefaultLanguage) == "" {
+		c.Worker.DefaultLanguage = "<|fr|>"
+	}
+
 	if strings.TrimSpace(c.Encoding.Codec) == "" {
 		c.Encoding.Codec = "libopus"
 	}
@@ -194,7 +276,7 @@ func (c *Config) applyDefaults() {
 		c.Encoding.PadAfterSeconds = 0
 	}
 	if strings.TrimSpace(c.Encoding.UserAgent) == "" {
-		c.Encoding.UserAgent = "Mozilla/5.0 (compatible; ontherecord/0.1)"
+		c.Encoding.UserAgent = "Mozilla/5.0 (compatible; ontherecord/0.2)"
 	}
 	if c.Encoding.StallTimeoutSeconds <= 0 {
 		c.Encoding.StallTimeoutSeconds = 60
@@ -224,15 +306,6 @@ func (c *Config) applyDefaults() {
 		c.Alerts.SMTPPasswordEnv = "SMTP_PASSWORD"
 	}
 	c.Alerts.SMTPPassword = os.Getenv(c.Alerts.SMTPPasswordEnv)
-
-	for i := range c.Stations {
-		if strings.TrimSpace(c.Stations[i].RecordingMode) == "" {
-			c.Stations[i].RecordingMode = RecordingModeScheduled
-		}
-		if strings.TrimSpace(c.Stations[i].Name) == "" {
-			c.Stations[i].Name = c.Stations[i].ID
-		}
-	}
 }
 
 func (c *Config) Validate() error {
@@ -241,6 +314,13 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("invalid timezone %q: %w", c.Timezone, err)
 	}
 	c.Location = loc
+
+	if c.Database.Driver != "sqlite" && c.Database.Driver != "postgres" {
+		return fmt.Errorf("unsupported database.driver %q (expected sqlite or postgres)", c.Database.Driver)
+	}
+	if c.Database.Driver == "postgres" && strings.TrimSpace(c.Database.DSN) == "" {
+		return fmt.Errorf("database.host or %s must be set when database.driver is postgres", c.Database.DSNEnv)
+	}
 
 	if c.Storage.Backend != "local" {
 		return fmt.Errorf("unsupported storage.backend %q (supported: local)", c.Storage.Backend)
@@ -271,12 +351,21 @@ func (c *Config) Validate() error {
 		}
 	}
 
-	if len(c.Stations) == 0 {
-		return fmt.Errorf("at least one station must be configured")
+	if len(c.Stations) > 0 {
+		if err := ValidateStations(c.Stations); err != nil {
+			return err
+		}
 	}
-	seenIDs := make(map[string]struct{}, len(c.Stations))
-	for i := range c.Stations {
-		st := &c.Stations[i]
+	return nil
+}
+
+// ValidateStations normalizes defaults and validates a slice of Stations (used for
+// both YAML config loading and live Settings UI / API updates).
+func ValidateStations(stations []Station) error {
+	seenIDs := make(map[string]struct{}, len(stations))
+	for i := range stations {
+		st := &stations[i]
+		st.ID = strings.TrimSpace(st.ID)
 		if !idPattern.MatchString(st.ID) {
 			return fmt.Errorf("stations[%d].id %q must match ^[a-z0-9][a-z0-9_-]*$", i, st.ID)
 		}
@@ -285,8 +374,14 @@ func (c *Config) Validate() error {
 		}
 		seenIDs[st.ID] = struct{}{}
 
+		if strings.TrimSpace(st.Name) == "" {
+			st.Name = st.ID
+		}
 		if strings.TrimSpace(st.StreamURL) == "" {
 			return fmt.Errorf("station %q missing stream_url", st.ID)
+		}
+		if strings.TrimSpace(st.RecordingMode) == "" {
+			st.RecordingMode = RecordingModeScheduled
 		}
 		if st.RecordingMode != RecordingModeAll && st.RecordingMode != RecordingModeScheduled {
 			return fmt.Errorf("station %q invalid recording_mode %q (expected %q or %q)",
@@ -298,10 +393,14 @@ func (c *Config) Validate() error {
 		if st.Channels != 0 && st.Channels != 1 && st.Channels != 2 {
 			return fmt.Errorf("station %q channels (%d) must be 1 or 2", st.ID, st.Channels)
 		}
+		if st.TranscribePriority == 0 {
+			st.TranscribePriority = 5
+		}
 
 		seenShows := make(map[string]struct{}, len(st.Shows))
 		for j := range st.Shows {
 			sh := &st.Shows[j]
+			sh.ID = strings.TrimSpace(sh.ID)
 			if !idPattern.MatchString(sh.ID) {
 				return fmt.Errorf("station %q shows[%d].id %q must match ^[a-z0-9][a-z0-9_-]*$", st.ID, j, sh.ID)
 			}

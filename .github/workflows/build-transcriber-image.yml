@@ -1,0 +1,81 @@
+name: Build & Publish Transcriber Image
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths:
+      - "services/transcriber/**"
+      - ".github/workflows/build-transcriber-image.yml"
+  pull_request:
+    paths:
+      - "services/transcriber/**"
+      - ".github/workflows/build-transcriber-image.yml"
+  schedule:
+    # Weekly Sunday 04:45 UTC rebuild for Ubuntu/OpenVINO/ffmpeg security patches.
+    - cron: "45 4 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/ontherecord-transcriber
+
+jobs:
+  build-scan-push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check Python syntax
+        run: python3 -m py_compile services/transcriber/vad.py services/transcriber/worker.py services/transcriber/bench.py
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build transcriber image once (local docker load for Trivy scan)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./services/transcriber
+          platforms: linux/amd64
+          pull: true
+          no-cache: true
+          load: true
+          tags: ontherecord-transcriber:scan
+
+      - name: Scan transcriber image with Trivy (CRITICAL, HIGH)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ontherecord-transcriber:scan
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag and push exact scanned transcriber image to GHCR
+        if: github.event_name != 'pull_request'
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          docker tag ontherecord-transcriber:scan "${IMAGE_NAME}:sha-${SHORT_SHA}"
+          docker push "${IMAGE_NAME}:sha-${SHORT_SHA}"
+
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            docker tag ontherecord-transcriber:scan "${IMAGE_NAME}:${GITHUB_REF_NAME}"
+            docker push "${IMAGE_NAME}:${GITHUB_REF_NAME}"
+          fi
+
+          if [ "${GITHUB_REF}" = "refs/heads/main" ] || [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            docker tag ontherecord-transcriber:scan "${IMAGE_NAME}:latest"
+            docker push "${IMAGE_NAME}:latest"
+          fi
