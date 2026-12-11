@@ -35,7 +35,6 @@ function foldAccentLower(s: string): string {
 }
 
 const playerSheet = createSheet(`
-  :host { display: block; }
   .station-bar { display: flex; flex-wrap: wrap; gap: 0.5rem; }
   .station-pill {
     display: inline-flex;
@@ -182,11 +181,23 @@ export class OtrPlayer extends HTMLElement {
   private trimEndMs: number | null = null;
 
   private segments: IndexedSegment[] = [];
+  private visibleSegments: IndexedSegment[] = [];
   private transcriptOpen = true;
   private autoFollow = true;
   private transcriptFilter = '';
   private activeSegmentId: number | null = null;
   private transcriptLoadSeq = 0;
+
+  private initialized = false;
+  private lastPlaying: boolean | null = null;
+  private lastBadgeState: 'preview' | 'playing' | 'paused' | null = null;
+  private clockEl!: HTMLElement;
+  private dateEl!: HTMLElement;
+  private showEl!: HTMLElement;
+  private stateEl!: HTMLElement;
+  private playBtn!: HTMLButtonElement;
+  private noticeEl!: HTMLElement;
+  private timelineEl!: OtrTimeline;
 
   private keyHandler = (e: KeyboardEvent) => this.onKeyDown(e);
   private engineHandler = (e: Event) => this.onEngineChange((e as CustomEvent<PlaybackSnapshot>).detail);
@@ -199,7 +210,10 @@ export class OtrPlayer extends HTMLElement {
 
   connectedCallback(): void {
     this.parseURLParams();
-    this.renderShell();
+    if (!this.initialized) {
+      this.renderShell();
+      this.initialized = true;
+    }
     this.engine.addEventListener('change', this.engineHandler);
     this.engine.startTicker();
     window.addEventListener('keydown', this.keyHandler);
@@ -309,42 +323,40 @@ export class OtrPlayer extends HTMLElement {
   }
 
   private onEngineChange(snap: PlaybackSnapshot): void {
-    const clockEl = this.root.querySelector('.clock-time');
-    const dateEl = this.root.querySelector('.clock-date');
-    const showEl = this.root.querySelector('.clock-show');
-    const stateEl = this.root.querySelector('.play-state');
-    const playBtn = this.root.querySelector<HTMLButtonElement>('#btn-play');
-    const noticeEl = this.root.querySelector('.notice');
+    if (this.timeline && snap.playheadMs != null) {
+      this.clockEl.textContent = formatClock(snap.playheadMs, this.timeline.timezone, true);
+      this.dateEl.textContent = formatDateLong(snap.playheadMs, this.timeline.timezone);
+      const showName = snap.currentChunk?.show_name || 'Recorded Broadcast';
+      this.showEl.textContent = `${this.timeline.station.name} · ${showName}`;
+    } else {
+      this.clockEl.textContent = '--:--:--';
+      this.dateEl.textContent = this.timeline ? `${this.timeline.date} · ${this.timeline.timezone}` : '';
+      this.showEl.textContent = '';
+    }
 
-    if (clockEl && dateEl && showEl) {
-      if (this.timeline && snap.playheadMs != null) {
-        clockEl.textContent = formatClock(snap.playheadMs, this.timeline.timezone, true);
-        dateEl.textContent = formatDateLong(snap.playheadMs, this.timeline.timezone);
-        const showName = snap.currentChunk?.show_name || 'Recorded Broadcast';
-        showEl.textContent = `${this.timeline.station.name} · ${showName}`;
+    if (this.lastPlaying !== snap.playing) {
+      this.lastPlaying = snap.playing;
+      this.playBtn.innerHTML = snap.playing ? `${iconPause} Pause` : `${iconPlay} Play`;
+    }
+
+    const nextBadge = snap.previewing ? 'preview' : snap.playing ? 'playing' : 'paused';
+    if (this.lastBadgeState !== nextBadge) {
+      this.lastBadgeState = nextBadge;
+      if (nextBadge === 'preview') {
+        this.stateEl.textContent = 'PREVIEWING CLIP';
+        this.stateEl.className = 'badge amber play-state';
+      } else if (nextBadge === 'playing') {
+        this.stateEl.textContent = 'PLAYING';
+        this.stateEl.className = 'badge green play-state';
       } else {
-        clockEl.textContent = '--:--:--';
-        dateEl.textContent = this.timeline ? `${this.timeline.date} · ${this.timeline.timezone}` : '';
-        showEl.textContent = '';
+        this.stateEl.textContent = 'PAUSED';
+        this.stateEl.className = 'badge muted play-state';
       }
     }
 
-    if (playBtn) {
-      playBtn.innerHTML = snap.playing ? `${iconPause} Pause` : `${iconPlay} Play`;
+    if (this.noticeEl.textContent !== snap.notice) {
+      this.noticeEl.textContent = snap.notice;
     }
-    if (stateEl) {
-      if (snap.previewing) {
-        stateEl.textContent = 'PREVIEWING CLIP';
-        stateEl.className = 'badge amber play-state';
-      } else if (snap.playing) {
-        stateEl.textContent = 'PLAYING';
-        stateEl.className = 'badge green play-state';
-      } else {
-        stateEl.textContent = 'PAUSED';
-        stateEl.className = 'badge muted play-state';
-      }
-    }
-    if (noticeEl) noticeEl.textContent = snap.notice;
 
     this.syncTimeline(snap.playheadMs);
     this.syncActiveTranscript(snap.playheadMs);
@@ -440,11 +452,13 @@ export class OtrPlayer extends HTMLElement {
     if (!this.transcriptOpen) return;
 
     if (statusMsg) {
+      this.visibleSegments = [];
       listEl.innerHTML = `<div class="tx-empty">${esc(statusMsg)}</div>`;
       return;
     }
 
     if (this.segments.length === 0) {
+      this.visibleSegments = [];
       listEl.innerHTML = `<div class="tx-empty">No transcript available for this day yet. Pending chunks are transcribed automatically in the background.</div>`;
       return;
     }
@@ -453,6 +467,7 @@ export class OtrPlayer extends HTMLElement {
     const visible = filterNorm
       ? this.segments.filter((s) => s.normText.includes(filterNorm))
       : this.segments;
+    this.visibleSegments = visible;
 
     if (visible.length === 0) {
       listEl.innerHTML = `<div class="tx-empty">No sentences match "${esc(this.transcriptFilter)}".</div>`;
@@ -474,36 +489,11 @@ export class OtrPlayer extends HTMLElement {
       `,
       )
       .join('');
-
-    listEl.querySelectorAll<HTMLElement>('.tx-row').forEach((row) => {
-      row.addEventListener('click', (e) => {
-        if ((e.target as HTMLElement).closest('button')) return;
-        const item = visible[Number(row.dataset.visIdx)];
-        if (item) this.engine.seek(item.startMs, true);
-      });
-    });
-
-    listEl.querySelectorAll<HTMLButtonElement>('[data-tx-in]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const item = visible[Number(btn.dataset.txIn)];
-        if (item) this.snapTrimToSegment('start', item);
-      });
-    });
-
-    listEl.querySelectorAll<HTMLButtonElement>('[data-tx-out]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const item = visible[Number(btn.dataset.txOut)];
-        if (item) this.snapTrimToSegment('end', item);
-      });
-    });
   }
 
   private syncTimeline(playheadMs: number | null): void {
-    const tlEl = this.root.querySelector<OtrTimeline>('otr-timeline');
-    if (!tlEl || !this.timeline) return;
-    tlEl.setState({
+    if (!this.timeline) return;
+    this.timelineEl.setState({
       timezone: this.timeline.timezone,
       dayStartMs: Date.parse(this.timeline.day_start_utc),
       dayEndMs: Date.parse(this.timeline.day_end_utc),
@@ -611,12 +601,6 @@ export class OtrPlayer extends HTMLElement {
           </button>`,
       )
       .join('');
-    el.querySelectorAll<HTMLButtonElement>('[data-station]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const id = b.dataset.station!;
-        if (id !== this.selectedStation) void this.loadTimeline(id, this.selectedDate);
-      });
-    });
   }
 
   private renderDateControls(): void {
@@ -638,12 +622,6 @@ export class OtrPlayer extends HTMLElement {
         return `<button class="show-pill" data-show-idx="${i}">${esc(b.show_name)} (${s}–${e})</button>`;
       })
       .join('');
-    el.querySelectorAll<HTMLButtonElement>('[data-show-idx]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const blk = this.timeline?.show_blocks[Number(btn.dataset.showIdx)];
-        if (blk) this.engine.seek(Date.parse(blk.started_at_utc), true);
-      });
-    });
   }
 
   private renderTrimPanel(): void {
@@ -773,19 +751,65 @@ export class OtrPlayer extends HTMLElement {
       </div>
     `;
 
-    const tl = this.root.querySelector<OtrTimeline>('otr-timeline')!;
-    tl.addEventListener('seek', (e: Event) => {
+    this.clockEl = this.root.querySelector<HTMLElement>('.clock-time')!;
+    this.dateEl = this.root.querySelector<HTMLElement>('.clock-date')!;
+    this.showEl = this.root.querySelector<HTMLElement>('.clock-show')!;
+    this.stateEl = this.root.querySelector<HTMLElement>('.play-state')!;
+    this.playBtn = this.root.querySelector<HTMLButtonElement>('#btn-play')!;
+    this.noticeEl = this.root.querySelector<HTMLElement>('.notice')!;
+    this.timelineEl = this.root.querySelector<OtrTimeline>('otr-timeline')!;
+
+    this.timelineEl.addEventListener('seek', (e: Event) => {
       const ms = (e as CustomEvent<{ ms: number }>).detail.ms;
       this.engine.seek(ms, this.engine.getSnapshot().playing);
     });
-    tl.addEventListener('trim-change', (e: Event) => {
+    this.timelineEl.addEventListener('trim-change', (e: Event) => {
       const { startMs, endMs } = (e as CustomEvent<{ startMs: number; endMs: number }>).detail;
       this.trimStartMs = startMs;
       this.trimEndMs = endMs;
       this.renderTrimPanel();
     });
 
-    this.root.querySelector('#btn-play')!.addEventListener('click', () => this.engine.togglePlay());
+    this.root.querySelector('.station-bar')!.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-station]');
+      if (!btn) return;
+      const id = btn.dataset.station!;
+      if (id !== this.selectedStation) void this.loadTimeline(id, this.selectedDate);
+    });
+
+    this.root.querySelector('.shows-bar')!.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-show-idx]');
+      if (!btn) return;
+      const blk = this.timeline?.show_blocks[Number(btn.dataset.showIdx)];
+      if (blk) this.engine.seek(Date.parse(blk.started_at_utc), true);
+    });
+
+    this.root.querySelector('#tx-list')!.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+
+      const inBtn = target.closest<HTMLButtonElement>('[data-tx-in]');
+      if (inBtn) {
+        const item = this.visibleSegments[Number(inBtn.dataset.txIn)];
+        if (item) this.snapTrimToSegment('start', item);
+        return;
+      }
+
+      const outBtn = target.closest<HTMLButtonElement>('[data-tx-out]');
+      if (outBtn) {
+        const item = this.visibleSegments[Number(outBtn.dataset.txOut)];
+        if (item) this.snapTrimToSegment('end', item);
+        return;
+      }
+
+      const row = target.closest<HTMLElement>('.tx-row');
+      if (row) {
+        const item = this.visibleSegments[Number(row.dataset.visIdx)];
+        if (item) this.engine.seek(item.startMs, true);
+      }
+    });
+
+    this.playBtn.addEventListener('click', () => this.engine.togglePlay());
     this.root.querySelectorAll<HTMLButtonElement>('[data-skip]').forEach((b) => {
       b.addEventListener('click', () => this.engine.skipBy(Number(b.dataset.skip)));
     });

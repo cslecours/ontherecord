@@ -7,45 +7,146 @@ import {
 } from '../api';
 import { esc, navigateTo } from '../dom';
 import { iconPlay } from '../icons';
-import { createSheet, sharedStyles } from '../shared-styles';
-
-const statusSheet = createSheet(`
-  :host { display: block; }
-  .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 1rem; margin-bottom: 1rem; }
-  .val { font-size: 1.45rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .val.green { color: #22c55e; }
-  .val.amber { color: #f59e0b; }
-  .val.red { color: #ef4444; }
-  .lbl { font-size: 0.8rem; color: var(--muted, #8c96ad); }
-  .bar { height: 10px; background: #1f2737; border-radius: 999px; overflow: hidden; }
-  .fill { height: 100%; background: var(--accent, #60a5fa); }
-  .fill.green { background: #22c55e; }
-`);
+import { sharedStyles } from '../shared-styles';
 
 export class OtrStatus extends HTMLElement {
   private root: ShadowRoot;
   private timer: number | null = null;
+  private initialized = false;
 
   constructor() {
     super();
     this.root = this.attachShadow({ mode: 'open' });
-    this.root.adoptedStyleSheets = [sharedStyles, statusSheet];
+    this.root.adoptedStyleSheets = [sharedStyles];
   }
 
   connectedCallback(): void {
+    if (!this.initialized) {
+      this.renderShell();
+      this.bindEvents();
+      this.initialized = true;
+    }
     void this.refresh();
     this.timer = window.setInterval(() => void this.refresh(), 15_000);
   }
 
   disconnectedCallback(): void {
-    if (this.timer != null) window.clearInterval(this.timer);
+    if (this.timer != null) {
+      window.clearInterval(this.timer);
+      this.timer = null;
+    }
+  }
+
+  private renderShell(): void {
+    this.root.innerHTML = `
+      <div class="stack">
+        <section class="card" id="error-card" style="display:none;">
+          <p class="err" id="error-text" style="margin:0;"></p>
+        </section>
+
+        <section class="card" id="storage-card" style="display:none;">
+          <h2 id="storage-title">Storage</h2>
+          <div class="stats-grid">
+            <div>
+              <div class="val" id="st-used">—</div>
+              <div class="lbl" id="st-used-lbl"></div>
+            </div>
+            <div>
+              <div class="val" id="st-chunks">0</div>
+              <div class="lbl" id="st-chunks-lbl"></div>
+            </div>
+            <div>
+              <div class="val" id="st-24h">—</div>
+              <div class="lbl">Recorded last 24h</div>
+            </div>
+            <div>
+              <div class="val" id="st-headroom">—</div>
+              <div class="lbl">Est. headroom to soft cap</div>
+            </div>
+          </div>
+          <div class="bar"><div class="fill" id="storage-fill" style="width:0%"></div></div>
+          <p class="meta" id="storage-range" style="margin:0.6rem 0 0;"></p>
+        </section>
+
+        <section class="card" id="tx-card" style="display:none;">
+          <div class="head-row">
+            <h2>Transcription Queue</h2>
+            <button class="btn sm" id="btn-open-jobs">Inspect Jobs →</button>
+          </div>
+          <div class="stats-grid">
+            <div>
+              <div class="val green" id="tx-done">0</div>
+              <div class="lbl" id="tx-done-lbl"></div>
+            </div>
+            <div>
+              <div class="val" id="tx-pending">0</div>
+              <div class="lbl" id="tx-pending-lbl"></div>
+            </div>
+            <div>
+              <div class="val" id="tx-proc">0</div>
+              <div class="lbl">Processing now</div>
+            </div>
+            <div>
+              <div class="val" id="tx-speed">—</div>
+              <div class="lbl" id="tx-speed-lbl"></div>
+            </div>
+            <div>
+              <div class="val" id="tx-failed">0</div>
+              <div class="lbl" id="tx-failed-lbl"></div>
+            </div>
+          </div>
+          <div class="bar"><div class="fill green" id="tx-fill" style="width:0%"></div></div>
+        </section>
+
+        <section class="card" id="stations-card" style="display:none;">
+          <h2>Stations</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Station</th>
+                <th>Status</th>
+                <th>Current Show</th>
+                <th>Stored</th>
+                <th>Last Chunk</th>
+                <th>Reconnects</th>
+                <th>Error</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="stations-tbody"></tbody>
+          </table>
+        </section>
+      </div>
+    `;
+  }
+
+  private bindEvents(): void {
+    this.root.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+
+      if (target.closest('#btn-open-jobs')) {
+        navigateTo(this, '/jobs');
+        return;
+      }
+
+      const listenBtn = target.closest<HTMLButtonElement>('[data-listen]');
+      if (listenBtn) {
+        navigateTo(this, `/listen?station=${encodeURIComponent(listenBtn.dataset.listen!)}`);
+      }
+    });
   }
 
   private async refresh(): Promise<void> {
+    const errCard = this.root.querySelector<HTMLElement>('#error-card')!;
+    const errText = this.root.querySelector<HTMLElement>('#error-text')!;
     try {
-      this.render(await fetchStatus());
+      const data = await fetchStatus();
+      errCard.style.display = 'none';
+      this.render(data);
     } catch (err) {
-      this.root.innerHTML = `<p class="err">Failed to load status: ${esc((err as Error).message)}</p>`;
+      errText.textContent = `Failed to load status: ${(err as Error).message}`;
+      errCard.style.display = 'block';
     }
   }
 
@@ -63,111 +164,69 @@ export class OtrStatus extends HTMLElement {
   }
 
   private render(d: StatusResponse): void {
+    for (const id of ['#storage-card', '#tx-card', '#stations-card']) {
+      this.root.querySelector<HTMLElement>(id)!.style.display = 'block';
+    }
+
     const t = d.Transcription || { pending: 0, processing: 0, done: 0, failed: 0, segments: 0 };
     const totalJobs = t.done + t.pending + t.processing + t.failed;
     const donePct = totalJobs > 0 ? Math.min(100, (t.done / totalJobs) * 100) : 0;
 
-    this.root.innerHTML = `
-      <div class="stack">
-        <section class="card">
-          <h2>Storage (${esc(d.Timezone)} &middot; ${esc(d.NowLocal)})</h2>
-          <div class="stats-grid">
-            <div>
-              <div class="val">${formatBytes(d.Stats.total_bytes)}</div>
-              <div class="lbl">Used of ${formatBytes(d.QuotaBytes)} quota (soft cap ${formatBytes(d.SoftCapBytes)})</div>
-            </div>
-            <div>
-              <div class="val">${d.Stats.active_chunks}</div>
-              <div class="lbl">Active chunks (${d.Stats.deleted_chunks} pruned)</div>
-            </div>
-            <div>
-              <div class="val">${formatBytes(d.Stats.bytes_last_24h)}</div>
-              <div class="lbl">Recorded last 24h</div>
-            </div>
-            <div>
-              <div class="val">${esc(d.EstDaysLeft)}</div>
-              <div class="lbl">Est. headroom to soft cap</div>
-            </div>
-          </div>
-          <div class="bar"><div class="fill" style="width:${d.UsagePct.toFixed(1)}%"></div></div>
-          <p class="meta" style="margin:0.6rem 0 0;">Oldest: ${esc(formatDateTimeShort(d.Stats.oldest_chunk_utc, d.Timezone))} &middot; Newest: ${esc(formatDateTimeShort(d.Stats.newest_chunk_utc, d.Timezone))}</p>
-        </section>
+    this.root.querySelector('#storage-title')!.textContent = `Storage (${d.Timezone} · ${d.NowLocal})`;
+    this.root.querySelector('#st-used')!.textContent = formatBytes(d.Stats.total_bytes);
+    this.root.querySelector('#st-used-lbl')!.textContent =
+      `Used of ${formatBytes(d.QuotaBytes)} quota (soft cap ${formatBytes(d.SoftCapBytes)})`;
+    this.root.querySelector('#st-chunks')!.textContent = String(d.Stats.active_chunks);
+    this.root.querySelector('#st-chunks-lbl')!.textContent =
+      `Active chunks (${d.Stats.deleted_chunks} pruned)`;
+    this.root.querySelector('#st-24h')!.textContent = formatBytes(d.Stats.bytes_last_24h);
+    this.root.querySelector('#st-headroom')!.textContent = d.EstDaysLeft;
+    this.root.querySelector<HTMLElement>('#storage-fill')!.style.width = `${d.UsagePct.toFixed(1)}%`;
+    this.root.querySelector('#storage-range')!.textContent =
+      `Oldest: ${formatDateTimeShort(d.Stats.oldest_chunk_utc, d.Timezone)} · Newest: ${formatDateTimeShort(d.Stats.newest_chunk_utc, d.Timezone)}`;
 
-        <section class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;margin-bottom:0.85rem;">
-            <h2 style="margin:0;">Transcription Queue</h2>
-            <button class="btn sm" id="btn-open-jobs">Inspect Jobs →</button>
-          </div>
-          <div class="stats-grid">
-            <div>
-              <div class="val green">${t.done.toLocaleString()}</div>
-              <div class="lbl">Chunks transcribed (${donePct.toFixed(1)}%)</div>
-            </div>
-            <div>
-              <div class="val">${t.pending.toLocaleString()}</div>
-              <div class="lbl">Pending (${formatHumanDuration(t.pending_audio_sec)} audio)</div>
-            </div>
-            <div>
-              <div class="val ${t.processing > 0 ? 'amber' : ''}">${t.processing.toLocaleString()}</div>
-              <div class="lbl">Processing now</div>
-            </div>
-            <div>
-              <div class="val">${t.avg_speed_rt && t.avg_speed_rt > 0 ? `${t.avg_speed_rt.toFixed(2)}× RT` : '—'}</div>
-              <div class="lbl">Avg speed &middot; ETA ${t.pending + t.processing === 0 ? 'caught up' : t.eta_sec && t.eta_sec > 0 ? `~${formatHumanDuration(t.eta_sec)}` : 'measuring…'}</div>
-            </div>
-            <div>
-              <div class="val ${t.failed > 0 ? 'red' : ''}">${t.failed.toLocaleString()}</div>
-              <div class="lbl">Failed &middot; ${t.segments.toLocaleString()} segments</div>
-            </div>
-          </div>
-          <div class="bar"><div class="fill green" style="width:${donePct.toFixed(1)}%"></div></div>
-        </section>
+    this.root.querySelector('#tx-done')!.textContent = t.done.toLocaleString();
+    this.root.querySelector('#tx-done-lbl')!.textContent = `Chunks transcribed (${donePct.toFixed(1)}%)`;
+    this.root.querySelector('#tx-pending')!.textContent = t.pending.toLocaleString();
+    this.root.querySelector('#tx-pending-lbl')!.textContent =
+      `Pending (${formatHumanDuration(t.pending_audio_sec)} audio)`;
 
-        <section class="card">
-          <h2>Stations</h2>
-          <table>
-            <thead>
-              <tr>
-                <th>Station</th>
-                <th>Status</th>
-                <th>Current Show</th>
-                <th>Stored</th>
-                <th>Last Chunk</th>
-                <th>Reconnects</th>
-                <th>Error</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              ${d.Stations.map(
-                (st) => `
-                <tr>
-                  <td><strong>${esc(st.Name)}</strong><br><span class="meta">${esc(st.ID)} &middot; ${st.BitrateKbps}k ${st.Channels}ch</span></td>
-                  <td><span class="badge ${this.badgeClass(st.State.status)}">${esc(st.State.status)}</span></td>
-                  <td>${st.State.current_show_name ? esc(st.State.current_show_name) : '<span class="meta">—</span>'}</td>
-                  <td>${formatBytes(st.Usage.total_bytes)}<br><span class="meta">${st.Usage.chunk_count} chunks</span></td>
-                  <td class="meta">${esc(formatDateTimeShort(st.State.last_chunk_at_utc, d.Timezone))}</td>
-                  <td>${st.State.reconnect_count}</td>
-                  <td class="err">${st.State.last_error ? esc(st.State.last_error) : '<span class="meta">—</span>'}</td>
-                  <td><button class="btn sm primary" data-listen="${esc(st.ID)}">${iconPlay} Listen</button></td>
-                </tr>
-              `,
-              ).join('')}
-            </tbody>
-          </table>
-        </section>
-      </div>
-    `;
+    const procEl = this.root.querySelector('#tx-proc')!;
+    procEl.textContent = t.processing.toLocaleString();
+    procEl.className = `val ${t.processing > 0 ? 'amber' : ''}`;
 
-    this.root.querySelector('#btn-open-jobs')?.addEventListener('click', () => {
-      navigateTo(this, '/jobs');
-    });
+    this.root.querySelector('#tx-speed')!.textContent =
+      t.avg_speed_rt && t.avg_speed_rt > 0 ? `${t.avg_speed_rt.toFixed(2)}× RT` : '—';
+    this.root.querySelector('#tx-speed-lbl')!.textContent =
+      `Avg speed · ETA ${
+        t.pending + t.processing === 0
+          ? 'caught up'
+          : t.eta_sec && t.eta_sec > 0
+            ? `~${formatHumanDuration(t.eta_sec)}`
+            : 'measuring…'
+      }`;
 
-    this.root.querySelectorAll<HTMLButtonElement>('[data-listen]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        navigateTo(this, `/listen?station=${encodeURIComponent(btn.dataset.listen!)}`);
-      });
-    });
+    const failedEl = this.root.querySelector('#tx-failed')!;
+    failedEl.textContent = t.failed.toLocaleString();
+    failedEl.className = `val ${t.failed > 0 ? 'red' : ''}`;
+    this.root.querySelector('#tx-failed-lbl')!.textContent =
+      `Failed · ${t.segments.toLocaleString()} segments`;
+    this.root.querySelector<HTMLElement>('#tx-fill')!.style.width = `${donePct.toFixed(1)}%`;
+
+    this.root.querySelector('#stations-tbody')!.innerHTML = d.Stations.map(
+      (st) => `
+      <tr>
+        <td><strong>${esc(st.Name)}</strong><br><span class="meta">${esc(st.ID)} &middot; ${st.BitrateKbps}k ${st.Channels}ch</span></td>
+        <td><span class="badge ${this.badgeClass(st.State.status)}">${esc(st.State.status)}</span></td>
+        <td>${st.State.current_show_name ? esc(st.State.current_show_name) : '<span class="meta">—</span>'}</td>
+        <td>${formatBytes(st.Usage.total_bytes)}<br><span class="meta">${st.Usage.chunk_count} chunks</span></td>
+        <td class="meta">${esc(formatDateTimeShort(st.State.last_chunk_at_utc, d.Timezone))}</td>
+        <td>${st.State.reconnect_count}</td>
+        <td class="err">${st.State.last_error ? esc(st.State.last_error) : '<span class="meta">—</span>'}</td>
+        <td><button class="btn sm primary" data-listen="${esc(st.ID)}">${iconPlay} Listen</button></td>
+      </tr>
+    `,
+    ).join('');
   }
 }
 

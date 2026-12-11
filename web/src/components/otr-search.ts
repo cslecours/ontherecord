@@ -13,7 +13,6 @@ import { createSheet, sharedStyles } from '../shared-styles';
 const PAGE_SIZE = 50;
 
 const searchSheet = createSheet(`
-  :host { display: block; }
   .search-form {
     display: grid;
     grid-template-columns: minmax(220px, 1fr) auto auto auto auto;
@@ -88,6 +87,7 @@ export class OtrSearch extends HTMLElement {
   private offset = 0;
   private hasMore = false;
   private loading = false;
+  private initialized = false;
 
   constructor() {
     super();
@@ -96,7 +96,10 @@ export class OtrSearch extends HTMLElement {
   }
 
   connectedCallback(): void {
-    this.renderShell();
+    if (!this.initialized) {
+      this.renderShell();
+      this.initialized = true;
+    }
     this.loadURLParams();
     void this.init();
   }
@@ -254,26 +257,9 @@ export class OtrSearch extends HTMLElement {
       })
       .join('');
 
-    container.querySelectorAll<HTMLButtonElement>('[data-play-idx]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const hit = this.hits[Number(btn.dataset.playIdx)];
-        if (!hit) return;
-        const startMs = Date.parse(hit.started_at_utc);
-        const jumpMs = Math.max(0, startMs - 3_000); // 3s lead-in context
-        const dateStr = formatDateISO(jumpMs, this.timezone);
-        const params = new URLSearchParams({
-          station: hit.station_id,
-          date: dateStr,
-          at: new Date(jumpMs).toISOString(),
-        });
-        navigateTo(this, `/listen?${params.toString()}`);
-      });
-    });
-
     pager.innerHTML = this.hasMore
       ? `<button class="btn" id="btn-more" ${this.loading ? 'disabled' : ''}>${this.loading ? 'Loading…' : 'Load more results'}</button>`
       : '';
-    pager.querySelector('#btn-more')?.addEventListener('click', () => void this.runSearch(true));
   }
 
   private renderShell(): void {
@@ -302,6 +288,31 @@ export class OtrSearch extends HTMLElement {
     this.root.querySelector('#search-form')!.addEventListener('submit', (e) => {
       e.preventDefault();
       void this.runSearch(false);
+    });
+
+    this.root.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+
+      const playBtn = target.closest<HTMLButtonElement>('[data-play-idx]');
+      if (playBtn) {
+        const hit = this.hits[Number(playBtn.dataset.playIdx)];
+        if (!hit) return;
+        const startMs = Date.parse(hit.started_at_utc);
+        const jumpMs = Math.max(0, startMs - 3_000); // 3s lead-in context
+        const dateStr = formatDateISO(jumpMs, this.timezone);
+        const params = new URLSearchParams({
+          station: hit.station_id,
+          date: dateStr,
+          at: new Date(jumpMs).toISOString(),
+        });
+        navigateTo(this, `/listen?${params.toString()}`);
+        return;
+      }
+
+      if (target.closest('#btn-more')) {
+        void this.runSearch(true);
+      }
     });
 
     this.renderResults();

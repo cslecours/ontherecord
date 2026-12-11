@@ -1,90 +1,106 @@
-import './otr-player';
-import './otr-search';
-import './otr-jobs';
-import './otr-status';
-import './otr-settings';
-import './otr-chunks';
+import { createSheet } from '../shared-styles';
 
 type Route = 'listen' | 'search' | 'jobs' | 'status' | 'settings' | 'chunks';
 
+const ROUTES: Record<Route, { tag: string; load: () => Promise<unknown> }> = {
+  listen: { tag: 'otr-player', load: () => import('./otr-player') },
+  search: { tag: 'otr-search', load: () => import('./otr-search') },
+  jobs: { tag: 'otr-jobs', load: () => import('./otr-jobs') },
+  status: { tag: 'otr-status', load: () => import('./otr-status') },
+  settings: { tag: 'otr-settings', load: () => import('./otr-settings') },
+  chunks: { tag: 'otr-chunks', load: () => import('./otr-chunks') },
+};
+
+const appSheet = createSheet(`
+  :host { display: block; min-height: 100vh; }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.85rem 1.5rem;
+    background: #141923;
+    border-bottom: 1px solid #262f42;
+  }
+  .brand {
+    font-size: 1.1rem;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    color: #f8fafc;
+    text-decoration: none;
+  }
+  .brand span { color: #60a5fa; }
+  nav { display: flex; flex-wrap: wrap; gap: 1.2rem; }
+  nav a {
+    color: #8c96ad;
+    text-decoration: none;
+    font-weight: 600;
+    font-size: 0.92rem;
+    padding: 0.25rem 0;
+    border-bottom: 2px solid transparent;
+  }
+  nav a:hover { color: #e8ecf5; }
+  nav a.active { color: #fff; border-bottom-color: #60a5fa; }
+  main {
+    max-width: 1140px;
+    margin: 1.4rem auto;
+    padding: 0 1.25rem 2.5rem;
+  }
+  .route-err { color: var(--red, #ef4444); font-size: 0.9rem; }
+`);
+
 export class OtrApp extends HTMLElement {
   private root: ShadowRoot;
-  private popHandler = () => this.renderRoute();
+  private initialized = false;
+  private navSeq = 0;
+  private popHandler = () => void this.renderRoute();
 
   constructor() {
     super();
     this.root = this.attachShadow({ mode: 'open' });
+    this.root.adoptedStyleSheets = [appSheet];
   }
 
   connectedCallback(): void {
-    this.renderShell();
-    this.renderRoute();
+    if (!this.initialized) {
+      this.renderShell();
+      this.initialized = true;
+    }
+    void this.renderRoute();
     window.addEventListener('popstate', this.popHandler);
-    this.root.addEventListener('navigate', (e: Event) => {
-      const path = (e as CustomEvent<{ path: string }>).detail.path;
-      this.navigate(path);
-    });
   }
 
   disconnectedCallback(): void {
     window.removeEventListener('popstate', this.popHandler);
   }
 
-  private currentRoute(): Route {
-    const p = window.location.pathname;
-    if (p.startsWith('/search')) return 'search';
-    if (p.startsWith('/jobs')) return 'jobs';
-    if (p.startsWith('/status')) return 'status';
-    if (p.startsWith('/settings')) return 'settings';
-    if (p.startsWith('/chunks')) return 'chunks';
+  private routeForPath(path: string): Route {
+    if (path.startsWith('/search')) return 'search';
+    if (path.startsWith('/jobs')) return 'jobs';
+    if (path.startsWith('/status')) return 'status';
+    if (path.startsWith('/settings')) return 'settings';
+    if (path.startsWith('/chunks')) return 'chunks';
     return 'listen';
   }
 
   private navigate(path: string): void {
     window.history.pushState({}, '', path);
-    this.renderRoute();
+    void this.renderRoute();
+  }
+
+  private prefetch(path: string): void {
+    const cfg = ROUTES[this.routeForPath(path)];
+    if (!customElements.get(cfg.tag)) {
+      void cfg.load().catch(() => {
+        // Ignore transient prefetch errors; navigation will retry and report if needed.
+      });
+    }
   }
 
   private renderShell(): void {
     this.root.innerHTML = `
-      <style>
-        :host { display: block; min-height: 100vh; }
-        header {
-          display: flex;
-          flex-wrap: wrap;
-          justify-content: space-between;
-          align-items: center;
-          gap: 0.75rem;
-          padding: 0.85rem 1.5rem;
-          background: #141923;
-          border-bottom: 1px solid #262f42;
-        }
-        .brand {
-          font-size: 1.1rem;
-          font-weight: 800;
-          letter-spacing: 0.02em;
-          cursor: pointer;
-          color: #f8fafc;
-          text-decoration: none;
-        }
-        .brand span { color: #60a5fa; }
-        nav { display: flex; flex-wrap: wrap; gap: 1.2rem; }
-        nav a {
-          color: #8c96ad;
-          text-decoration: none;
-          font-weight: 600;
-          font-size: 0.92rem;
-          padding: 0.25rem 0;
-          border-bottom: 2px solid transparent;
-        }
-        nav a:hover { color: #e8ecf5; }
-        nav a.active { color: #fff; border-bottom-color: #60a5fa; }
-        main {
-          max-width: 1140px;
-          margin: 1.4rem auto;
-          padding: 0 1.25rem 2.5rem;
-        }
-      </style>
       <header>
         <a class="brand" href="/" data-route="/">on<span>the</span>record</a>
         <nav>
@@ -99,36 +115,54 @@ export class OtrApp extends HTMLElement {
       <main id="outlet"></main>
     `;
 
-    this.root.querySelectorAll<HTMLAnchorElement>('[data-route]').forEach((a) => {
-      a.addEventListener('click', (e) => {
-        e.preventDefault();
-        this.navigate(a.dataset.route!);
-      });
+    this.root.addEventListener('click', (e) => {
+      const link = (e.target as HTMLElement | null)?.closest<HTMLAnchorElement>('[data-route]');
+      if (!link) return;
+      e.preventDefault();
+      this.navigate(link.dataset.route!);
+    });
+
+    const onPrefetch = (e: Event) => {
+      const link = (e.target as HTMLElement | null)?.closest<HTMLAnchorElement>('[data-route]');
+      if (link) this.prefetch(link.dataset.route!);
+    };
+    this.root.addEventListener('pointerover', onPrefetch);
+    this.root.addEventListener('focusin', onPrefetch);
+
+    this.root.addEventListener('navigate', (e: Event) => {
+      const path = (e as CustomEvent<{ path: string }>).detail.path;
+      this.navigate(path);
     });
   }
 
-  private renderRoute(): void {
-    const route = this.currentRoute();
+  private async renderRoute(): Promise<void> {
+    const route = this.routeForPath(window.location.pathname);
+    const cfg = ROUTES[route];
+    const seq = ++this.navSeq;
+
     this.root.querySelectorAll<HTMLAnchorElement>('nav a').forEach((a) => {
       const target = a.dataset.route!.replace('/', '');
       a.classList.toggle('active', target === route);
     });
 
     const outlet = this.root.querySelector('#outlet')!;
-    outlet.innerHTML = '';
-    if (route === 'search') {
-      outlet.appendChild(document.createElement('otr-search'));
-    } else if (route === 'jobs') {
-      outlet.appendChild(document.createElement('otr-jobs'));
-    } else if (route === 'status') {
-      outlet.appendChild(document.createElement('otr-status'));
-    } else if (route === 'settings') {
-      outlet.appendChild(document.createElement('otr-settings'));
-    } else if (route === 'chunks') {
-      outlet.appendChild(document.createElement('otr-chunks'));
-    } else {
-      outlet.appendChild(document.createElement('otr-player'));
+
+    if (!customElements.get(cfg.tag)) {
+      try {
+        await cfg.load();
+      } catch (err) {
+        if (seq !== this.navSeq) return;
+        outlet.innerHTML = '';
+        const p = document.createElement('p');
+        p.className = 'route-err';
+        p.textContent = `Failed to load view: ${(err as Error).message}`;
+        outlet.appendChild(p);
+        return;
+      }
+      if (seq !== this.navSeq) return;
     }
+
+    outlet.replaceChildren(document.createElement(cfg.tag));
   }
 }
 

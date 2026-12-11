@@ -11,16 +11,6 @@ import { iconDownload, iconPlus, iconTrash, iconUpload } from '../icons';
 import { createSheet, sharedStyles } from '../shared-styles';
 
 const settingsSheet = createSheet(`
-  :host { display: block; }
-  .header-row {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.75rem;
-    margin-bottom: 0.85rem;
-  }
-  .header-row h2 { margin: 0; }
   .feedback { min-height: 1.25rem; font-size: 0.84rem; }
   textarea.glossary-box {
     width: 100%;
@@ -89,6 +79,7 @@ export class OtrSettings extends HTMLElement {
   private root: ShadowRoot;
   private stations: StationConfig[] = [];
   private glossary: string[] = [];
+  private initialized = false;
 
   constructor() {
     super();
@@ -97,7 +88,10 @@ export class OtrSettings extends HTMLElement {
   }
 
   connectedCallback(): void {
-    this.renderShell();
+    if (!this.initialized) {
+      this.renderShell();
+      this.initialized = true;
+    }
     void this.load();
   }
 
@@ -251,7 +245,7 @@ export class OtrSettings extends HTMLElement {
           </div>
 
           <div class="shows-box">
-            <div class="header-row" style="margin-bottom:0.4rem;">
+            <div class="head-row" style="margin-bottom:0.4rem;">
               <span class="meta"><strong>Show Schedules</strong> (days: weekdays, weekends, daily, mon..sun)</span>
               <button type="button" class="btn sm" data-add-show="${idx}">${iconPlus} Add Show</button>
             </div>
@@ -290,48 +284,13 @@ export class OtrSettings extends HTMLElement {
       `,
       )
       .join('');
-
-    list.querySelectorAll<HTMLButtonElement>('[data-remove-station]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.stations = this.collectStationsFromDOM();
-        this.stations.splice(Number(btn.dataset.removeStation), 1);
-        this.renderStations();
-      });
-    });
-
-    list.querySelectorAll<HTMLButtonElement>('[data-add-show]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.stations = this.collectStationsFromDOM();
-        const st = this.stations[Number(btn.dataset.addShow)];
-        if (!st) return;
-        st.shows = st.shows || [];
-        st.shows.push({
-          id: `show-${st.shows.length + 1}`,
-          name: 'New Show',
-          days: ['weekdays'],
-          start: '06:00',
-          end: '09:00',
-          record: true,
-        });
-        this.renderStations();
-      });
-    });
-
-    list.querySelectorAll<HTMLButtonElement>('[data-remove-show]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.stations = this.collectStationsFromDOM();
-        const [stIdx, shIdx] = btn.dataset.removeShow!.split(':').map(Number);
-        this.stations[stIdx]?.shows?.splice(shIdx, 1);
-        this.renderStations();
-      });
-    });
   }
 
   private renderShell(): void {
     this.root.innerHTML = `
       <div class="stack">
         <section class="card">
-          <div class="header-row">
+          <div class="head-row">
             <h2>Backup &amp; Restore</h2>
             <div class="group">
               <a class="btn sm" href="/api/settings/export.yaml" download="ontherecord-settings.yaml">${iconDownload} Export YAML</a>
@@ -346,7 +305,7 @@ export class OtrSettings extends HTMLElement {
         </section>
 
         <section class="card">
-          <div class="header-row">
+          <div class="head-row">
             <h2>Whisper Glossary (<span id="glossary-count">0 terms</span>)</h2>
             <button type="button" class="btn sm primary" id="btn-save-glossary">Save Glossary</button>
           </div>
@@ -358,7 +317,7 @@ export class OtrSettings extends HTMLElement {
         </section>
 
         <section class="card">
-          <div class="header-row">
+          <div class="head-row">
             <h2>Stations &amp; Show Schedules</h2>
             <div class="group">
               <button type="button" class="btn sm" id="btn-add-station">${iconPlus} Add Station</button>
@@ -433,6 +392,45 @@ export class OtrSettings extends HTMLElement {
         await this.load();
       } catch (err) {
         this.setFeedback('#stations-feedback', `Validation / save error: ${(err as Error).message}`, true);
+      }
+    });
+
+    this.root.querySelector('#station-list')!.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+
+      const rmStation = target.closest<HTMLButtonElement>('[data-remove-station]');
+      if (rmStation) {
+        this.stations = this.collectStationsFromDOM();
+        this.stations.splice(Number(rmStation.dataset.removeStation), 1);
+        this.renderStations();
+        return;
+      }
+
+      const addShow = target.closest<HTMLButtonElement>('[data-add-show]');
+      if (addShow) {
+        this.stations = this.collectStationsFromDOM();
+        const st = this.stations[Number(addShow.dataset.addShow)];
+        if (!st) return;
+        st.shows = st.shows || [];
+        st.shows.push({
+          id: `show-${st.shows.length + 1}`,
+          name: 'New Show',
+          days: ['weekdays'],
+          start: '06:00',
+          end: '09:00',
+          record: true,
+        });
+        this.renderStations();
+        return;
+      }
+
+      const rmShow = target.closest<HTMLButtonElement>('[data-remove-show]');
+      if (rmShow) {
+        this.stations = this.collectStationsFromDOM();
+        const [stIdx, shIdx] = rmShow.dataset.removeShow!.split(':').map(Number);
+        this.stations[stIdx]?.shows?.splice(shIdx, 1);
+        this.renderStations();
       }
     });
   }

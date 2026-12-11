@@ -1,5 +1,6 @@
 // Shared constructable stylesheet adopted by all Shadow DOM Web Components (zero dependencies).
 const sharedCSS = `
+  :host { display: block; }
   *, *::before, *::after { box-sizing: border-box; }
   .stack { display: grid; gap: 1rem; }
   .card {
@@ -15,6 +16,31 @@ const sharedCSS = `
     text-transform: uppercase;
     letter-spacing: 0.06em;
   }
+  .head-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.65rem;
+    margin-bottom: 0.85rem;
+  }
+  .head-row h2 { margin: 0; }
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 0.95rem;
+    margin-bottom: 0.95rem;
+  }
+  .val { font-size: 1.42rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .val.green { color: #22c55e; }
+  .val.blue { color: #60a5fa; }
+  .val.amber { color: #f59e0b; }
+  .val.red { color: #ef4444; }
+  .lbl { font-size: 0.79rem; color: var(--muted, #8c96ad); }
+  .bar { height: 9px; background: #1f2737; border-radius: 999px; overflow: hidden; }
+  .fill { height: 100%; background: var(--accent, #60a5fa); transition: width 0.3s ease; }
+  .fill.green { background: #22c55e; }
+  .fill.amber { background: #f59e0b; }
   .btn {
     display: inline-flex;
     align-items: center;
