@@ -15,6 +15,18 @@
 .q-input {
   width: 100%;
 }
+.alias-bar {
+  margin-top: var(--space-2-5);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+.alias-bar.hidden {
+  display: none;
+}
 .summary {
   display: flex;
   justify-content: space-between;

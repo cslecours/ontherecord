@@ -181,9 +181,98 @@ export interface SearchHit extends TranscriptSegment {
 
 export interface SearchResponse {
   query: string;
+  expanded_terms?: string[];
   timezone: string;
   count: number;
   hits: SearchHit[];
+}
+
+export interface SearchAlias {
+  canonical: string;
+  entity_type?: '' | 'PERSON' | 'ORG';
+  aliases: string[];
+}
+
+export interface WatchlistRule {
+  id: string;
+  name: string;
+  terms: string[];
+  station_ids?: string[];
+  enabled: boolean;
+  email_enabled: boolean;
+  cooldown_minutes: number;
+}
+
+export interface WatchlistHit {
+  id: number;
+  rule_id: string;
+  rule_name: string;
+  matched_term: string;
+  chunk_id: string;
+  segment_id?: number;
+  station_id: string;
+  show_id?: string;
+  show_name?: string;
+  started_at_utc: string;
+  ended_at_utc: string;
+  snippet: string;
+  notified: boolean;
+  created_at_utc: string;
+}
+
+export interface TranscriptEntity {
+  id: number;
+  chunk_id: string;
+  segment_id?: number;
+  station_id: string;
+  show_id?: string;
+  show_name?: string;
+  started_at_utc: string;
+  ended_at_utc: string;
+  entity_text: string;
+  entity_norm: string;
+  entity_type: 'PERSON' | 'ORG';
+  source: string;
+  snippet: string;
+}
+
+export interface EntitySummary {
+  entity_text: string;
+  entity_norm: string;
+  entity_type: 'PERSON' | 'ORG';
+  mention_count: number;
+  station_count: number;
+  stations: string[];
+  shows?: string[];
+  first_seen_utc: string;
+  last_seen_utc: string;
+  sample_snippet: string;
+}
+
+export interface MentionsSummaryStats {
+  total_mentions: number;
+  unique_entities: number;
+  person_count: number;
+  org_count: number;
+  watchlist_hits_count: number;
+}
+
+export interface MentionsResponse {
+  timezone: string;
+  date: string;
+  days: number;
+  window_from_utc: string;
+  window_to_utc: string;
+  summary: MentionsSummaryStats;
+  entities: EntitySummary[];
+  watchlist_hits: WatchlistHit[];
+}
+
+export interface OccurrencesResponse {
+  timezone: string;
+  entity_norm: string;
+  count: number;
+  occurrences: TranscriptEntity[];
 }
 
 export interface ShowConfig {
@@ -213,6 +302,8 @@ export interface StationConfig {
 export interface SettingsPayload {
   stations: StationConfig[];
   glossary: string[];
+  aliases?: SearchAlias[];
+  watchlist?: WatchlistRule[];
 }
 
 export function fetchStatus(signal?: AbortSignal): Promise<StatusResponse> {
@@ -310,14 +401,88 @@ export function saveGlossary(
   });
 }
 
-export function importSettingsYAML(
-  yamlText: string,
-): Promise<{ status: string; stations: number; glossary: number }> {
+export function saveAliases(
+  aliases: SearchAlias[],
+): Promise<{ status: string; count: number; aliases: SearchAlias[] }> {
+  return requestJSON('/api/settings/aliases', {
+    method: 'PUT',
+    json: { aliases },
+    fallbackError: 'Save failed',
+  });
+}
+
+export function saveWatchlist(
+  watchlist: WatchlistRule[],
+): Promise<{ status: string; count: number; watchlist: WatchlistRule[] }> {
+  return requestJSON('/api/settings/watchlist', {
+    method: 'PUT',
+    json: { watchlist },
+    fallbackError: 'Save failed',
+  });
+}
+
+export function importSettingsYAML(yamlText: string): Promise<{
+  status: string;
+  stations: number;
+  glossary: number;
+  aliases?: number;
+  watchlist?: number;
+}> {
   return requestJSON('/api/settings/import', {
     method: 'POST',
     headers: { 'Content-Type': 'application/yaml' },
     body: yamlText,
     fallbackError: 'Import failed',
+  });
+}
+
+export function fetchMentions(
+  opts: { date?: string; days?: number; station?: string; type?: string; limit?: number } = {},
+  signal?: AbortSignal,
+): Promise<MentionsResponse> {
+  const params = new URLSearchParams();
+  if (opts.date) params.set('date', opts.date);
+  if (opts.days) params.set('days', String(opts.days));
+  if (opts.station) params.set('station', opts.station);
+  if (opts.type) params.set('type', opts.type);
+  if (opts.limit) params.set('limit', String(opts.limit));
+  const qs = params.toString();
+  return requestJSON<MentionsResponse>(qs ? `/api/mentions?${qs}` : '/api/mentions', {
+    signal,
+    fallbackError: 'Mentions error',
+  });
+}
+
+export function fetchMentionOccurrences(
+  opts: {
+    entity: string;
+    type?: string;
+    date?: string;
+    days?: number;
+    station?: string;
+    limit?: number;
+  },
+  signal?: AbortSignal,
+): Promise<OccurrencesResponse> {
+  const params = new URLSearchParams({ entity: opts.entity });
+  if (opts.type) params.set('type', opts.type);
+  if (opts.date) params.set('date', opts.date);
+  if (opts.days) params.set('days', String(opts.days));
+  if (opts.station) params.set('station', opts.station);
+  if (opts.limit) params.set('limit', String(opts.limit));
+  return requestJSON<OccurrencesResponse>(`/api/mentions/occurrences?${params.toString()}`, {
+    signal,
+    fallbackError: 'Occurrences error',
+  });
+}
+
+export function reindexMentions(
+  days = 7,
+): Promise<{ status: string; days: number; chunks_processed: number; entities_extracted: number }> {
+  return requestJSON('/api/mentions/reindex', {
+    method: 'POST',
+    json: { days },
+    fallbackError: 'Re-index failed',
   });
 }
 

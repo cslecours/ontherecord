@@ -29,3 +29,9 @@ export const iconSun = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColo
 export const iconMoon = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.2 9.8A5.4 5.4 0 0 1 6.2 2.8a5.5 5.5 0 1 0 7 7Z"/></svg>`;
 
 export const iconMonitor = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="8.5" rx="1.4"/><path d="M5.5 13.5h5M8 11v2.5"/></svg>`;
+
+export const iconBell = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 6.5a3.8 3.8 0 0 1 7.6 0c0 3.2 1.2 4.3 1.7 4.8H2.5c.5-.5 1.7-1.6 1.7-4.8Z"/><path d="M6.4 13.3a1.7 1.7 0 0 0 3.2 0"/></svg>`;
+
+export const iconUsers = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="5.2" r="2.3"/><path d="M1.8 13.2a4.2 4.2 0 0 1 8.4 0"/><circle cx="11.2" cy="5.8" r="1.8"/><path d="M11.2 9.5a3.2 3.2 0 0 1 3 3.7"/></svg>`;
+
+export const iconTag = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 8.2V3.5a1 1 0 0 1 1-1h4.7l5.3 5.3a1.2 1.2 0 0 1 0 1.7l-4 4a1.2 1.2 0 0 1-1.7 0L2.5 8.2Z"/><circle cx="5.7" cy="5.7" r="0.9" fill="currentColor" stroke="none"/></svg>`;

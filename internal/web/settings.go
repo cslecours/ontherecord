@@ -9,11 +9,14 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/cslecours/ontherecord/internal/config"
+	"github.com/cslecours/ontherecord/internal/store"
 )
 
 type settingsPayload struct {
-	Stations []config.Station `json:"stations" yaml:"stations"`
-	Glossary []string         `json:"glossary" yaml:"glossary"`
+	Stations  []config.Station      `json:"stations" yaml:"stations"`
+	Glossary  []string              `json:"glossary" yaml:"glossary"`
+	Aliases   []store.SearchAlias   `json:"aliases" yaml:"aliases,omitempty"`
+	Watchlist []store.WatchlistRule `json:"watchlist" yaml:"watchlist,omitempty"`
 }
 
 func (s *Server) currentStations(r *http.Request) []config.Station {
@@ -31,16 +34,34 @@ func (s *Server) handleAPIGetSettings(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "failed to load glossary: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	aliases, err := s.store.ListSearchAliases(r.Context())
+	if err != nil {
+		http.Error(w, "failed to load search aliases: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	watchlist, err := s.store.ListWatchlistRules(r.Context())
+	if err != nil {
+		http.Error(w, "failed to load watchlist rules: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
 	if stations == nil {
 		stations = []config.Station{}
 	}
 	if glossary == nil {
 		glossary = []string{}
 	}
+	if aliases == nil {
+		aliases = []store.SearchAlias{}
+	}
+	if watchlist == nil {
+		watchlist = []store.WatchlistRule{}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(settingsPayload{
-		Stations: stations,
-		Glossary: glossary,
+		Stations:  stations,
+		Glossary:  glossary,
+		Aliases:   aliases,
+		Watchlist: watchlist,
 	})
 }
 
@@ -86,12 +107,58 @@ func (s *Server) handleAPIPutGlossary(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"status": "saved", "count": len(saved), "glossary": saved})
 }
 
+func (s *Server) handleAPIPutAliases(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Aliases []store.SearchAlias `json:"aliases"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 512*1024)).Decode(&body); err != nil {
+		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := s.store.ReplaceSearchAliases(r.Context(), body.Aliases); err != nil {
+		http.Error(w, "failed to save search aliases: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	saved, _ := s.store.ListSearchAliases(r.Context())
+	if saved == nil {
+		saved = []store.SearchAlias{}
+	}
+	s.log.Info("updated search aliases via settings API", "count", len(saved))
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"status": "saved", "count": len(saved), "aliases": saved})
+}
+
+func (s *Server) handleAPIPutWatchlist(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Watchlist []store.WatchlistRule `json:"watchlist"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 512*1024)).Decode(&body); err != nil {
+		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := s.store.ReplaceWatchlistRules(r.Context(), body.Watchlist); err != nil {
+		http.Error(w, "failed to save watchlist rules: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	saved, _ := s.store.ListWatchlistRules(r.Context())
+	if saved == nil {
+		saved = []store.WatchlistRule{}
+	}
+	s.log.Info("updated watchlist rules via settings API", "count", len(saved))
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"status": "saved", "count": len(saved), "watchlist": saved})
+}
+
 func (s *Server) handleAPIExportSettingsYAML(w http.ResponseWriter, r *http.Request) {
 	stations := s.currentStations(r)
 	glossary, _ := s.store.ListGlossary(r.Context())
+	aliases, _ := s.store.ListSearchAliases(r.Context())
+	watchlist, _ := s.store.ListWatchlistRules(r.Context())
 	payload := settingsPayload{
-		Stations: stations,
-		Glossary: glossary,
+		Stations:  stations,
+		Glossary:  glossary,
+		Aliases:   aliases,
+		Watchlist: watchlist,
 	}
 	out, err := yaml.Marshal(payload)
 	if err != nil {
@@ -137,11 +204,30 @@ func (s *Server) handleAPIImportSettingsYAML(w http.ResponseWriter, r *http.Requ
 			return
 		}
 	}
-	s.log.Info("imported settings YAML", "stations", len(payload.Stations), "glossary", len(payload.Glossary))
+	if payload.Aliases != nil {
+		if err := s.store.ReplaceSearchAliases(r.Context(), payload.Aliases); err != nil {
+			http.Error(w, "save aliases failed: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+	if payload.Watchlist != nil {
+		if err := s.store.ReplaceWatchlistRules(r.Context(), payload.Watchlist); err != nil {
+			http.Error(w, "save watchlist failed: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+	s.log.Info("imported settings YAML",
+		"stations", len(payload.Stations),
+		"glossary", len(payload.Glossary),
+		"aliases", len(payload.Aliases),
+		"watchlist", len(payload.Watchlist),
+	)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"status":   "imported",
-		"stations": len(payload.Stations),
-		"glossary": len(payload.Glossary),
+		"status":    "imported",
+		"stations":  len(payload.Stations),
+		"glossary":  len(payload.Glossary),
+		"aliases":   len(payload.Aliases),
+		"watchlist": len(payload.Watchlist),
 	})
 }

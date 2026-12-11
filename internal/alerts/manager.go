@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/cslecours/ontherecord/internal/config"
@@ -79,6 +81,90 @@ func (m *Manager) NotifyStorageRecovered(ctx context.Context, usedBytes, softCap
 		float64(softCapBytes)/(1024*1024*1024),
 	)
 	m.resolveIfActive(ctx, key, subject, body)
+}
+
+// NotifyWatchlistHits sends a cooldown-deduplicated email summarizing one or more
+// watchlist hits for a rule on a given station. Returns true when an email was sent.
+func (m *Manager) NotifyWatchlistHits(
+	ctx context.Context,
+	rule store.WatchlistRule,
+	stationID, stationName string,
+	hits []store.WatchlistHit,
+	publicURL string,
+	loc *time.Location,
+) bool {
+	if !rule.EmailEnabled || len(hits) == 0 {
+		return false
+	}
+	if loc == nil {
+		loc = time.UTC
+	}
+	cooldown := time.Duration(rule.CooldownMinutes) * time.Minute
+	if cooldown <= 0 {
+		cooldown = 30 * time.Minute
+	}
+
+	key := "watchlist:" + rule.ID + ":" + stationID
+	existing, found, err := m.store.GetAlertState(ctx, key)
+	if err != nil {
+		m.log.Error("failed to read watchlist alert state", "key", key, "err", err)
+		return false
+	}
+	now := time.Now().UTC()
+	if found && existing.LastNotifiedUTC != nil && now.Sub(*existing.LastNotifiedUTC) < cooldown {
+		return false
+	}
+
+	if stationName == "" {
+		stationName = stationID
+	}
+	subject := fmt.Sprintf("[ontherecord] Watchlist match: %s on %s", rule.Name, stationName)
+
+	var body strings.Builder
+	fmt.Fprintf(&body, "Watchlist rule %q matched %d segment(s) on %s (%s).\n\n", rule.Name, len(hits), stationName, stationID)
+	base := strings.TrimRight(strings.TrimSpace(publicURL), "/")
+	for i, h := range hits {
+		if i >= 5 {
+			fmt.Fprintf(&body, "... and %d more hit(s) in this chunk.\n", len(hits)-5)
+			break
+		}
+		localTime := h.StartedAtUTC.In(loc).Format("2006-01-02 15:04:05 MST")
+		if h.ShowName != "" {
+			fmt.Fprintf(&body, "- [%s] %s (matched %q):\n", localTime, h.ShowName, h.MatchedTerm)
+		} else {
+			fmt.Fprintf(&body, "- [%s] (matched %q):\n", localTime, h.MatchedTerm)
+		}
+		fmt.Fprintf(&body, "  \"%s\"\n", strings.TrimSpace(h.Snippet))
+		if base != "" {
+			jumpTime := h.StartedAtUTC.Add(-3 * time.Second)
+			q := url.Values{}
+			q.Set("station", stationID)
+			q.Set("date", jumpTime.In(loc).Format("2006-01-02"))
+			q.Set("at", jumpTime.UTC().Format(time.RFC3339))
+			fmt.Fprintf(&body, "  Listen: %s/listen?%s\n", base, q.Encode())
+		}
+		body.WriteString("\n")
+	}
+
+	if !m.enabled || m.sender == nil {
+		m.log.Info("watchlist hit logged (email disabled)", "key", key, "rule", rule.Name, "hits", len(hits))
+		return false
+	}
+	if err := m.sender.Send(ctx, subject, body.String()); err != nil {
+		m.log.Error("failed to send watchlist alert email", "key", key, "err", err)
+		return false
+	}
+	m.log.Info("sent watchlist alert email", "key", key, "rule", rule.Name, "hits", len(hits))
+
+	if err := m.store.UpsertAlertState(ctx, store.AlertState{
+		AlertKey:        key,
+		Active:          true,
+		TriggeredAtUTC:  &now,
+		LastNotifiedUTC: &now,
+	}); err != nil {
+		m.log.Error("failed to persist watchlist alert state", "key", key, "err", err)
+	}
+	return true
 }
 
 func (m *Manager) triggerOnce(ctx context.Context, key, subject, body string) {

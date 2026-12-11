@@ -1,0 +1,534 @@
+import {
+  type EntitySummary,
+  fetchMentionOccurrences,
+  fetchMentions,
+  fetchStatus,
+  type MentionsResponse,
+  reindexMentions,
+  type StationView,
+  type TranscriptEntity,
+  type WatchlistHit,
+} from '../api';
+import { esc, navigateTo } from '../dom';
+import { iconBell, iconPlay, iconRefresh, iconSearch, iconUsers } from '../icons';
+import { OtrElement } from '../lib/element';
+import { formatClock, formatDateISO } from '../lib/format';
+import { isAbortError } from '../lib/http';
+import { createSheet, sharedStyles } from '../shared-styles';
+import { highlightText } from '../transcript-layout';
+import mentionsCSS from './otr-mentions.css?inline';
+
+const mentionsSheet = createSheet(mentionsCSS);
+
+export class OtrMentions extends OtrElement {
+  private stations: StationView[] = [];
+  private stationNames = new Map<string, string>();
+  private timezone = 'UTC';
+  private date = '';
+  private days = 1;
+  private stationFilter = '';
+  private typeFilter: '' | 'PERSON' | 'ORG' = '';
+  private data: MentionsResponse | null = null;
+  private loading = false;
+  private reindexing = false;
+
+  private expandedKey = '';
+  private occurrences = new Map<string, TranscriptEntity[]>();
+  private loadingOccKey = '';
+
+  private dateInput!: HTMLInputElement;
+  private stationSelect!: HTMLSelectElement;
+  private reindexBtn!: HTMLButtonElement;
+  private feedbackEl!: HTMLElement;
+  private statsEl!: HTMLElement;
+  private hitsCountEl!: HTMLElement;
+  private hitsEl!: HTMLElement;
+  private entitiesTitleEl!: HTMLElement;
+  private entitiesEl!: HTMLElement;
+
+  constructor() {
+    super([sharedStyles, mentionsSheet]);
+  }
+
+  protected renderShell(): void {
+    this.root.innerHTML = `
+      <div class="stack">
+        <section class="card">
+          <div class="filters-row">
+            <div class="group">
+              <div class="seg-group" id="window-group" role="group" aria-label="Time window">
+                <button type="button" class="seg-btn active" data-days="1">Today</button>
+                <button type="button" class="seg-btn" data-days="3">3d</button>
+                <button type="button" class="seg-btn" data-days="7">7d</button>
+              </div>
+              <input type="date" id="date-input" title="End date" />
+              <select id="station-select" title="Filter by station">
+                <option value="">All stations</option>
+              </select>
+              <div class="seg-group" id="type-group" role="group" aria-label="Entity type">
+                <button type="button" class="seg-btn active" data-type="">All</button>
+                <button type="button" class="seg-btn" data-type="PERSON">People</button>
+                <button type="button" class="seg-btn" data-type="ORG">Organizations</button>
+              </div>
+            </div>
+            <div class="group">
+              <button type="button" class="btn sm" id="btn-reindex" title="Re-extract entities across recent transcripts using current glossary and aliases">${iconRefresh} Re-index</button>
+            </div>
+          </div>
+          <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
+        </section>
+
+        <section class="card">
+          <div class="stats-grid" id="stats-grid">
+            <div><div class="val">—</div><div class="lbl">Total Mentions</div></div>
+            <div><div class="val blue">—</div><div class="lbl">Unique People</div></div>
+            <div><div class="val green">—</div><div class="lbl">Unique Organizations</div></div>
+            <div><div class="val amber">—</div><div class="lbl">Watchlist Hits</div></div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="head-row">
+            <h2 class="title-icon">${iconBell} Watchlist Hits (<span id="hits-count">0</span>)</h2>
+            <a class="btn sm" href="/settings" data-nav="/settings">Manage Rules</a>
+          </div>
+          <div id="hits-list" class="hits-list"></div>
+        </section>
+
+        <section class="card">
+          <div class="head-row">
+            <h2 class="title-icon">${iconUsers} <span id="entities-title">Mentioned Today</span></h2>
+            <span class="meta">Click any person or organization to inspect timestamps &amp; jump to audio</span>
+          </div>
+          <div id="entities-list" class="entity-list"></div>
+        </section>
+      </div>
+    `;
+
+    this.dateInput = this.$<HTMLInputElement>('#date-input');
+    this.stationSelect = this.$<HTMLSelectElement>('#station-select');
+    this.reindexBtn = this.$<HTMLButtonElement>('#btn-reindex');
+    this.feedbackEl = this.$('#feedback');
+    this.statsEl = this.$('#stats-grid');
+    this.hitsCountEl = this.$('#hits-count');
+    this.hitsEl = this.$('#hits-list');
+    this.entitiesTitleEl = this.$('#entities-title');
+    this.entitiesEl = this.$('#entities-list');
+  }
+
+  protected bindEvents(): void {
+    this.$('#window-group').addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-days]');
+      if (!btn) return;
+      const nextDays = Number(btn.dataset.days);
+      if (!Number.isFinite(nextDays) || nextDays === this.days) return;
+      this.days = nextDays;
+      this.syncFilterButtons();
+      this.expandedKey = '';
+      this.occurrences.clear();
+      void this.loadMentions();
+    });
+
+    this.$('#type-group').addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-type]');
+      if (!btn) return;
+      const nextType = (btn.dataset.type || '') as '' | 'PERSON' | 'ORG';
+      if (nextType === this.typeFilter) return;
+      this.typeFilter = nextType;
+      this.syncFilterButtons();
+      this.expandedKey = '';
+      this.occurrences.clear();
+      void this.loadMentions();
+    });
+
+    this.dateInput.addEventListener('change', () => {
+      this.date = this.dateInput.value;
+      this.expandedKey = '';
+      this.occurrences.clear();
+      void this.loadMentions();
+    });
+
+    this.stationSelect.addEventListener('change', () => {
+      this.stationFilter = this.stationSelect.value;
+      this.expandedKey = '';
+      this.occurrences.clear();
+      void this.loadMentions();
+    });
+
+    this.reindexBtn.addEventListener('click', () => {
+      void this.runReindex();
+    });
+
+    this.root.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+
+      const navLink = target.closest<HTMLElement>('[data-nav]');
+      if (navLink) {
+        e.preventDefault();
+        navigateTo(this, navLink.dataset.nav!);
+        return;
+      }
+
+      const playBtn = target.closest<HTMLButtonElement>('[data-play-station]');
+      if (playBtn) {
+        const station = playBtn.dataset.playStation!;
+        const startMs = Date.parse(playBtn.dataset.playAt!);
+        if (!Number.isFinite(startMs)) return;
+        const jumpMs = Math.max(0, startMs - 3_000);
+        const dateStr = formatDateISO(jumpMs, this.timezone);
+        const params = new URLSearchParams({
+          station,
+          date: dateStr,
+          at: new Date(jumpMs).toISOString(),
+        });
+        navigateTo(this, `/listen?${params.toString()}`);
+        return;
+      }
+
+      const searchBtn = target.closest<HTMLButtonElement>('[data-search-entity]');
+      if (searchBtn) {
+        const q = searchBtn.dataset.searchEntity!;
+        const params = new URLSearchParams({ q });
+        if (this.stationFilter) params.set('station', this.stationFilter);
+        navigateTo(this, `/search?${params.toString()}`);
+        return;
+      }
+
+      const toggleBtn = target.closest<HTMLButtonElement>('[data-entity-key]');
+      if (toggleBtn) {
+        const key = toggleBtn.dataset.entityKey!;
+        if (this.expandedKey === key) {
+          this.expandedKey = '';
+          this.renderEntities();
+        } else {
+          this.expandedKey = key;
+          const norm = toggleBtn.dataset.entityNorm!;
+          const etype = toggleBtn.dataset.entityType!;
+          this.renderEntities();
+          if (!this.occurrences.has(key)) {
+            void this.loadOccurrences(key, norm, etype);
+          }
+        }
+      }
+    });
+  }
+
+  protected onConnect(): void {
+    this.syncFilterButtons();
+    void this.init();
+  }
+
+  private syncFilterButtons(): void {
+    for (const btn of this.$all<HTMLButtonElement>('#window-group [data-days]')) {
+      btn.classList.toggle('active', Number(btn.dataset.days) === this.days);
+    }
+    for (const btn of this.$all<HTMLButtonElement>('#type-group [data-type]')) {
+      btn.classList.toggle('active', (btn.dataset.type || '') === this.typeFilter);
+    }
+  }
+
+  private setFeedback(msg: string, isErr = false): void {
+    this.feedbackEl.className = `feedback ${msg ? (isErr ? 'err' : 'ok') : ''}`;
+    this.feedbackEl.textContent = msg;
+  }
+
+  private async init(): Promise<void> {
+    const signal = this.nextRequestSignal('stations');
+    try {
+      const st = await fetchStatus(signal);
+      if (signal.aborted) return;
+      this.stations = st.Stations || [];
+      this.timezone = st.Timezone || 'UTC';
+      this.stationNames.clear();
+      for (const s of this.stations) this.stationNames.set(s.ID, s.Name);
+
+      this.stationSelect.innerHTML =
+        `<option value="">All stations</option>` +
+        this.stations
+          .map(
+            (s) =>
+              `<option value="${esc(s.ID)}" ${s.ID === this.stationFilter ? 'selected' : ''}>${esc(s.Name)}</option>`,
+          )
+          .join('');
+    } catch (err) {
+      if (signal.aborted || isAbortError(err)) return;
+    }
+
+    await this.loadMentions();
+  }
+
+  private async loadMentions(): Promise<void> {
+    const signal = this.nextRequestSignal('mentions');
+    this.loading = true;
+    this.renderAll();
+
+    try {
+      const res = await fetchMentions(
+        {
+          date: this.date || undefined,
+          days: this.days,
+          station: this.stationFilter || undefined,
+          type: this.typeFilter || undefined,
+          limit: 60,
+        },
+        signal,
+      );
+      if (signal.aborted) return;
+      this.data = res;
+      this.timezone = res.timezone || this.timezone;
+      if (!this.date && res.date) {
+        this.date = res.date;
+        this.dateInput.value = res.date;
+      }
+      this.setFeedback('');
+    } catch (err) {
+      if (signal.aborted || isAbortError(err)) return;
+      this.setFeedback(`Failed to load mentions: ${(err as Error).message}`, true);
+    } finally {
+      if (!signal.aborted) {
+        this.loading = false;
+        this.renderAll();
+      }
+    }
+  }
+
+  private async loadOccurrences(
+    key: string,
+    entityNorm: string,
+    entityType: string,
+  ): Promise<void> {
+    const signal = this.nextRequestSignal('occ');
+    this.loadingOccKey = key;
+    this.renderEntities();
+
+    try {
+      const res = await fetchMentionOccurrences(
+        {
+          entity: entityNorm,
+          type: entityType,
+          date: this.date || undefined,
+          days: this.days,
+          station: this.stationFilter || undefined,
+          limit: 50,
+        },
+        signal,
+      );
+      if (signal.aborted) return;
+      this.occurrences.set(key, res.occurrences || []);
+    } catch (err) {
+      if (signal.aborted || isAbortError(err)) return;
+      this.setFeedback(`Failed to load occurrences: ${(err as Error).message}`, true);
+    } finally {
+      if (!signal.aborted && this.loadingOccKey === key) {
+        this.loadingOccKey = '';
+        this.renderEntities();
+      }
+    }
+  }
+
+  private async runReindex(): Promise<void> {
+    if (this.reindexing) return;
+    this.reindexing = true;
+    this.reindexBtn.disabled = true;
+    this.setFeedback(`Re-indexing entities across the last ${Math.max(this.days, 7)} days…`);
+    try {
+      const res = await reindexMentions(Math.max(this.days, 7));
+      this.setFeedback(
+        `Re-indexed ${res.chunks_processed} chunk${res.chunks_processed === 1 ? '' : 's'} (${res.entities_extracted} entity mentions extracted).`,
+      );
+      this.expandedKey = '';
+      this.occurrences.clear();
+      await this.loadMentions();
+    } catch (err) {
+      this.setFeedback(`Re-index failed: ${(err as Error).message}`, true);
+    } finally {
+      this.reindexing = false;
+      this.reindexBtn.disabled = false;
+    }
+  }
+
+  private renderAll(): void {
+    this.renderStats();
+    this.renderHits();
+    this.renderEntities();
+  }
+
+  private renderStats(): void {
+    const s = this.data?.summary;
+    this.statsEl.innerHTML = `
+      <div><div class="val">${s ? s.total_mentions : '—'}</div><div class="lbl">Total Mentions</div></div>
+      <div><div class="val blue">${s ? s.person_count : '—'}</div><div class="lbl">Unique People</div></div>
+      <div><div class="val green">${s ? s.org_count : '—'}</div><div class="lbl">Unique Organizations</div></div>
+      <div><div class="val amber">${s ? s.watchlist_hits_count : '—'}</div><div class="lbl">Watchlist Hits</div></div>
+    `;
+  }
+
+  private renderHits(): void {
+    const hits: WatchlistHit[] = this.data?.watchlist_hits || [];
+    this.hitsCountEl.textContent = String(hits.length);
+
+    if (this.loading && !this.data) {
+      this.hitsEl.innerHTML = `<div class="meta">Loading watchlist hits…</div>`;
+      return;
+    }
+
+    if (hits.length === 0) {
+      this.hitsEl.innerHTML = `
+        <div class="empty-inline">
+          <span>No watchlist hits in this window. Add tracked people, organizations, or topics in Settings to log hits and trigger SMTPS alerts.</span>
+          <a class="btn sm" href="/settings" data-nav="/settings">Configure Watchlist</a>
+        </div>
+      `;
+      return;
+    }
+
+    this.hitsEl.innerHTML = hits
+      .map((h) => {
+        const startMs = Date.parse(h.started_at_utc);
+        const dateStr = formatDateISO(startMs, this.timezone);
+        const clockStr = formatClock(startMs, this.timezone, true);
+        const stName = this.stationNames.get(h.station_id) || h.station_id;
+        return `
+          <article class="hit-card">
+            <div class="hit-head">
+              <div class="hit-meta">
+                <span class="badge amber">${esc(h.rule_name)}</span>
+                <span class="badge blue">${esc(stName)}</span>
+                ${h.show_name ? `<span class="hit-show">${esc(h.show_name)}</span>` : ''}
+                <span class="hit-time">${esc(dateStr)} ${esc(clockStr)}</span>
+                <span class="badge ${h.notified ? 'green' : 'muted'}">${h.notified ? 'Emailed' : 'Logged'}</span>
+              </div>
+              <button
+                type="button"
+                class="btn sm primary"
+                data-play-station="${esc(h.station_id)}"
+                data-play-at="${esc(h.started_at_utc)}"
+              >${iconPlay} Play</button>
+            </div>
+            <div class="hit-text">${highlightText(h.snippet, h.matched_term)}</div>
+          </article>
+        `;
+      })
+      .join('');
+  }
+
+  private renderEntities(): void {
+    this.entitiesTitleEl.textContent =
+      this.days === 1
+        ? `Mentioned on ${this.date || 'Today'}`
+        : `Mentioned (Last ${this.days} Days)`;
+
+    const entities: EntitySummary[] = this.data?.entities || [];
+    if (this.loading && !this.data) {
+      this.entitiesEl.innerHTML = `<div class="empty">Loading mentions…</div>`;
+      return;
+    }
+
+    if (entities.length === 0) {
+      this.entitiesEl.innerHTML = `
+        <div class="empty">
+          No entity mentions found in this window.<br>
+          <span class="meta">Transcribed chunks extract mentions automatically, or click <strong>Re-index</strong> above to scan existing transcripts.</span>
+        </div>
+      `;
+      return;
+    }
+
+    const maxCount = Math.max(1, ...entities.map((e) => e.mention_count));
+
+    this.entitiesEl.innerHTML = entities
+      .map((ent) => {
+        const key = `${ent.entity_norm}|${ent.entity_type}`;
+        const expanded = this.expandedKey === key;
+        const pct = Math.max(6, Math.round((ent.mention_count / maxCount) * 100));
+        const badgeTone = ent.entity_type === 'PERSON' ? 'blue' : 'green';
+        const badgeLabel = ent.entity_type === 'PERSON' ? 'Person' : 'Org';
+        const lastMs = Date.parse(ent.last_seen_utc);
+        const lastClock = formatClock(lastMs, this.timezone, false);
+        const stBadges = (ent.stations || [])
+          .map((id) => `<span class="badge muted">${esc(this.stationNames.get(id) || id)}</span>`)
+          .join('');
+
+        let occHTML = '';
+        if (expanded) {
+          const items = this.occurrences.get(key);
+          const occBody =
+            this.loadingOccKey === key || !items
+              ? `<div class="meta">Loading occurrences…</div>`
+              : items.length === 0
+                ? `<div class="meta">No occurrences found.</div>`
+                : items
+                    .map((o) => {
+                      const ms = Date.parse(o.started_at_utc);
+                      const d = formatDateISO(ms, this.timezone);
+                      const c = formatClock(ms, this.timezone, true);
+                      const stName = this.stationNames.get(o.station_id) || o.station_id;
+                      return `
+                        <div class="occ-item">
+                          <div class="hit-head">
+                            <div class="hit-meta">
+                              <span class="badge blue">${esc(stName)}</span>
+                              ${o.show_name ? `<span class="hit-show">${esc(o.show_name)}</span>` : ''}
+                              <span class="hit-time">${esc(d)} ${esc(c)}</span>
+                              <span class="badge muted">${esc(o.source)}</span>
+                            </div>
+                            <button
+                              type="button"
+                              class="btn sm primary"
+                              data-play-station="${esc(o.station_id)}"
+                              data-play-at="${esc(o.started_at_utc)}"
+                            >${iconPlay} Play</button>
+                          </div>
+                          <div class="hit-text">${highlightText(o.snippet, ent.entity_text)}</div>
+                        </div>
+                      `;
+                    })
+                    .join('');
+
+          occHTML = `
+            <div class="occ-panel">
+              <div class="occ-actions">
+                <span class="meta">Showing timestamped mentions in current window</span>
+                <button type="button" class="btn sm" data-search-entity="${esc(ent.entity_text)}">${iconSearch} Search all history</button>
+              </div>
+              ${occBody}
+            </div>
+          `;
+        }
+
+        return `
+          <article class="entity-row ${expanded ? 'expanded' : ''}">
+            <button
+              type="button"
+              class="entity-summary"
+              aria-expanded="${expanded ? 'true' : 'false'}"
+              data-entity-key="${esc(key)}"
+              data-entity-norm="${esc(ent.entity_norm)}"
+              data-entity-type="${esc(ent.entity_type)}"
+            >
+              <div class="entity-top">
+                <div class="entity-name-wrap">
+                  <span class="badge ${badgeTone}">${badgeLabel}</span>
+                  <span class="entity-name">${esc(ent.entity_text)}</span>
+                </div>
+                <div class="entity-stations">
+                  ${stBadges}
+                  <span class="meta">Last ${esc(lastClock)}</span>
+                </div>
+              </div>
+              <div class="entity-bar-row">
+                <div class="bar"><div class="fill ${ent.entity_type === 'ORG' ? 'green' : ''}" style="width:${pct}%"></div></div>
+                <span class="entity-count">${ent.mention_count} mention${ent.mention_count === 1 ? '' : 's'}</span>
+              </div>
+              ${ent.sample_snippet ? `<div class="entity-snippet">${esc(ent.sample_snippet)}</div>` : ''}
+            </button>
+            ${occHTML}
+          </article>
+        `;
+      })
+      .join('');
+  }
+}
+
+customElements.define('otr-mentions', OtrMentions);

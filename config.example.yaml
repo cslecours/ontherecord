@@ -9,6 +9,8 @@ timezone: "America/Toronto"
 
 server:
   listen_addr: ":8080"
+  # Optional external base URL used to build clickable /listen deep links in watchlist alert emails:
+  # public_url: "https://ontherecord.example.lan"
 
 storage:
   backend: "local"
@@ -59,6 +61,21 @@ alerts:
 glossary:
   - "Example Host"
   - "Example Network"
+
+# Optional initial seed search alias rules (canonical term -> phonetic/acronym variants).
+# aliases:
+#   - canonical: "Hydro-Québec"
+#     entity_type: "ORG"
+#     aliases: ["HQ", "Hydro"]
+
+# Optional initial seed watchlist alert rules (tracked names/orgs/phrases).
+# watchlist:
+#   - id: "hydro-watch"
+#     name: "Hydro-Québec"
+#     terms: ["Hydro-Québec"]
+#     enabled: true
+#     email_enabled: true
+#     cooldown_minutes: 30
 
 # Optional initial seed stations (live-editable in /settings once persisted to DB).
 stations:

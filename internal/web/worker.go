@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cslecours/ontherecord/internal/intel"
 	"github.com/cslecours/ontherecord/internal/store"
 )
 
@@ -110,9 +111,10 @@ type submitSegment struct {
 }
 
 type submitTranscriptRequest struct {
-	WorkerID string          `json:"worker_id"`
-	WallSec  float64         `json:"wall_sec,omitempty"`
-	Segments []submitSegment `json:"segments"`
+	WorkerID string               `json:"worker_id"`
+	WallSec  float64              `json:"wall_sec,omitempty"`
+	Segments []submitSegment      `json:"segments"`
+	Entities []intel.WorkerEntity `json:"entities,omitempty"`
 }
 
 func (s *Server) handleWorkerSubmitTranscript(w http.ResponseWriter, r *http.Request) {
@@ -166,9 +168,22 @@ func (s *Server) handleWorkerSubmitTranscript(w http.ResponseWriter, r *http.Req
 		http.Error(w, "save transcript failed: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.log.Info("saved chunk transcript", "chunk_id", chunkID, "station", chunk.StationID, "segments", len(segs))
+
+	entCount, hitCount := s.processChunkIntelligence(r.Context(), chunk, req.Entities)
+	s.log.Info("saved chunk transcript",
+		"chunk_id", chunkID,
+		"station", chunk.StationID,
+		"segments", len(segs),
+		"entities", entCount,
+		"watchlist_hits", hitCount,
+	)
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"status": "done", "segments": len(segs)})
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"status":         "done",
+		"segments":       len(segs),
+		"entities":       entCount,
+		"watchlist_hits": hitCount,
+	})
 }
 
 type failRequest struct {

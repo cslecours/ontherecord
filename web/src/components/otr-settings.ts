@@ -1,12 +1,16 @@
 import {
   fetchSettings,
   importSettingsYAML,
+  type SearchAlias,
   type StationConfig,
+  saveAliases,
   saveGlossary,
   saveStations,
+  saveWatchlist,
+  type WatchlistRule,
 } from '../api';
 import { esc } from '../dom';
-import { iconDownload, iconPlus, iconTrash, iconUpload } from '../icons';
+import { iconBell, iconDownload, iconPlus, iconTag, iconTrash, iconUpload } from '../icons';
 import { OtrElement } from '../lib/element';
 import { isAbortError } from '../lib/http';
 import { createSheet, sharedStyles } from '../shared-styles';
@@ -17,12 +21,22 @@ const settingsSheet = createSheet(settingsCSS);
 export class OtrSettings extends OtrElement {
   private stations: StationConfig[] = [];
   private glossary: string[] = [];
+  private aliases: SearchAlias[] = [];
+  private watchlist: WatchlistRule[] = [];
   private stationsDirty = false;
   private glossaryDirty = false;
+  private aliasesDirty = false;
+  private watchlistDirty = false;
 
   private glossaryInput!: HTMLTextAreaElement;
   private glossaryCountEl!: HTMLElement;
   private saveGlossaryBtn!: HTMLButtonElement;
+  private aliasesCountEl!: HTMLElement;
+  private saveAliasesBtn!: HTMLButtonElement;
+  private aliasesListEl!: HTMLElement;
+  private watchlistCountEl!: HTMLElement;
+  private saveWatchlistBtn!: HTMLButtonElement;
+  private watchlistListEl!: HTMLElement;
   private saveStationsBtn!: HTMLButtonElement;
   private stationListEl!: HTMLElement;
 
@@ -43,9 +57,39 @@ export class OtrSettings extends OtrElement {
             </div>
           </div>
           <p class="meta" style="margin:0;">
-            Stations, show schedules, and your Whisper glossary are stored in PostgreSQL and hot-reloaded without restarting the container. Export a YAML snapshot anytime for backup.
+            Stations, show schedules, Whisper glossary, search aliases, and watchlist alert rules are stored in PostgreSQL and hot-reloaded without restarting containers. Export a YAML snapshot anytime for backup.
           </p>
           <div id="global-feedback" class="feedback" style="margin-top:0.5rem;" role="status" aria-live="polite"></div>
+        </section>
+
+        <section class="card">
+          <div class="head-row">
+            <h2>${iconBell} Watchlist Alerts (<span id="watchlist-count">0 rules</span>)</h2>
+            <div class="group">
+              <button type="button" class="btn sm" id="btn-add-watchlist">${iconPlus} Add Rule</button>
+              <button type="button" class="btn sm primary" id="btn-save-watchlist">Save Watchlist</button>
+            </div>
+          </div>
+          <p class="meta" style="margin:0 0 0.6rem;">
+            Track people, organizations, or phrases across newly transcribed chunks. Matches inherit Search Aliases, log to the <strong>Mentions</strong> feed, and optionally send cooldown-deduplicated SMTPS alert emails.
+          </p>
+          <div id="watchlist-feedback" class="feedback" style="margin-bottom:0.5rem;" role="status" aria-live="polite"></div>
+          <div id="watchlist-list"></div>
+        </section>
+
+        <section class="card">
+          <div class="head-row">
+            <h2>${iconTag} Search Aliases (<span id="aliases-count">0 rules</span>)</h2>
+            <div class="group">
+              <button type="button" class="btn sm" id="btn-add-alias">${iconPlus} Add Alias</button>
+              <button type="button" class="btn sm primary" id="btn-save-aliases">Save Aliases</button>
+            </div>
+          </div>
+          <p class="meta" style="margin:0 0 0.6rem;">
+            Map a canonical name or organization to phonetic Whisper spellings or acronyms (comma-separated). Used to expand <strong>Search</strong> queries and unify <strong>Mentions</strong> counts.
+          </p>
+          <div id="aliases-feedback" class="feedback" style="margin-bottom:0.5rem;" role="status" aria-live="polite"></div>
+          <div id="aliases-list"></div>
         </section>
 
         <section class="card">
@@ -77,6 +121,12 @@ export class OtrSettings extends OtrElement {
     this.glossaryInput = this.$<HTMLTextAreaElement>('#glossary-input');
     this.glossaryCountEl = this.$('#glossary-count');
     this.saveGlossaryBtn = this.$<HTMLButtonElement>('#btn-save-glossary');
+    this.aliasesCountEl = this.$('#aliases-count');
+    this.saveAliasesBtn = this.$<HTMLButtonElement>('#btn-save-aliases');
+    this.aliasesListEl = this.$('#aliases-list');
+    this.watchlistCountEl = this.$('#watchlist-count');
+    this.saveWatchlistBtn = this.$<HTMLButtonElement>('#btn-save-watchlist');
+    this.watchlistListEl = this.$('#watchlist-list');
     this.saveStationsBtn = this.$<HTMLButtonElement>('#btn-save-stations');
     this.stationListEl = this.$('#station-list');
   }
@@ -92,7 +142,7 @@ export class OtrSettings extends OtrElement {
         const res = await importSettingsYAML(text);
         this.setFeedback(
           '#global-feedback',
-          `Imported ${res.stations} station(s) and ${res.glossary} glossary term(s). Recorders reloaded.`,
+          `Imported ${res.stations} station(s), ${res.glossary} glossary term(s), ${res.aliases ?? 0} alias rule(s), and ${res.watchlist ?? 0} watchlist rule(s). Recorders reloaded.`,
         );
         await this.load();
       } catch (err) {
@@ -122,6 +172,82 @@ export class OtrSettings extends OtrElement {
       } catch (err) {
         this.setFeedback('#glossary-feedback', `Save failed: ${(err as Error).message}`, true);
       }
+    });
+
+    this.$('#btn-add-alias').addEventListener('click', () => {
+      this.aliases.push({ canonical: '', entity_type: '', aliases: [] });
+      this.aliasesDirty = true;
+      this.syncDirtyUI();
+      this.renderAliases();
+    });
+
+    this.saveAliasesBtn.addEventListener('click', async () => {
+      try {
+        const res = await saveAliases(this.aliases);
+        this.aliases = res.aliases || [];
+        this.aliasesDirty = false;
+        this.renderAliases();
+        this.syncDirtyUI();
+        this.setFeedback('#aliases-feedback', `Saved ${res.count} search alias rule(s).`);
+      } catch (err) {
+        this.setFeedback('#aliases-feedback', `Save failed: ${(err as Error).message}`, true);
+      }
+    });
+
+    const onAliasEdit = (e: Event) => this.syncAliasFromEvent(e);
+    this.aliasesListEl.addEventListener('input', onAliasEdit);
+    this.aliasesListEl.addEventListener('change', onAliasEdit);
+    this.aliasesListEl.addEventListener('click', (e) => {
+      const rm = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(
+        '[data-remove-alias]',
+      );
+      if (!rm) return;
+      this.aliases.splice(Number(rm.dataset.removeAlias), 1);
+      this.aliasesDirty = true;
+      this.syncDirtyUI();
+      this.renderAliases();
+    });
+
+    this.$('#btn-add-watchlist').addEventListener('click', () => {
+      this.watchlist.push({
+        id: '',
+        name: '',
+        terms: [],
+        station_ids: [],
+        enabled: true,
+        email_enabled: true,
+        cooldown_minutes: 30,
+      });
+      this.watchlistDirty = true;
+      this.syncDirtyUI();
+      this.renderWatchlist();
+    });
+
+    this.saveWatchlistBtn.addEventListener('click', async () => {
+      try {
+        const res = await saveWatchlist(this.watchlist);
+        this.watchlist = res.watchlist || [];
+        this.watchlistDirty = false;
+        this.renderWatchlist();
+        this.syncDirtyUI();
+        this.setFeedback('#watchlist-feedback', `Saved ${res.count} watchlist alert rule(s).`);
+      } catch (err) {
+        this.setFeedback('#watchlist-feedback', `Save failed: ${(err as Error).message}`, true);
+      }
+    });
+
+    const onWatchEdit = (e: Event) => this.syncWatchlistFromEvent(e);
+    this.watchlistListEl.addEventListener('input', onWatchEdit);
+    this.watchlistListEl.addEventListener('change', onWatchEdit);
+    this.watchlistListEl.addEventListener('click', (e) => {
+      const rm = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(
+        '[data-remove-watchlist]',
+      );
+      if (!rm) return;
+      this.watchlist.splice(Number(rm.dataset.removeWatchlist), 1);
+      this.watchlistDirty = true;
+      this.syncDirtyUI();
+      this.renderWatchlist();
     });
 
     this.$('#btn-add-station').addEventListener('click', () => {
@@ -216,7 +342,7 @@ export class OtrSettings extends OtrElement {
     window.addEventListener(
       'beforeunload',
       (e) => {
-        if (this.stationsDirty || this.glossaryDirty) {
+        if (this.stationsDirty || this.glossaryDirty || this.aliasesDirty || this.watchlistDirty) {
           e.preventDefault();
         }
       },
@@ -345,8 +471,82 @@ export class OtrSettings extends OtrElement {
     });
   }
 
+  private syncAliasFromEvent(e: Event): void {
+    const el = e.target as HTMLInputElement | HTMLSelectElement | null;
+    const field = el?.dataset.af;
+    if (!el || !field) return;
+    const row = el.closest<HTMLTableRowElement>('tr[data-alias-row]');
+    if (!row) return;
+    const item = this.aliases[Number(row.dataset.aliasRow)];
+    if (!item) return;
+
+    switch (field) {
+      case 'canonical':
+        item.canonical = el.value;
+        break;
+      case 'entity_type':
+        item.entity_type = el.value as '' | 'PERSON' | 'ORG';
+        break;
+      case 'aliases':
+        item.aliases = el.value
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+        break;
+    }
+    if (!this.aliasesDirty) {
+      this.aliasesDirty = true;
+      this.syncDirtyUI();
+    }
+  }
+
+  private syncWatchlistFromEvent(e: Event): void {
+    const el = e.target as HTMLInputElement | null;
+    const field = el?.dataset.wf;
+    if (!el || !field) return;
+    const row = el.closest<HTMLTableRowElement>('tr[data-watch-row]');
+    if (!row) return;
+    const item = this.watchlist[Number(row.dataset.watchRow)];
+    if (!item) return;
+
+    switch (field) {
+      case 'name':
+        item.name = el.value;
+        break;
+      case 'terms':
+        item.terms = el.value
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+        break;
+      case 'station_ids':
+        item.station_ids = el.value
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+        break;
+      case 'cooldown_minutes': {
+        const n = Number(el.value);
+        item.cooldown_minutes = Number.isFinite(n) && n > 0 ? Math.round(n) : 30;
+        break;
+      }
+      case 'enabled':
+        item.enabled = el.checked;
+        break;
+      case 'email_enabled':
+        item.email_enabled = el.checked;
+        break;
+    }
+    if (!this.watchlistDirty) {
+      this.watchlistDirty = true;
+      this.syncDirtyUI();
+    }
+  }
+
   private syncDirtyUI(): void {
     this.saveGlossaryBtn.textContent = this.glossaryDirty ? 'Save Glossary *' : 'Save Glossary';
+    this.saveAliasesBtn.textContent = this.aliasesDirty ? 'Save Aliases *' : 'Save Aliases';
+    this.saveWatchlistBtn.textContent = this.watchlistDirty ? 'Save Watchlist *' : 'Save Watchlist';
     this.saveStationsBtn.textContent = this.stationsDirty
       ? 'Save & Reload Recorders *'
       : 'Save & Reload Recorders';
@@ -365,10 +565,28 @@ export class OtrSettings extends OtrElement {
         shows: (s.shows || []).map((sh) => ({ ...sh, record: sh.record !== false })),
       }));
       this.glossary = data.glossary || [];
+      this.aliases = (data.aliases || []).map((a) => ({
+        canonical: a.canonical || '',
+        entity_type: a.entity_type || '',
+        aliases: [...(a.aliases || [])],
+      }));
+      this.watchlist = (data.watchlist || []).map((w) => ({
+        id: w.id || '',
+        name: w.name || '',
+        terms: [...(w.terms || [])],
+        station_ids: [...(w.station_ids || [])],
+        enabled: w.enabled !== false,
+        email_enabled: w.email_enabled !== false,
+        cooldown_minutes: w.cooldown_minutes || 30,
+      }));
       this.stationsDirty = false;
       this.glossaryDirty = false;
+      this.aliasesDirty = false;
+      this.watchlistDirty = false;
       this.syncDirtyUI();
       this.renderGlossary();
+      this.renderAliases();
+      this.renderWatchlist();
       this.renderStations();
     } catch (err) {
       if (signal.aborted || isAbortError(err)) return;
@@ -390,6 +608,88 @@ export class OtrSettings extends OtrElement {
   private renderGlossary(): void {
     this.glossaryInput.value = this.glossary.join('\n');
     this.glossaryCountEl.textContent = `${this.glossary.length} term${this.glossary.length === 1 ? '' : 's'}`;
+  }
+
+  private renderAliases(): void {
+    this.aliasesCountEl.textContent = `${this.aliases.length} rule${this.aliases.length === 1 ? '' : 's'}`;
+    if (this.aliases.length === 0) {
+      this.aliasesListEl.innerHTML = `<p class="meta" style="margin:0;">No alias rules configured yet. Example: <code>Hydro-Québec</code> → <code>HQ, Hydro, Hydro Québec</code>.</p>`;
+      return;
+    }
+
+    this.aliasesListEl.innerHTML = `
+      <table class="rules-table">
+        <thead>
+          <tr>
+            <th>Canonical Name</th>
+            <th class="col-type">Type</th>
+            <th>Aliases (comma-separated)</th>
+            <th class="col-act"></th>
+          </tr>
+        </thead>
+        <tbody>
+          ${this.aliases
+            .map(
+              (a, idx) => `
+            <tr data-alias-row="${idx}">
+              <td><input type="text" data-af="canonical" value="${esc(a.canonical)}" placeholder="Hydro-Québec" aria-label="Canonical name" /></td>
+              <td class="col-type">
+                <select data-af="entity_type" aria-label="Entity type">
+                  <option value="" ${!a.entity_type ? 'selected' : ''}>Auto</option>
+                  <option value="PERSON" ${a.entity_type === 'PERSON' ? 'selected' : ''}>Person</option>
+                  <option value="ORG" ${a.entity_type === 'ORG' ? 'selected' : ''}>Org</option>
+                </select>
+              </td>
+              <td><input type="text" data-af="aliases" value="${esc((a.aliases || []).join(', '))}" placeholder="HQ, Hydro, Hydro Québec" aria-label="Aliases" /></td>
+              <td class="col-act"><button type="button" class="btn sm danger" data-remove-alias="${idx}" title="Remove alias" aria-label="Remove alias">${iconTrash}</button></td>
+            </tr>
+          `,
+            )
+            .join('')}
+        </tbody>
+      </table>
+    `;
+  }
+
+  private renderWatchlist(): void {
+    this.watchlistCountEl.textContent = `${this.watchlist.length} rule${this.watchlist.length === 1 ? '' : 's'}`;
+    if (this.watchlist.length === 0) {
+      this.watchlistListEl.innerHTML = `<p class="meta" style="margin:0;">No watchlist rules yet. Add a rule to monitor tracked names or topics across broadcasts.</p>`;
+      return;
+    }
+
+    this.watchlistListEl.innerHTML = `
+      <table class="rules-table">
+        <thead>
+          <tr>
+            <th>Rule Name</th>
+            <th>Match Terms (comma-separated)</th>
+            <th>Stations (blank = all)</th>
+            <th class="col-num">Cooldown (m)</th>
+            <th class="col-check">On</th>
+            <th class="col-check">Email</th>
+            <th class="col-act"></th>
+          </tr>
+        </thead>
+        <tbody>
+          ${this.watchlist
+            .map(
+              (w, idx) => `
+            <tr data-watch-row="${idx}">
+              <td><input type="text" data-wf="name" value="${esc(w.name)}" placeholder="Hydro-Québec" aria-label="Rule name" /></td>
+              <td><input type="text" data-wf="terms" value="${esc((w.terms || []).join(', '))}" placeholder="Hydro-Québec, panne" aria-label="Match terms" /></td>
+              <td><input type="text" data-wf="station_ids" value="${esc((w.station_ids || []).join(', '))}" placeholder="All stations" aria-label="Station IDs" /></td>
+              <td class="col-num"><input type="number" min="1" max="1440" data-wf="cooldown_minutes" value="${w.cooldown_minutes || 30}" aria-label="Cooldown minutes" /></td>
+              <td class="col-check"><input type="checkbox" data-wf="enabled" ${w.enabled ? 'checked' : ''} aria-label="Rule enabled" /></td>
+              <td class="col-check"><input type="checkbox" data-wf="email_enabled" ${w.email_enabled ? 'checked' : ''} aria-label="Email enabled" /></td>
+              <td class="col-act"><button type="button" class="btn sm danger" data-remove-watchlist="${idx}" title="Remove rule" aria-label="Remove rule">${iconTrash}</button></td>
+            </tr>
+          `,
+            )
+            .join('')}
+        </tbody>
+      </table>
+    `;
   }
 
   private renderStations(): void {

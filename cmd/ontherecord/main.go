@@ -147,6 +147,48 @@ func runServe(args []string) int {
 			logger.Info("seeded whisper glossary from config.yaml", "terms", len(cfg.Glossary))
 		}
 	}
+	if existingAliases, aErr := st.ListSearchAliases(initCtx); aErr == nil && len(existingAliases) == 0 && len(cfg.Aliases) > 0 {
+		seedAliases := make([]store.SearchAlias, 0, len(cfg.Aliases))
+		for _, a := range cfg.Aliases {
+			seedAliases = append(seedAliases, store.SearchAlias{
+				Canonical:  a.Canonical,
+				EntityType: a.EntityType,
+				Aliases:    a.Aliases,
+			})
+		}
+		if err := st.ReplaceSearchAliases(initCtx, seedAliases); err != nil {
+			logger.Warn("failed to seed initial search aliases", "err", err)
+		} else {
+			logger.Info("seeded search aliases from config.yaml", "count", len(seedAliases))
+		}
+	}
+	if existingRules, wErr := st.ListWatchlistRules(initCtx); wErr == nil && len(existingRules) == 0 && len(cfg.Watchlist) > 0 {
+		seedRules := make([]store.WatchlistRule, 0, len(cfg.Watchlist))
+		for _, r := range cfg.Watchlist {
+			en := true
+			if r.Enabled != nil {
+				en = *r.Enabled
+			}
+			em := true
+			if r.EmailEnabled != nil {
+				em = *r.EmailEnabled
+			}
+			seedRules = append(seedRules, store.WatchlistRule{
+				ID:              r.ID,
+				Name:            r.Name,
+				Terms:           r.Terms,
+				StationIDs:      r.StationIDs,
+				Enabled:         en,
+				EmailEnabled:    em,
+				CooldownMinutes: r.CooldownMinutes,
+			})
+		}
+		if err := st.ReplaceWatchlistRules(initCtx, seedRules); err != nil {
+			logger.Warn("failed to seed initial watchlist rules", "err", err)
+		} else {
+			logger.Info("seeded watchlist rules from config.yaml", "count", len(seedRules))
+		}
+	}
 
 	logger.Info("starting ontherecord",
 		"version", version,
@@ -159,13 +201,18 @@ func runServe(args []string) int {
 	)
 
 	var (
-		sweeper *storage.RetentionSweeper
-		recMgr  *recorder.Manager
-		handler http.Handler
+		alertMgr *alerts.Manager
+		sweeper  *storage.RetentionSweeper
+		recMgr   *recorder.Manager
+		webSrv   *web.Server
+		handler  http.Handler
 	)
 
+	if runRecorder || runWeb {
+		alertMgr = alerts.NewManager(cfg.Alerts, st, nil, logger)
+	}
+
 	if runRecorder {
-		alertMgr := alerts.NewManager(cfg.Alerts, st, nil, logger)
 		sweeper = storage.NewRetentionSweeper(
 			backend, st,
 			cfg.SoftCapBytes(), cfg.LowWatermarkBytes(),
@@ -176,12 +223,14 @@ func runServe(args []string) int {
 	}
 
 	if runWeb {
-		webSrv, err := web.NewServer(cfg, st, backend, logger)
+		var err error
+		webSrv, err = web.NewServer(cfg, st, backend, logger)
 		if err != nil {
 			logger.Error("failed to initialize web server", "err", err)
 			return 1
 		}
 		webSrv.SetReadOnlyStorage(!runRecorder)
+		webSrv.SetAlertManager(alertMgr)
 		if recMgr != nil {
 			webSrv.SetStationsReloadCallback(recMgr.ApplyStations)
 		}
@@ -212,6 +261,14 @@ func runServe(args []string) int {
 		go func() {
 			defer wg.Done()
 			recMgr.Run(ctx, stations)
+		}()
+	}
+
+	if runWeb && webSrv != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			webSrv.BackfillRecentEntitiesIfEmpty(ctx, 7)
 		}()
 	}
 

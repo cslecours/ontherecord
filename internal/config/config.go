@@ -25,21 +25,40 @@ const (
 
 // Config is the top-level declarative configuration for ontherecord serve.
 type Config struct {
-	Timezone string         `yaml:"timezone"`
-	Server   ServerConfig   `yaml:"server"`
-	Storage  StorageConfig  `yaml:"storage"`
-	Database DatabaseConfig `yaml:"database"`
-	Encoding EncodingConfig `yaml:"encoding"`
-	Worker   WorkerConfig   `yaml:"worker"`
-	Alerts   AlertsConfig   `yaml:"alerts"`
-	Stations []Station      `yaml:"stations"`
-	Glossary []string       `yaml:"glossary,omitempty"`
+	Timezone  string              `yaml:"timezone"`
+	Server    ServerConfig        `yaml:"server"`
+	Storage   StorageConfig       `yaml:"storage"`
+	Database  DatabaseConfig      `yaml:"database"`
+	Encoding  EncodingConfig      `yaml:"encoding"`
+	Worker    WorkerConfig        `yaml:"worker"`
+	Alerts    AlertsConfig        `yaml:"alerts"`
+	Stations  []Station           `yaml:"stations"`
+	Glossary  []string            `yaml:"glossary,omitempty"`
+	Aliases   []SeedSearchAlias   `yaml:"aliases,omitempty"`
+	Watchlist []SeedWatchlistRule `yaml:"watchlist,omitempty"`
 
 	Location *time.Location `yaml:"-"`
 }
 
 type ServerConfig struct {
 	ListenAddr string `yaml:"listen_addr"`
+	PublicURL  string `yaml:"public_url,omitempty"`
+}
+
+type SeedSearchAlias struct {
+	Canonical  string   `yaml:"canonical"`
+	EntityType string   `yaml:"entity_type,omitempty"`
+	Aliases    []string `yaml:"aliases"`
+}
+
+type SeedWatchlistRule struct {
+	ID              string   `yaml:"id,omitempty"`
+	Name            string   `yaml:"name"`
+	Terms           []string `yaml:"terms"`
+	StationIDs      []string `yaml:"station_ids,omitempty"`
+	Enabled         *bool    `yaml:"enabled,omitempty"`
+	EmailEnabled    *bool    `yaml:"email_enabled,omitempty"`
+	CooldownMinutes int      `yaml:"cooldown_minutes,omitempty"`
 }
 
 type StorageConfig struct {
@@ -180,6 +199,7 @@ func (c *Config) applyDefaults() {
 	if strings.TrimSpace(c.Server.ListenAddr) == "" {
 		c.Server.ListenAddr = ":8080"
 	}
+	c.Server.PublicURL = strings.TrimRight(strings.TrimSpace(c.Server.PublicURL), "/")
 	if strings.TrimSpace(c.Storage.Backend) == "" {
 		c.Storage.Backend = "local"
 	}

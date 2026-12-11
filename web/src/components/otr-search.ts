@@ -16,6 +16,7 @@ export class OtrSearch extends OtrElement {
   private stationNames = new Map<string, string>();
   private timezone = 'UTC';
   private hits: SearchHit[] = [];
+  private expandedTerms: string[] = [];
   private lastQuery = '';
   private offset = 0;
   private hasMore = false;
@@ -25,6 +26,7 @@ export class OtrSearch extends OtrElement {
   private stationSelect!: HTMLSelectElement;
   private fromInput!: HTMLInputElement;
   private toInput!: HTMLInputElement;
+  private aliasBarEl!: HTMLElement;
   private errEl!: HTMLElement;
   private summaryEl!: HTMLElement;
   private resultsEl!: HTMLElement;
@@ -46,6 +48,7 @@ export class OtrSearch extends OtrElement {
             <input type="date" id="to" title="To date" />
             <button type="submit" class="btn primary">${iconSearch} Search</button>
           </form>
+          <div id="alias-bar" class="alias-bar hidden" aria-live="polite"></div>
           <div id="search-error" class="err" style="margin-top:0.5rem;" role="status" aria-live="polite"></div>
         </section>
 
@@ -61,6 +64,7 @@ export class OtrSearch extends OtrElement {
     this.stationSelect = this.$<HTMLSelectElement>('#station');
     this.fromInput = this.$<HTMLInputElement>('#from');
     this.toInput = this.$<HTMLInputElement>('#to');
+    this.aliasBarEl = this.$('#alias-bar');
     this.errEl = this.$('#search-error');
     this.summaryEl = this.$('#summary');
     this.resultsEl = this.$('#results');
@@ -166,6 +170,7 @@ export class OtrSearch extends OtrElement {
 
     if (!q) {
       this.hits = [];
+      this.expandedTerms = [];
       this.lastQuery = '';
       this.hasMore = false;
       this.syncURL();
@@ -176,6 +181,7 @@ export class OtrSearch extends OtrElement {
     if (!append) {
       this.offset = 0;
       this.hits = [];
+      this.expandedTerms = [];
       this.syncURL();
     }
 
@@ -198,6 +204,7 @@ export class OtrSearch extends OtrElement {
       );
       if (signal.aborted) return;
       this.timezone = res.timezone || this.timezone;
+      this.expandedTerms = res.expanded_terms || [];
       this.hits = append ? [...this.hits, ...res.hits] : res.hits;
       this.hasMore = res.hits.length === PAGE_SIZE;
       this.offset += res.hits.length;
@@ -213,6 +220,16 @@ export class OtrSearch extends OtrElement {
   }
 
   private renderResults(): void {
+    if (this.expandedTerms.length > 0 && this.lastQuery) {
+      this.aliasBarEl.classList.remove('hidden');
+      this.aliasBarEl.innerHTML =
+        `<span>Also matching aliases:</span>` +
+        this.expandedTerms.map((t) => `<span class="badge blue">${esc(t)}</span>`).join('');
+    } else {
+      this.aliasBarEl.classList.add('hidden');
+      this.aliasBarEl.innerHTML = '';
+    }
+
     if (this.loading && this.hits.length === 0) {
       this.summaryEl.textContent = `Searching for "${this.lastQuery}"…`;
       this.resultsEl.innerHTML = '';

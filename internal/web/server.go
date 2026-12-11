@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cslecours/ontherecord/internal/alerts"
 	"github.com/cslecours/ontherecord/internal/config"
 	"github.com/cslecours/ontherecord/internal/storage"
 	"github.com/cslecours/ontherecord/internal/store"
@@ -37,6 +38,7 @@ type Server struct {
 	fileServer       http.Handler
 	handler          http.Handler
 	onStationsReload func([]config.Station)
+	alertMgr         *alerts.Manager
 	readOnlyStorage  bool
 }
 
@@ -71,6 +73,11 @@ func (s *Server) SetStationsReloadCallback(fn func([]config.Station)) {
 	s.onStationsReload = fn
 }
 
+// SetAlertManager attaches an alerts.Manager for watchlist SMTPS notifications.
+func (s *Server) SetAlertManager(mgr *alerts.Manager) {
+	s.alertMgr = mgr
+}
+
 // SetReadOnlyStorage configures /healthz to verify storage readability without writing
 // a staging probe file (used by --role=web containers mounting /audio read-only).
 func (s *Server) SetReadOnlyStorage(readOnly bool) {
@@ -92,12 +99,20 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/jobs/retry-failed", s.handleAPIRetryFailedJobs)
 	s.mux.HandleFunc("POST /api/jobs/{id}/retry", s.handleAPIRetryJob)
 
-	// DB-backed Settings (Option 1B)
+	// DB-backed Settings
 	s.mux.HandleFunc("GET /api/settings", s.handleAPIGetSettings)
 	s.mux.HandleFunc("PUT /api/settings/stations", s.handleAPIPutStations)
 	s.mux.HandleFunc("PUT /api/settings/glossary", s.handleAPIPutGlossary)
+	s.mux.HandleFunc("PUT /api/settings/aliases", s.handleAPIPutAliases)
+	s.mux.HandleFunc("PUT /api/settings/watchlist", s.handleAPIPutWatchlist)
 	s.mux.HandleFunc("GET /api/settings/export.yaml", s.handleAPIExportSettingsYAML)
 	s.mux.HandleFunc("POST /api/settings/import", s.handleAPIImportSettingsYAML)
+
+	// Milestone 3A: Mentions & Watchlist Hit Feed
+	s.mux.HandleFunc("GET /api/mentions", s.handleAPIMentions)
+	s.mux.HandleFunc("GET /api/mentions/occurrences", s.handleAPIMentionOccurrences)
+	s.mux.HandleFunc("GET /api/watchlist/hits", s.handleAPIWatchlistHits)
+	s.mux.HandleFunc("POST /api/mentions/reindex", s.handleAPIMentionsReindex)
 
 	// Pull-based Transcription Worker API
 	s.mux.HandleFunc("POST /api/worker/claim", s.handleWorkerClaim)

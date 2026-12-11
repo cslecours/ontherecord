@@ -93,6 +93,30 @@ textarea.glossary-box {
 .shows-table td {
   padding: var(--space-1-5);
 }
+.rules-table input[type="text"],
+.rules-table input[type="number"],
+.rules-table select {
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--font-size-sm);
+}
+.rules-table th,
+.rules-table td {
+  padding: var(--space-1-5);
+}
+.rules-table .col-num {
+  width: 96px;
+}
+.rules-table .col-type {
+  width: 130px;
+}
+.rules-table .col-check {
+  width: 64px;
+  text-align: center;
+}
+.rules-table .col-act {
+  width: 44px;
+}
 input[type="file"] {
   display: none;
 }

@@ -8,8 +8,9 @@ Lightweight, self-hosted radio stream archiver, continuous DVR player, clip expo
 - **Crash-safe atomic ingestion & stall watchdog:** Records into `/audio/.tmp/*.part.ogg`, flushes Ogg pages every 2s, detects silent output stalls, reconnects with capped backoff, and salvages partial chunks on restart or `SIGTERM`.
 - **Quota-managed storage (`StorageBackend`):** Stores chunks using deterministic S3-compatible object keys (`stations/<id>/<YYYY>/<MM>/<DD>/<ts>.ogg`) on local filesystem/ZFS with FIFO watermark pruning (`soft_cap_gb` -> `low_watermark_gb`) while preserving metadata and transcripts indefinitely.
 - **Continuous DVR Player & Quote-to-Clip Trimmer (`/listen`):** Zero-dependency Native Web Components UI featuring a 24h/zoomed timeline scrubber, gapless cross-chunk dual-`<audio>` playback, playback speed controls, live wall-clock readout, synced clickable transcript with `[In]`/`[Out]` quote snapping, and `.ogg`/`.mp3` clip export (`GET /api/clip`).
-- **Accent-Insensitive & Fuzzy Transcript Search (`/search`):** Powered by PostgreSQL 18 (`unaccent`, French `tsvector` FTS, and `pg_trgm` trigram similarity), finding mentions of people, topics, or quotes even with missing accents or slight spelling variations — and jumping straight into playback with 3s of lead-in context.
-- **DB-Backed Live Settings & YAML Backup (`/settings`):** Add/edit stations, show schedules, and Whisper proper-noun glossaries directly in the UI with instant zero-downtime recorder reload and 1-click YAML export/import.
+- **Accent-Insensitive, Fuzzy & Alias-Expanded Transcript Search (`/search`):** Powered by PostgreSQL 18 (`unaccent`, French `tsvector` FTS, `pg_trgm` trigram similarity, and configurable search alias rules), finding mentions of people, topics, or quotes even with missing accents, acronyms, or spelling variations — and jumping straight into playback with 3s of lead-in context.
+- **Mentioned Today & Watchlist Alerts (`/mentions`):** Pure-Go hybrid FR/EN entity extractor (`PERSON`/`ORG`, canonicalized via glossary & search aliases, with an optional worker-NER hook) powering a daily/multi-day mention leaderboard with timestamped drill-down playback, plus a persistent Watchlist Hit Feed and cooldown-deduplicated SMTPS email alerts with `/listen` deep links.
+- **DB-Backed Live Settings & YAML Backup (`/settings`):** Add/edit stations, show schedules, Whisper glossaries, search alias rules, and watchlist alert rules directly in the UI with instant zero-downtime recorder reload (`LISTEN/NOTIFY`) and 1-click YAML export/import.
 - **24/7 Idle-Aware Transcription Worker (`services/transcriber/`):** Decoupled pull-based worker running Silero VAD (ONNX) + Whisper with 10s cross-chunk boundary overlap, glossary prompting, and 15s live progress heartbeats. Supports three backends out of the box:
   - **OpenVINO (`openvino`, default in Docker):** `whisper-large-v3-turbo-int8-ov` on Intel iGPU (`/dev/dri`) at `nice 19` with VAD window packing, host CPU load gating (`MAX_LOAD_AVG`), and blackout windows.
   - **Apple Silicon (`mlx`, auto-detected on M-series Macs):** Native Metal GPU via `mlx-whisper` (`mlx-community/whisper-large-v3-turbo`) for draining backlogs in parallel.
@@ -35,12 +36,13 @@ cp config.example.yaml config.yaml
 
 Then open `http://127.0.0.1:8080`.
 
-### Migrating from SQLite to PostgreSQL 18
+### Local Development with PostgreSQL 18
 
-Set `database.driver: "postgres"` and leave `database.path: "/data/ontherecord.db"` pointing to your existing SQLite database. On first startup against an empty PostgreSQL database, `ontherecord serve` automatically imports all existing chunks, station state, and alert history idempotently. You can also trigger migration manually:
+`ontherecord` uses PostgreSQL 18 as its single database backend (with `unaccent`, `pg_trgm`, French FTS, `FOR UPDATE SKIP LOCKED`, and `LISTEN/NOTIFY`). Run the full local dev stack with:
 
 ```bash
-ontherecord import-sqlite --config /etc/ontherecord/config.yaml --sqlite /data/ontherecord.db
+cp config.example.yaml config.yaml
+docker compose up --build
 ```
 
 ### Running Extra GPU Workers (Backlog Burst / Offload)
@@ -96,4 +98,5 @@ You can also pass a batch file via `--file streams.txt` (see `streams.example.tx
 - **Phase 0 (Done):** Pure-Go stream probe CLI.
 - **Milestone 1 (Done):** Scheduled `ffmpeg` -> Opus recorder daemon, SQLite (WAL), 500 GB watermark retention, SMTPS alerts, continuous DVR timeline player + clip trimmer (Native Web Components), hardened Dockerfile + Trivy-gated GHCR CI.
 - **Milestone 2 (Done):** PostgreSQL 18 (`unaccent` + `pg_trgm` + French FTS), DB-backed Settings UI with live recorder reload + YAML backup, pull-based worker API, 24/7 idle-aware OpenVINO GPU + Silero VAD transcriber container, Apple MLX & `whisper-server` burst-worker backends, live `/jobs` dashboard with throughput/ETA/retries, `/search` UI, and synced transcript with quote-to-clip snapping.
-- **Milestone 3 (Planned):** Optional S3/R2 cold-tier `StorageBackend`, lightweight NER (`PERSON`/`ORG`) with a "Mentioned Today" view, search alias rules, and SMTPS watchlist alerts for tracked names/topics.
+- **Milestone 3A (Done):** PostgreSQL 18-only backend + CI integration tests, search alias rules with query expansion, pure-Go hybrid FR/EN NER (`PERSON`/`ORG`) with `/mentions` ("Mentioned Today") leaderboard & drill-down playback, and watchlist hit feed + cooldown-deduplicated SMTPS alerts.
+- **Milestone 3B (Planned):** Optional S3/R2 cold-tier `StorageBackend` with hot-to-cold lifecycle tiering.

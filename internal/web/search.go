@@ -7,14 +7,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cslecours/ontherecord/internal/intel"
 	"github.com/cslecours/ontherecord/internal/store"
 )
 
 type searchResponse struct {
-	Query    string            `json:"query"`
-	Timezone string            `json:"timezone"`
-	Count    int               `json:"count"`
-	Hits     []store.SearchHit `json:"hits"`
+	Query         string            `json:"query"`
+	ExpandedTerms []string          `json:"expanded_terms,omitempty"`
+	Timezone      string            `json:"timezone"`
+	Count         int               `json:"count"`
+	Hits          []store.SearchHit `json:"hits"`
 }
 
 func (s *Server) handleAPISearch(w http.ResponseWriter, r *http.Request) {
@@ -50,6 +52,15 @@ func (s *Server) handleAPISearch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var addedAliases []string
+	if queryStr != "" {
+		if aliases, err := s.store.ListSearchAliases(r.Context()); err == nil && len(aliases) > 0 {
+			allVariants, added := intel.ExpandQuery(queryStr, aliases)
+			filter.ExpandedQueries = allVariants
+			addedAliases = added
+		}
+	}
+
 	hits, err := s.store.SearchTranscripts(r.Context(), filter)
 	if err != nil {
 		http.Error(w, "search failed: "+err.Error(), http.StatusInternalServerError)
@@ -61,10 +72,11 @@ func (s *Server) handleAPISearch(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(searchResponse{
-		Query:    queryStr,
-		Timezone: s.cfg.Timezone,
-		Count:    len(hits),
-		Hits:     hits,
+		Query:         queryStr,
+		ExpandedTerms: addedAliases,
+		Timezone:      s.cfg.Timezone,
+		Count:         len(hits),
+		Hits:          hits,
 	})
 }
 
