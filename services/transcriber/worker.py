@@ -94,6 +94,7 @@ class WorkerConfig:
         )
 
         self.poll_sec = float(os.getenv("POLL_INTERVAL_SEC", "5" if is_remote_or_mac else "20"))
+        self.ping_interval_sec = max(10.0, float(os.getenv("PING_INTERVAL_SEC", "60")))
         self.lease_minutes = int(os.getenv("LEASE_MINUTES", "30"))
         self.max_load_avg = float(os.getenv("MAX_LOAD_AVG", "0" if is_remote_or_mac else "2.5"))
         self.overlap_sec = float(os.getenv("OVERLAP_SEC", "10"))
@@ -157,14 +158,40 @@ def in_blackout_window(spec: str, tz_name: str, now: Optional[datetime] = None) 
     return False
 
 
-def host_load_too_high(max_load: float) -> Tuple[bool, float]:
-    if max_load <= 0:
-        return False, 0.0
+def current_host_load() -> float:
     try:
         _, load5, _ = os.getloadavg()
-        return load5 > max_load, load5
+        return round(float(load5), 2)
     except (AttributeError, OSError):
-        return False, 0.0
+        return 0.0
+
+
+def host_load_too_high(max_load: float) -> Tuple[bool, float]:
+    load5 = current_host_load()
+    if max_load <= 0:
+        return False, load5
+    return load5 > max_load, load5
+
+
+def build_presence_payload(
+    cfg: WorkerConfig,
+    state: str,
+    detail: str = "",
+    current_chunk_id: str = "",
+    host_load: Optional[float] = None,
+) -> Dict[str, Any]:
+    load_val = current_host_load() if host_load is None else round(float(host_load), 2)
+    return {
+        "worker_id": cfg.worker_id,
+        "backend": cfg.backend,
+        "model_id": cfg.model_id,
+        "device": cfg.device,
+        "state": state,
+        "state_detail": detail[:200],
+        "current_chunk_id": current_chunk_id if state == "working" else "",
+        "host_load": max(0.0, load_val),
+        "drain_only": cfg.drain_only,
+    }
 
 
 def f32_to_wav_bytes(samples: np.ndarray) -> bytes:
@@ -236,6 +263,45 @@ class TranscriberWorker:
         self.mlx_whisper: Any = None
         self.mlx_model_dir: Optional[str] = None
         self.vad: Optional[SileroVAD] = None
+        self._last_ping_mono: float = 0.0
+        self._last_ping_key: Tuple[str, str, str] = ("", "", "")
+
+    def ping_presence(
+        self,
+        state: str,
+        detail: str = "",
+        current_chunk_id: str = "",
+        host_load: Optional[float] = None,
+        force: bool = False,
+    ) -> bool:
+        now = time.monotonic()
+        key = (state, detail, current_chunk_id if state == "working" else "")
+        if (
+            not force
+            and key == self._last_ping_key
+            and (now - self._last_ping_mono) < self.cfg.ping_interval_sec
+        ):
+            return False
+        payload = build_presence_payload(
+            self.cfg,
+            state=state,
+            detail=detail,
+            current_chunk_id=current_chunk_id,
+            host_load=host_load,
+        )
+        try:
+            resp = self.session.post(
+                f"{self.cfg.api_url}/api/worker/ping",
+                json=payload,
+                timeout=10,
+            )
+            resp.raise_for_status()
+            self._last_ping_mono = now
+            self._last_ping_key = key
+            return True
+        except Exception as exc:
+            log.debug("Presence ping failed (state=%s): %s", state, exc)
+            return False
 
     def init_models(self) -> None:
         if self.cfg.backend == "openvino":
@@ -651,7 +717,9 @@ class TranscriberWorker:
             hb_done.set()
 
     def run(self) -> None:
+        self.ping_presence("starting", detail=f"loading {self.cfg.model_id}", force=True)
         self.init_models()
+        self.ping_presence("idle", force=True)
         log.info(
             "Worker %s polling %s (model=%s device=%s max_load=%.2f blackout=%r)",
             self.cfg.worker_id,
@@ -662,33 +730,59 @@ class TranscriberWorker:
             self.cfg.blackout_windows,
         )
 
-        while not self.stop_event.is_set():
-            if in_blackout_window(self.cfg.blackout_windows, self.cfg.timezone):
-                log.info("Inside blackout window (%s); sleeping %ss", self.cfg.blackout_windows, self.cfg.poll_sec)
-                self.stop_event.wait(self.cfg.poll_sec * 3)
-                continue
+        try:
+            while not self.stop_event.is_set():
+                if in_blackout_window(self.cfg.blackout_windows, self.cfg.timezone):
+                    self.ping_presence("blackout", detail=self.cfg.blackout_windows)
+                    log.info(
+                        "Inside blackout window (%s); sleeping %ss",
+                        self.cfg.blackout_windows,
+                        self.cfg.poll_sec,
+                    )
+                    self.stop_event.wait(self.cfg.poll_sec * 3)
+                    continue
 
-            busy, load5 = host_load_too_high(self.cfg.max_load_avg)
-            if busy:
-                log.info("Host load %.2f > max %.2f; yielding for %ss", load5, self.cfg.max_load_avg, self.cfg.poll_sec)
-                self.stop_event.wait(self.cfg.poll_sec)
-                continue
+                busy, load5 = host_load_too_high(self.cfg.max_load_avg)
+                if busy:
+                    self.ping_presence(
+                        "load_throttled",
+                        detail=f"load {load5:.2f} > {self.cfg.max_load_avg:.2f}",
+                        host_load=load5,
+                    )
+                    log.info(
+                        "Host load %.2f > max %.2f; yielding for %ss",
+                        load5,
+                        self.cfg.max_load_avg,
+                        self.cfg.poll_sec,
+                    )
+                    self.stop_event.wait(self.cfg.poll_sec)
+                    continue
 
-            try:
-                job = self.claim_job()
-            except Exception as exc:
-                log.warning("Failed to poll worker claim endpoint: %s", exc)
-                self.stop_event.wait(self.cfg.poll_sec)
-                continue
+                try:
+                    job = self.claim_job()
+                except Exception as exc:
+                    log.warning("Failed to poll worker claim endpoint: %s", exc)
+                    self.stop_event.wait(self.cfg.poll_sec)
+                    continue
 
-            if job is None:
-                if self.cfg.drain_only:
-                    log.info("Queue is empty and DRAIN_ONLY=true; exiting cleanly")
-                    break
-                self.stop_event.wait(self.cfg.poll_sec)
-                continue
+                if job is None:
+                    self.ping_presence("idle", host_load=load5)
+                    if self.cfg.drain_only:
+                        log.info("Queue is empty and DRAIN_ONLY=true; exiting cleanly")
+                        break
+                    self.stop_event.wait(self.cfg.poll_sec)
+                    continue
 
-            self.process_job(job)
+                self.ping_presence(
+                    "working",
+                    detail="claimed",
+                    current_chunk_id=job["chunk"]["id"],
+                    host_load=load5,
+                    force=True,
+                )
+                self.process_job(job)
+        finally:
+            self.ping_presence("stopped", force=True)
 
 
 def main() -> int:

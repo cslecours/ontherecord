@@ -40,6 +40,7 @@ type Server struct {
 	onStationsReload func([]config.Station)
 	alertMgr         *alerts.Manager
 	readOnlyStorage  bool
+	buildInfo        BuildInfo
 }
 
 func NewServer(cfg *config.Config, st store.Store, backend storage.Backend, log *slog.Logger) (*Server, error) {
@@ -61,6 +62,12 @@ func NewServer(cfg *config.Config, st store.Store, backend storage.Backend, log 
 		clipSem:    make(chan struct{}, maxConcurrentClipJobs),
 		distFS:     sub,
 		fileServer: http.FileServer(http.FS(sub)),
+		buildInfo: BuildInfo{
+			Version:   "dev",
+			Commit:    "none",
+			Role:      "all",
+			StartedAt: time.Now().UTC(),
+		},
 	}
 	s.renderClip = s.defaultClipRender
 	s.routes()
@@ -84,10 +91,21 @@ func (s *Server) SetReadOnlyStorage(readOnly bool) {
 	s.readOnlyStorage = readOnly
 }
 
+// SetBuildInfo sets static version/commit/role metadata exposed by GET /metrics.
+func (s *Server) SetBuildInfo(info BuildInfo) {
+	if info.StartedAt.IsZero() {
+		info.StartedAt = s.buildInfo.StartedAt
+	}
+	s.buildInfo = info
+}
+
 func (s *Server) Handler() http.Handler { return s.handler }
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
+	s.mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
+		NewMetricsHandler(s.cfg, s.store, s.buildInfo)(w, r)
+	})
 	s.mux.HandleFunc("GET /audio/{id}", s.handleAudioStream)
 	s.mux.HandleFunc("GET /api/status", s.handleAPIStatus)
 	s.mux.HandleFunc("GET /api/chunks", s.handleAPIChunks)
@@ -115,6 +133,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/mentions/reindex", s.handleAPIMentionsReindex)
 
 	// Pull-based Transcription Worker API
+	s.mux.HandleFunc("POST /api/worker/ping", s.handleWorkerPing)
 	s.mux.HandleFunc("POST /api/worker/claim", s.handleWorkerClaim)
 	s.mux.HandleFunc("POST /api/worker/chunks/{id}/heartbeat", s.handleWorkerHeartbeat)
 	s.mux.HandleFunc("POST /api/worker/chunks/{id}/transcript", s.handleWorkerSubmitTranscript)

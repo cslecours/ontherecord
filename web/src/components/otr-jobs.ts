@@ -1,4 +1,4 @@
-import { fetchJobs, type JobsResponse, retryFailedJobs, retryJob } from '../api';
+import { fetchJobs, type JobsResponse, retryFailedJobs, retryJob, type WorkerNode } from '../api';
 import { esc, navigateTo } from '../dom';
 import { iconPlay, iconRefresh } from '../icons';
 import { OtrElement } from '../lib/element';
@@ -76,6 +76,13 @@ export class OtrJobs extends OtrElement {
 
           <div class="bar"><div class="fill green" id="pipeline-fill" style="width:0%"></div></div>
           <div id="toast" class="toast" style="margin-top:0.55rem;display:none;" role="status" aria-live="polite"></div>
+        </section>
+
+        <section class="card" id="workers-card" style="display:none;">
+          <div class="head-row">
+            <h2>Workers (<span id="workers-count">0 online</span>)</h2>
+          </div>
+          <div id="workers-body"></div>
         </section>
 
         <section class="card" id="active-card" style="display:none;">
@@ -226,6 +233,37 @@ export class OtrJobs extends OtrElement {
     }
   }
 
+  private workerBadge(w: WorkerNode): { tone: string; label: string } {
+    if (!w.online) {
+      return { tone: 'muted', label: w.state === 'stopped' ? 'stopped' : 'offline' };
+    }
+    switch (w.state) {
+      case 'working':
+        return { tone: 'green', label: 'working' };
+      case 'idle':
+        return { tone: 'blue', label: 'idle' };
+      case 'starting':
+        return { tone: 'blue', label: 'starting' };
+      case 'blackout':
+        return { tone: 'amber', label: 'blackout' };
+      case 'load_throttled':
+        return { tone: 'amber', label: 'load throttled' };
+      default:
+        return { tone: 'muted', label: w.state || 'unknown' };
+    }
+  }
+
+  private formatRelativeAge(iso: string, nowMs: number): string {
+    const ms = Date.parse(iso);
+    if (Number.isNaN(ms)) return '—';
+    const sec = Math.max(0, Math.round((nowMs - ms) / 1000));
+    if (sec < 10) return 'just now';
+    if (sec < 60) return `${sec}s ago`;
+    if (sec < 3600) return `${Math.floor(sec / 60)}m ago`;
+    if (sec < 86400) return `${Math.floor(sec / 3600)}h ago`;
+    return `${Math.floor(sec / 86400)}d ago`;
+  }
+
   private statusBadge(status: string): string {
     switch (status) {
       case 'done':
@@ -301,7 +339,13 @@ export class OtrJobs extends OtrElement {
     const d = this.data;
     if (!d) return;
 
-    for (const id of ['#pipeline-card', '#active-card', '#stations-card', '#jobs-card']) {
+    for (const id of [
+      '#pipeline-card',
+      '#workers-card',
+      '#active-card',
+      '#stations-card',
+      '#jobs-card',
+    ]) {
       this.$(id).style.display = 'block';
     }
 
@@ -363,6 +407,45 @@ export class OtrJobs extends OtrElement {
 
     this.$('#pipeline-fill').style.width = `${donePct.toFixed(1)}%`;
     this.renderFeedback();
+
+    const workers = d.workers || [];
+    const onlineCount = workers.filter((w) => w.online).length;
+    this.$('#workers-count').textContent =
+      workers.length === 0 ? '0 seen' : `${onlineCount} online / ${workers.length}`;
+    this.$('#workers-body').innerHTML =
+      workers.length === 0
+        ? `<p class="meta" style="margin:0;">No transcription workers have checked in yet.</p>`
+        : `<div class="worker-grid">
+            ${workers
+              .map((w) => {
+                const b = this.workerBadge(w);
+                const hw = [w.backend, w.device].filter(Boolean).join(' · ') || 'worker';
+                const speed = w.last_speed_rt > 0 ? `${w.last_speed_rt.toFixed(2)}× RT` : '—';
+                const load = w.host_load > 0 ? w.host_load.toFixed(2) : '—';
+                const detail = w.state_detail ? esc(w.state_detail) : '';
+                return `
+                  <div class="worker-card ${w.online ? '' : 'offline'}">
+                    <div class="worker-top">
+                      <div class="worker-id-wrap">
+                        <strong class="worker-name">${esc(w.worker_id)}</strong>
+                        <span class="badge muted">${esc(hw)}</span>
+                        ${w.drain_only ? '<span class="badge blue">burst</span>' : ''}
+                      </div>
+                      <span class="badge ${b.tone}">${esc(b.label)}</span>
+                    </div>
+                    ${w.model_id ? `<div class="worker-model">${esc(w.model_id)}</div>` : ''}
+                    ${detail ? `<div class="worker-detail">${detail}</div>` : ''}
+                    <div class="worker-meta mono">
+                      <span>Done: <strong>${w.chunks_completed.toLocaleString()}</strong></span>
+                      <span>Last: <strong>${speed}</strong></span>
+                      <span>Load: <strong>${load}</strong></span>
+                      <span>Seen: ${esc(this.formatRelativeAge(w.last_seen_at_utc, nowMs))}</span>
+                    </div>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>`;
 
     this.$('#active-count').textContent = String(d.active.length);
     this.$('#active-body').innerHTML =

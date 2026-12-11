@@ -172,6 +172,27 @@ type JobFilter struct {
 	Offset    int
 }
 
+// WorkerOnlineTTL is the window within which a non-stopped worker is considered online.
+const WorkerOnlineTTL = 3 * time.Minute
+
+// WorkerNode tracks live presence and runtime telemetry for a transcription worker.
+type WorkerNode struct {
+	WorkerID        string    `json:"worker_id"`
+	Backend         string    `json:"backend,omitempty"`
+	ModelID         string    `json:"model_id,omitempty"`
+	Device          string    `json:"device,omitempty"`
+	State           string    `json:"state"` // starting | idle | working | blackout | load_throttled | stopped
+	StateDetail     string    `json:"state_detail,omitempty"`
+	CurrentChunkID  string    `json:"current_chunk_id,omitempty"`
+	HostLoad        float64   `json:"host_load"`
+	DrainOnly       bool      `json:"drain_only"`
+	ChunksCompleted int64     `json:"chunks_completed"`
+	LastSpeedRT     float64   `json:"last_speed_rt"`
+	StartedAtUTC    time.Time `json:"started_at_utc"`
+	LastSeenAtUTC   time.Time `json:"last_seen_at_utc"`
+	Online          bool      `json:"online"`
+}
+
 // SearchAlias maps a canonical entity/topic name to alternate spellings,
 // phonetic Whisper variants, or acronyms for search expansion and NER canonicalization.
 type SearchAlias struct {
@@ -325,6 +346,10 @@ type Store interface {
 	CountTranscriptEntities(ctx context.Context) (int64, error)
 	ReplaceChunkWatchlistHits(ctx context.Context, chunkID string, hits []WatchlistHit) error
 	ListWatchlistHits(ctx context.Context, filter WatchlistHitFilter) ([]WatchlistHit, error)
+
+	// Worker fleet presence
+	UpsertWorkerPresence(ctx context.Context, w WorkerNode, completedDelta int64) error
+	ListWorkers(ctx context.Context) ([]WorkerNode, error)
 }
 
 // StationChangeWatcher is optionally implemented by stores that support push

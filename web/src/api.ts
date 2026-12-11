@@ -86,10 +86,28 @@ export interface TranscriptionJob {
   error?: string;
 }
 
+export interface WorkerNode {
+  worker_id: string;
+  backend?: string;
+  model_id?: string;
+  device?: string;
+  state: string;
+  state_detail?: string;
+  current_chunk_id?: string;
+  host_load: number;
+  drain_only: boolean;
+  chunks_completed: number;
+  last_speed_rt: number;
+  started_at_utc: string;
+  last_seen_at_utc: string;
+  online: boolean;
+}
+
 export interface JobsResponse {
   timezone: string;
   now_utc: string;
   summary: TranscriptionStats;
+  workers: WorkerNode[];
   active: TranscriptionJob[];
   by_station: JobStationSummary[];
   jobs: TranscriptionJob[];

@@ -222,6 +222,13 @@ func runServe(args []string) int {
 		recMgr = recorder.NewManager(cfg, backend, st, alertMgr, logger)
 	}
 
+	buildInfo := web.BuildInfo{
+		Version:   version,
+		Commit:    commit,
+		Role:      role,
+		StartedAt: time.Now().UTC(),
+	}
+
 	if runWeb {
 		var err error
 		webSrv, err = web.NewServer(cfg, st, backend, logger)
@@ -231,12 +238,13 @@ func runServe(args []string) int {
 		}
 		webSrv.SetReadOnlyStorage(!runRecorder)
 		webSrv.SetAlertManager(alertMgr)
+		webSrv.SetBuildInfo(buildInfo)
 		if recMgr != nil {
 			webSrv.SetStationsReloadCallback(recMgr.ApplyStations)
 		}
 		handler = webSrv.Handler()
 	} else {
-		handler = newRecorderHealthHandler(cfg, st)
+		handler = newRecorderHealthHandler(cfg, st, buildInfo)
 	}
 
 	httpServer := &http.Server{
@@ -304,8 +312,9 @@ func runServe(args []string) int {
 	return 0
 }
 
-func newRecorderHealthHandler(cfg *config.Config, st store.Store) http.Handler {
+func newRecorderHealthHandler(cfg *config.Config, st store.Store, buildInfo web.BuildInfo) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /metrics", web.NewMetricsHandler(cfg, st, buildInfo))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()

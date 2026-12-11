@@ -91,6 +91,7 @@ func (p *PostgresStore) migrate(ctx context.Context) error {
 		{1, "migrations_pg/001_init.sql"},
 		{2, "migrations_pg/002_job_metrics.sql"},
 		{3, "migrations_pg/003_milestone3_intel.sql"},
+		{4, "migrations_pg/004_worker_presence.sql"},
 	}
 
 	for _, m := range migrations {
@@ -1167,4 +1168,96 @@ func scanPGChunk(r pgRowScanner) (AudioChunk, error) {
 		&c.IsPartial, &c.TranscriptStatus, &c.DeletedAtUTC,
 	)
 	return c, err
+}
+
+func (p *PostgresStore) UpsertWorkerPresence(ctx context.Context, w WorkerNode, completedDelta int64) error {
+	workerID := strings.TrimSpace(w.WorkerID)
+	if workerID == "" {
+		return nil
+	}
+	now := w.LastSeenAtUTC.UTC()
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	started := w.StartedAtUTC.UTC()
+	if started.IsZero() {
+		started = now
+	}
+	state := strings.TrimSpace(w.State)
+	if state == "" {
+		state = "idle"
+	}
+	initLoad := w.HostLoad
+	if initLoad < 0 {
+		initLoad = 0
+	}
+	if completedDelta < 0 {
+		completedDelta = 0
+	}
+	_, err := p.pool.Exec(ctx, `
+		INSERT INTO transcription_workers (
+			worker_id, backend, model_id, device, state, state_detail,
+			current_chunk_id, host_load, drain_only, chunks_completed,
+			last_speed_rt, started_at_utc, last_seen_at_utc
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+		ON CONFLICT (worker_id) DO UPDATE SET
+			backend = CASE WHEN EXCLUDED.backend <> '' THEN EXCLUDED.backend ELSE transcription_workers.backend END,
+			model_id = CASE WHEN EXCLUDED.model_id <> '' THEN EXCLUDED.model_id ELSE transcription_workers.model_id END,
+			device = CASE WHEN EXCLUDED.device <> '' THEN EXCLUDED.device ELSE transcription_workers.device END,
+			state = EXCLUDED.state,
+			state_detail = EXCLUDED.state_detail,
+			current_chunk_id = CASE WHEN EXCLUDED.state = 'working' THEN EXCLUDED.current_chunk_id ELSE '' END,
+			host_load = CASE WHEN $14 >= 0 THEN $14 ELSE transcription_workers.host_load END,
+			drain_only = CASE WHEN EXCLUDED.backend <> '' THEN EXCLUDED.drain_only ELSE transcription_workers.drain_only END,
+			chunks_completed = transcription_workers.chunks_completed + $10,
+			last_speed_rt = CASE WHEN EXCLUDED.last_speed_rt > 0 THEN EXCLUDED.last_speed_rt ELSE transcription_workers.last_speed_rt END,
+			started_at_utc = CASE WHEN EXCLUDED.state = 'starting' THEN EXCLUDED.started_at_utc ELSE transcription_workers.started_at_utc END,
+			last_seen_at_utc = EXCLUDED.last_seen_at_utc
+	`,
+		workerID,
+		strings.TrimSpace(w.Backend),
+		strings.TrimSpace(w.ModelID),
+		strings.TrimSpace(w.Device),
+		state,
+		strings.TrimSpace(w.StateDetail),
+		strings.TrimSpace(w.CurrentChunkID),
+		initLoad,
+		w.DrainOnly,
+		completedDelta,
+		w.LastSpeedRT,
+		started,
+		now,
+		w.HostLoad,
+	)
+	return err
+}
+
+func (p *PostgresStore) ListWorkers(ctx context.Context) ([]WorkerNode, error) {
+	rows, err := p.pool.Query(ctx, `
+		SELECT worker_id, backend, model_id, device, state, state_detail,
+		       current_chunk_id, host_load, drain_only, chunks_completed,
+		       last_speed_rt, started_at_utc, last_seen_at_utc
+		FROM transcription_workers
+		ORDER BY last_seen_at_utc DESC, worker_id ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	now := time.Now().UTC()
+	var out []WorkerNode
+	for rows.Next() {
+		var w WorkerNode
+		if err := rows.Scan(
+			&w.WorkerID, &w.Backend, &w.ModelID, &w.Device, &w.State, &w.StateDetail,
+			&w.CurrentChunkID, &w.HostLoad, &w.DrainOnly, &w.ChunksCompleted,
+			&w.LastSpeedRT, &w.StartedAtUTC, &w.LastSeenAtUTC,
+		); err != nil {
+			return nil, err
+		}
+		w.Online = w.State != "stopped" && now.Sub(w.LastSeenAtUTC) <= WorkerOnlineTTL
+		out = append(out, w)
+	}
+	return out, rows.Err()
 }

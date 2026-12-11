@@ -29,9 +29,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Check Python syntax & run unit tests
+      - name: Check Python syntax & run stdlib unit tests
         run: |
-          python3 -m py_compile services/transcriber/vad.py services/transcriber/filters.py services/transcriber/worker.py services/transcriber/bench.py
+          python3 -m py_compile services/transcriber/vad.py services/transcriber/filters.py services/transcriber/worker.py services/transcriber/bench.py services/transcriber/test_filters.py services/transcriber/test_vad.py services/transcriber/test_worker.py
           python3 -m unittest discover -s services/transcriber -p 'test_filters.py' -v
 
       - name: Set up Docker Buildx
@@ -46,6 +46,16 @@ jobs:
           no-cache: true
           load: true
           tags: ontherecord-transcriber:scan
+
+      - name: Verify transcriber runtime & run full Python unit tests inside built image
+        run: |
+          docker run --rm --entrypoint /opt/venv/bin/python3 ontherecord-transcriber:scan \
+            -c "import openvino, openvino_genai, onnxruntime, numpy, requests, subprocess; subprocess.run(['ffmpeg', '-version'], check=True, stdout=subprocess.DEVNULL); print('Runtime OK: openvino', openvino.__version__, 'ort', onnxruntime.__version__)"
+          docker run --rm --entrypoint /opt/venv/bin/python3 \
+            -v "${{ github.workspace }}/services/transcriber:/tests:ro" \
+            -e PYTHONPATH=/app \
+            ontherecord-transcriber:scan \
+            -m unittest discover -s /tests -p 'test_*.py' -v
 
       - name: Scan transcriber image with Trivy (CRITICAL, HIGH)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0

@@ -15,7 +15,8 @@ Lightweight, self-hosted radio stream archiver, continuous DVR player, clip expo
   - **OpenVINO (`openvino`, default in Docker):** `whisper-large-v3-turbo-int8-ov` on Intel iGPU (`/dev/dri`) at `nice 19` with VAD window packing, host CPU load gating (`MAX_LOAD_AVG`), and blackout windows.
   - **Apple Silicon (`mlx`, auto-detected on M-series Macs):** Native Metal GPU via `mlx-whisper` (`mlx-community/whisper-large-v3-turbo`) for draining backlogs in parallel.
   - **External Whisper HTTP Server (`whisper_server`):** Offloads inference to `whisper-server` (Vulkan/ROCm/CUDA on Windows or Linux) via `/inference` (`verbose_json`).
-- **Live Transcription Jobs Dashboard (`/jobs`):** Auto-refreshing view of active jobs (stage & progress bar), rolling `× RT` speed, pending audio backlog & catch-up ETA, per-station progress breakdown, error inspection, and 1-click chunk retry.
+- **Live Transcription Jobs & Worker Fleet Dashboard (`/jobs`):** Auto-refreshing view of connected workers (live `working`/`idle`/`blackout`/`load throttled` presence, backend/device, host load), active jobs (stage & progress bar), rolling `× RT` speed, pending audio backlog & catch-up ETA, per-station progress breakdown, error inspection, and 1-click chunk retry.
+- **Prometheus Metrics & Split-Role Production Stack (`/metrics`, `compose.prod.yaml`):** Zero-dependency OpenMetrics/Prometheus exposition on both `web` and `recorder` roles alongside a production split-role Compose reference and [operations runbook](docs/OPERATIONS.md).
 - **SMTPS outage & storage alerts:** Deduplicated stream-down, recovery, and storage-cap emails over Implicit TLS (`:465`), STARTTLS (`:587`), or plain SMTP.
 - **Stream soak-tester (`ontherecord probe`):** Pure-Go Icecast + HLS + `.pls`/`.m3u` soak-test CLI (zero external dependencies) for verifying live stream stability, bitrates, stalls, and CDN disconnects.
 
@@ -44,6 +45,8 @@ Then open `http://127.0.0.1:8080`.
 cp config.example.yaml config.yaml
 docker compose up --build
 ```
+
+For 24/7 split-role production deployments (`recorder` on `:recorder`, read-only `web` on `:latest`, optional Intel iGPU `transcriber`, Prometheus `/metrics`, and backups), see [compose.prod.yaml](compose.prod.yaml) and [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 ### Running Extra GPU Workers (Backlog Burst / Offload)
 

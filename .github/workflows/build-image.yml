@@ -58,10 +58,12 @@ jobs:
           npm test
           npm run build
 
-      - name: Run Go unit & PostgreSQL integration tests
+      - name: Run Go vet, unit & PostgreSQL integration tests
         env:
           TEST_POSTGRES_DSN: postgres://ontherecord:ontherecord@127.0.0.1:5432/ontherecord_test?sslmode=disable
-        run: go test -race -v ./...
+        run: |
+          go vet ./...
+          go test -race -v ./...
 
       - name: Build static Linux amd64 CLI binary
         run: |
@@ -93,6 +95,12 @@ jobs:
           build-args: |
             VERSION=${{ github.ref_name }}
             COMMIT=${{ github.sha }}
+
+      - name: Smoke-test built container image
+        run: |
+          docker run --rm ontherecord:scan version
+          docker run --rm --entrypoint ffmpeg ontherecord:scan -version | head -n 1
+          docker run --rm --entrypoint ffprobe ontherecord:scan -version | head -n 1
 
       - name: Scan built image with Trivy (CRITICAL, HIGH)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0

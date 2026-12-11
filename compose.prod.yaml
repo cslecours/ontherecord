@@ -1,0 +1,108 @@
+# Production split-role stack for 24/7 operation (e.g. NAS / homelab server).
+#
+# Why split recorder and web?
+#   - `recorder` tracks `:recorder` (only republished when backend/recorder code changes).
+#   - `web` tracks `:latest` and mounts `/audio` read-only, so UI/API updates restart
+#     zero recordings and create zero audio gaps.
+#   - `transcriber` runs under the optional `transcriber` profile with Intel iGPU (/dev/dri)
+#     and reads `/audio` directly (read-only) to avoid copying chunks over HTTP.
+#
+# Quick start:
+#   cp config.example.yaml config.yaml   # set database.host: "database"
+#   export DB_PASSWORD=... WORKER_TOKEN=... SMTP_PASSWORD=...
+#   docker compose -f compose.prod.yaml up -d
+#   docker compose -f compose.prod.yaml --profile transcriber up -d
+
+services:
+  database:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-ontherecord}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME:-ontherecord}
+    volumes:
+      - ontherecord_pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-ontherecord} -d ${DB_NAME:-ontherecord}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  recorder:
+    image: ${ONTHERECORD_IMAGE:-ghcr.io/cslecours/ontherecord}:recorder
+    command: ["serve", "--role=recorder", "--config=/etc/ontherecord/config.yaml"]
+    restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=64m
+    environment:
+      TZ: ${TZ:-America/Toronto}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    volumes:
+      - ./config.yaml:/etc/ontherecord/config.yaml:ro
+      - ${AUDIO_HOST_DIR:-ontherecord_audio}:/audio
+
+  web:
+    image: ${ONTHERECORD_IMAGE:-ghcr.io/cslecours/ontherecord}:latest
+    command: ["serve", "--role=web", "--config=/etc/ontherecord/config.yaml"]
+    restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=128m
+    ports:
+      - "${WEB_BIND:-127.0.0.1:8080}:8080"
+    environment:
+      TZ: ${TZ:-America/Toronto}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+      WORKER_TOKEN: ${WORKER_TOKEN:?set WORKER_TOKEN}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    volumes:
+      - ./config.yaml:/etc/ontherecord/config.yaml:ro
+      - ${AUDIO_HOST_DIR:-ontherecord_audio}:/audio:ro
+
+  transcriber:
+    profiles: ["transcriber"]
+    image: ${ONTHERECORD_TRANSCRIBER_IMAGE:-ghcr.io/cslecours/ontherecord-transcriber}:latest
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "${RENDER_GID:-107}"
+    environment:
+      TZ: ${TZ:-America/Toronto}
+      ONTHERECORD_API_URL: http://web:8080
+      WORKER_TOKEN: ${WORKER_TOKEN:?set WORKER_TOKEN}
+      WORKER_ID: ${WORKER_ID:-nas-openvino}
+      AUDIO_DIR: /audio
+      WHISPER_DEVICE: ${WHISPER_DEVICE:-GPU}
+      WHISPER_MODEL: ${WHISPER_MODEL:-OpenVINO/whisper-large-v3-turbo-int8-ov}
+      MAX_LOAD_AVG: ${MAX_LOAD_AVG:-2.5}
+      BLACKOUT_WINDOWS: ${BLACKOUT_WINDOWS:-sun 01:00-02:45}
+      PACK_VAD_WINDOWS: ${PACK_VAD_WINDOWS:-true}
+    volumes:
+      - ${AUDIO_HOST_DIR:-ontherecord_audio}:/audio:ro
+      - ontherecord_models:/models
+
+volumes:
+  ontherecord_audio:
+  ontherecord_pgdata:
+  ontherecord_models:

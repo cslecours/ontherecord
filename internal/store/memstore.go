@@ -33,6 +33,7 @@ type MemStore struct {
 	byKey          map[string]string
 	states         map[string]StationState
 	alerts         map[string]AlertState
+	workers        map[string]WorkerNode
 	stations       []config.Station
 	glossary       []string
 	aliases        []SearchAlias
@@ -52,6 +53,7 @@ func NewMemStore() *MemStore {
 		byKey:   make(map[string]string),
 		states:  make(map[string]StationState),
 		alerts:  make(map[string]AlertState),
+		workers: make(map[string]WorkerNode),
 		nextSeg: 1,
 		nextHit: 1,
 		nextEnt: 1,
@@ -1185,5 +1187,109 @@ func (m *MemStore) ListWatchlistHits(_ context.Context, f WatchlistHitFilter) ([
 	if len(out) > limit {
 		out = out[:limit]
 	}
+	return out, nil
+}
+
+func (m *MemStore) UpsertWorkerPresence(_ context.Context, w WorkerNode, completedDelta int64) error {
+	workerID := strings.TrimSpace(w.WorkerID)
+	if workerID == "" {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	now := w.LastSeenAtUTC.UTC()
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	started := w.StartedAtUTC.UTC()
+	if started.IsZero() {
+		started = now
+	}
+	state := strings.TrimSpace(w.State)
+	if state == "" {
+		state = "idle"
+	}
+	if completedDelta < 0 {
+		completedDelta = 0
+	}
+
+	existing, exists := m.workers[workerID]
+	if !exists {
+		initLoad := w.HostLoad
+		if initLoad < 0 {
+			initLoad = 0
+		}
+		curChunk := ""
+		if state == "working" {
+			curChunk = strings.TrimSpace(w.CurrentChunkID)
+		}
+		m.workers[workerID] = WorkerNode{
+			WorkerID:        workerID,
+			Backend:         strings.TrimSpace(w.Backend),
+			ModelID:         strings.TrimSpace(w.ModelID),
+			Device:          strings.TrimSpace(w.Device),
+			State:           state,
+			StateDetail:     strings.TrimSpace(w.StateDetail),
+			CurrentChunkID:  curChunk,
+			HostLoad:        initLoad,
+			DrainOnly:       w.DrainOnly,
+			ChunksCompleted: completedDelta,
+			LastSpeedRT:     w.LastSpeedRT,
+			StartedAtUTC:    started,
+			LastSeenAtUTC:   now,
+		}
+		return nil
+	}
+
+	if b := strings.TrimSpace(w.Backend); b != "" {
+		existing.Backend = b
+		existing.DrainOnly = w.DrainOnly
+	}
+	if mdl := strings.TrimSpace(w.ModelID); mdl != "" {
+		existing.ModelID = mdl
+	}
+	if dev := strings.TrimSpace(w.Device); dev != "" {
+		existing.Device = dev
+	}
+	existing.State = state
+	existing.StateDetail = strings.TrimSpace(w.StateDetail)
+	if state == "working" {
+		existing.CurrentChunkID = strings.TrimSpace(w.CurrentChunkID)
+	} else {
+		existing.CurrentChunkID = ""
+	}
+	if w.HostLoad >= 0 {
+		existing.HostLoad = w.HostLoad
+	}
+	existing.ChunksCompleted += completedDelta
+	if w.LastSpeedRT > 0 {
+		existing.LastSpeedRT = w.LastSpeedRT
+	}
+	if state == "starting" {
+		existing.StartedAtUTC = started
+	}
+	existing.LastSeenAtUTC = now
+	m.workers[workerID] = existing
+	return nil
+}
+
+func (m *MemStore) ListWorkers(_ context.Context) ([]WorkerNode, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	now := time.Now().UTC()
+	out := make([]WorkerNode, 0, len(m.workers))
+	for _, w := range m.workers {
+		cp := w
+		cp.Online = cp.State != "stopped" && now.Sub(cp.LastSeenAtUTC) <= WorkerOnlineTTL
+		out = append(out, cp)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].LastSeenAtUTC.Equal(out[j].LastSeenAtUTC) {
+			return out[i].LastSeenAtUTC.After(out[j].LastSeenAtUTC)
+		}
+		return out[i].WorkerID < out[j].WorkerID
+	})
 	return out, nil
 }
