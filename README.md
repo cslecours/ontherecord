@@ -10,7 +10,11 @@ Lightweight, self-hosted radio stream archiver, continuous DVR player, clip expo
 - **Continuous DVR Player & Quote-to-Clip Trimmer (`/listen`):** Zero-dependency Native Web Components UI featuring a 24h/zoomed timeline scrubber, gapless cross-chunk dual-`<audio>` playback, playback speed controls, live wall-clock readout, synced clickable transcript with `[In]`/`[Out]` quote snapping, and `.ogg`/`.mp3` clip export (`GET /api/clip`).
 - **Accent-Insensitive & Fuzzy Transcript Search (`/search`):** Powered by PostgreSQL 18 (`unaccent`, French `tsvector` FTS, and `pg_trgm` trigram similarity), finding mentions of people, topics, or quotes even with missing accents or slight spelling variations — and jumping straight into playback with 3s of lead-in context.
 - **DB-Backed Live Settings & YAML Backup (`/settings`):** Add/edit stations, show schedules, and Whisper proper-noun glossaries directly in the UI with instant zero-downtime recorder reload and 1-click YAML export/import.
-- **24/7 Idle-Aware OpenVINO GPU Transcriber (`services/transcriber/`):** Decoupled pull-based worker running Silero VAD (ONNX) + `openvino-genai` Whisper (`whisper-large-v3-turbo-int4-ov` on Intel iGPU `/dev/dri`) at `nice 19`, automatically pausing when host CPU load is high or during configured maintenance blackout windows, with 10s cross-chunk boundary overlap and lease heartbeats.
+- **24/7 Idle-Aware Transcription Worker (`services/transcriber/`):** Decoupled pull-based worker running Silero VAD (ONNX) + Whisper with 10s cross-chunk boundary overlap, glossary prompting, and 15s live progress heartbeats. Supports three backends out of the box:
+  - **OpenVINO (`openvino`, default in Docker):** `whisper-large-v3-turbo-int4-ov` on Intel iGPU (`/dev/dri`) at `nice 19` with host CPU load gating (`MAX_LOAD_AVG`) and blackout windows.
+  - **Apple Silicon (`mlx`, auto-detected on M-series Macs):** Native Metal GPU via `mlx-whisper` (`mlx-community/whisper-large-v3-turbo`) for draining backlogs in parallel.
+  - **External Whisper HTTP Server (`whisper_server`):** Offloads inference to `whisper-server` (Vulkan/ROCm/CUDA on Windows or Linux) via `/inference` (`verbose_json`).
+- **Live Transcription Jobs Dashboard (`/jobs`):** Auto-refreshing view of active jobs (stage & progress bar), rolling `× RT` speed, pending audio backlog & catch-up ETA, per-station progress breakdown, error inspection, and 1-click chunk retry.
 - **SMTPS outage & storage alerts:** Deduplicated stream-down, recovery, and storage-cap emails over Implicit TLS (`:465`), STARTTLS (`:587`), or plain SMTP.
 - **Stream soak-tester (`ontherecord probe`):** Pure-Go Icecast + HLS + `.pls`/`.m3u` soak-test CLI (zero external dependencies) for verifying live stream stability, bitrates, stalls, and CDN disconnects.
 
@@ -39,6 +43,42 @@ Set `database.driver: "postgres"` and leave `database.path: "/data/ontherecord.d
 ontherecord import-sqlite --config /etc/ontherecord/config.yaml --sqlite /data/ontherecord.db
 ```
 
+### Running Extra GPU Workers (Backlog Burst / Offload)
+
+Because job claiming uses PostgreSQL `FOR UPDATE SKIP LOCKED`, you can run extra workers on a Mac or desktop GPU in parallel with your 24/7 NAS worker (`DRAIN_ONLY=true` exits cleanly once the queue is empty):
+
+**Apple Silicon Mac (MLX Metal GPU):**
+
+```bash
+cd services/transcriber
+python3.12 -m venv .venv-mlx
+.venv-mlx/bin/pip install -r requirements-mlx.txt
+
+ONTHERECORD_API_URL=https://ontherecord.example.lan \
+WORKER_TOKEN='<WORKER_TOKEN>' \
+WORKER_ID=mac-m2 \
+DRAIN_ONLY=true \
+.venv-mlx/bin/python worker.py
+```
+
+**Windows / Linux GPU via `whisper-server` (Vulkan / ROCm / CUDA):**
+
+```powershell
+# Terminal 1: start whisper-server with your GPU build (keeps model pinned in VRAM)
+whisper-server -m ggml-large-v3-turbo.bin --host 127.0.0.1 --port 8178
+
+# Terminal 2: run the lightweight Python worker against whisper-server
+cd services\transcriber
+py -3.12 -m venv .venv-win
+.\.venv-win\Scripts\pip install -r requirements-whisper-server.txt
+$env:ONTHERECORD_API_URL = "https://ontherecord.example.lan"
+$env:WORKER_TOKEN        = "<WORKER_TOKEN>"
+$env:WORKER_ID           = "desktop-gpu"
+$env:WHISPER_SERVER_URL  = "http://127.0.0.1:8178/inference"
+$env:DRAIN_ONLY          = "true"
+.\.venv-win\Scripts\python.exe worker.py
+```
+
 ## Stream Soak-Test (`ontherecord probe`)
 
 ```bash
@@ -55,5 +95,5 @@ You can also pass a batch file via `--file streams.txt` (see `streams.example.tx
 
 - **Phase 0 (Done):** Pure-Go stream probe CLI.
 - **Milestone 1 (Done):** Scheduled `ffmpeg` -> Opus recorder daemon, SQLite (WAL), 500 GB watermark retention, SMTPS alerts, continuous DVR timeline player + clip trimmer (Native Web Components), hardened Dockerfile + Trivy-gated GHCR CI.
-- **Milestone 2 (Done):** PostgreSQL 18 (`unaccent` + `pg_trgm` + French FTS), DB-backed Settings UI with live recorder reload + YAML backup, pull-based worker API, 24/7 idle-aware OpenVINO GPU + Silero VAD transcriber container, `/search` UI, and synced transcript with quote-to-clip snapping.
+- **Milestone 2 (Done):** PostgreSQL 18 (`unaccent` + `pg_trgm` + French FTS), DB-backed Settings UI with live recorder reload + YAML backup, pull-based worker API, 24/7 idle-aware OpenVINO GPU + Silero VAD transcriber container, Apple MLX & `whisper-server` burst-worker backends, live `/jobs` dashboard with throughput/ETA/retries, `/search` UI, and synced transcript with quote-to-clip snapping.
 - **Milestone 3 (Planned):** Optional S3/R2 cold-tier audio backend and watchlist alerts for tracked names/topics.
