@@ -61,6 +61,8 @@
   --layout-content-max: 1140px;
   --layout-dock-max: 1180px;
   --layout-prose-max: 46rem;
+  --layout-sidebar-width: 220px;
+  --layout-sidebar-collapsed-width: 64px;
   --color-bg-canvas: #0c0f16;
   --color-bg-surface: #141923;
   --color-bg-surface-raised: #1b2230;

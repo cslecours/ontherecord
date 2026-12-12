@@ -438,6 +438,14 @@
     "proseMax": {
       "$value": { "value": 46, "unit": "rem" },
       "$description": "Optimal reading line length (~74 characters) for transcript paragraphs."
+    },
+    "sidebarWidth": {
+      "$value": { "value": 220, "unit": "px" },
+      "$description": "Expanded width of the wide-viewport left navigation sidebar."
+    },
+    "sidebarCollapsedWidth": {
+      "$value": { "value": 64, "unit": "px" },
+      "$description": "Collapsed icon-only width of the wide-viewport left navigation sidebar."
     }
   }
 }

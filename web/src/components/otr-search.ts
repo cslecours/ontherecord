@@ -197,6 +197,16 @@ export class OtrSearch extends OtrElement {
     void this.init();
   }
 
+  public syncRoute(): void {
+    this.loadURLParams();
+    const pendingStation = this.stationSelect.dataset.pending || '';
+    const pendingShow = this.showSelect.dataset.pending || '';
+    this.stationSelect.value = pendingStation;
+    this.populateShowOptions(pendingShow);
+    this.syncPresetHighlight();
+    void this.runSearch(false);
+  }
+
   private loadURLParams(): void {
     const p = new URLSearchParams(window.location.search);
     this.qInput.value = p.get('q') || '';

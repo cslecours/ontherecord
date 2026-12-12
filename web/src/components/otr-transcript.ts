@@ -697,8 +697,10 @@ export class OtrTranscript extends OtrElement {
 
   private scrollElementIntoSafeBand(el: HTMLElement, smooth: boolean, force: boolean): void {
     const rootStyles = getComputedStyle(document.documentElement);
-    const headerH = parseFloat(rootStyles.getPropertyValue('--header-height')) || 56;
-    const dockH = parseFloat(rootStyles.getPropertyValue('--dock-height')) || 128;
+    const parsedHeader = parseFloat(rootStyles.getPropertyValue('--header-height'));
+    const headerH = Number.isFinite(parsedHeader) ? parsedHeader : 56;
+    const parsedDock = parseFloat(rootStyles.getPropertyValue('--dock-height'));
+    const dockH = Number.isFinite(parsedDock) ? parsedDock : 128;
     const toolbarH = this.toolbarEl.getBoundingClientRect().height || 56;
 
     const safeTop = headerH + toolbarH + 24;

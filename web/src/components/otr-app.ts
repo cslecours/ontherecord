@@ -1,5 +1,28 @@
-import { iconMonitor, iconMoon, iconSun } from '../icons';
+import {
+  iconActivity,
+  iconBookmark,
+  iconClose,
+  iconMenu,
+  iconMonitor,
+  iconMoon,
+  iconPanelLeftClose,
+  iconPanelLeftOpen,
+  iconPlay,
+  iconSearch,
+  iconSettings,
+  iconSun,
+  iconUsers,
+} from '../icons';
 import { OtrElement } from '../lib/element';
+import {
+  NAV_ITEMS,
+  type NavSection,
+  readSidebarCollapsed,
+  SIDEBAR_COLLAPSED_KEY,
+  sectionForPath,
+  sectionLabel,
+  writeSidebarCollapsed,
+} from '../lib/nav';
 import {
   applyThemePreference,
   nextThemePreference,
@@ -15,28 +38,43 @@ import { createSheet } from '../shared-styles';
 import appCSS from './otr-app.css?inline';
 import './otr-player-dock';
 
-type Route = 'listen' | 'search' | 'clips' | 'mentions' | 'jobs' | 'status' | 'settings' | 'chunks';
-
-const ROUTES: Record<Route, { tag: string; load: () => Promise<unknown> }> = {
+const ROUTES: Record<NavSection, { tag: string; load: () => Promise<unknown> }> = {
   listen: { tag: 'otr-player', load: () => import('./otr-player') },
   search: { tag: 'otr-search', load: () => import('./otr-search') },
   clips: { tag: 'otr-clips', load: () => import('./otr-clips') },
   mentions: { tag: 'otr-mentions', load: () => import('./otr-mentions') },
-  jobs: { tag: 'otr-jobs', load: () => import('./otr-jobs') },
-  status: { tag: 'otr-status', load: () => import('./otr-status') },
+  system: { tag: 'otr-system', load: () => import('./otr-system') },
   settings: { tag: 'otr-settings', load: () => import('./otr-settings') },
-  chunks: { tag: 'otr-chunks', load: () => import('./otr-chunks') },
+};
+
+const SECTION_ICONS: Record<NavSection, string> = {
+  listen: iconPlay,
+  search: iconSearch,
+  clips: iconBookmark,
+  mentions: iconUsers,
+  system: iconActivity,
+  settings: iconSettings,
 };
 
 const appSheet = createSheet(appCSS);
 
 export class OtrApp extends OtrElement {
   private navSeq = 0;
-  private currentRoute: Route | null = null;
+  private currentSection: NavSection | null = null;
   private resizeObserver: ResizeObserver | null = null;
+  private wideMql: MediaQueryList | null = null;
+  private mobileMenuOpen = false;
+  private sidebarCollapsed = false;
+
   private outletEl!: HTMLElement;
-  private navLinks: HTMLAnchorElement[] = [];
-  private themeBtn!: HTMLButtonElement;
+  private sectionLinks: HTMLAnchorElement[] = [];
+  private topbarEl!: HTMLElement;
+  private mobileRouteLabelEl!: HTMLElement;
+  private mobileMenuBtn!: HTMLButtonElement;
+  private mobileDrawerEl!: HTMLElement;
+  private sidebarCollapseBtn!: HTMLButtonElement;
+  private themeTopBtn!: HTMLButtonElement;
+  private themeSideBtn!: HTMLButtonElement;
   private themePref: ThemePreference = 'system';
 
   constructor() {
@@ -44,37 +82,116 @@ export class OtrApp extends OtrElement {
   }
 
   protected renderShell(): void {
+    const editorialItems = NAV_ITEMS.filter((i) => i.group === 'editorial');
+    const adminItems = NAV_ITEMS.filter((i) => i.group === 'admin');
+    const topbarPrimaryItems = NAV_ITEMS.filter((i) => i.section !== 'settings');
+
+    const renderSidebarLinks = (items: typeof NAV_ITEMS) =>
+      items
+        .map(
+          (item) =>
+            `<a class="sidebar-link" href="${item.path}" data-route="${item.path}" data-section="${item.section}" title="${item.label}">${SECTION_ICONS[item.section]}<span>${item.label}</span></a>`,
+        )
+        .join('');
+
+    const renderMobileLinks = (items: typeof NAV_ITEMS) =>
+      items
+        .map(
+          (item) =>
+            `<a class="mobile-link" href="${item.path}" data-route="${item.path}" data-section="${item.section}">${SECTION_ICONS[item.section]}<span>${item.label}</span></a>`,
+        )
+        .join('');
+
     this.root.innerHTML = `
-      <header>
-        <a class="brand" href="/" data-route="/">on<span>the</span>record</a>
-        <div class="header-right">
-          <nav>
-            <a href="/listen" data-route="/listen">Listen</a>
-            <a href="/search" data-route="/search">Search</a>
-            <a href="/clips" data-route="/clips">Clips</a>
-            <a href="/mentions" data-route="/mentions">Mentions</a>
-            <a href="/jobs" data-route="/jobs">Jobs</a>
-            <a href="/status" data-route="/status">Status</a>
-            <a href="/settings" data-route="/settings">Settings</a>
-            <a href="/chunks" data-route="/chunks">Raw Chunks</a>
-          </nav>
-          <button type="button" class="theme-btn" id="btn-theme" aria-label="Theme: Auto" title="Switch theme (Auto / Light / Dark)"></button>
+      <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+        <div class="sidebar-head">
+          <a class="brand sidebar-brand" href="/" data-route="/">on<span>the</span>record</a>
+          <button type="button" class="icon-btn" id="btn-sidebar-collapse" aria-label="Collapse sidebar" title="Collapse sidebar">${iconPanelLeftClose}</button>
         </div>
+        <div class="sidebar-scroll">
+          <div class="sidebar-group">
+            <span class="sidebar-group-lbl">Editorial</span>
+            ${renderSidebarLinks(editorialItems)}
+          </div>
+          <div class="sidebar-group">
+            <span class="sidebar-group-lbl">Admin</span>
+            ${renderSidebarLinks(adminItems)}
+          </div>
+        </div>
+        <div class="sidebar-foot">
+          <button type="button" class="theme-btn" id="btn-theme-side" aria-label="Theme: Auto" title="Switch theme (Auto / Light / Dark)"></button>
+        </div>
+      </aside>
+
+      <header class="topbar" id="topbar">
+        <div class="topbar-inner">
+          <div class="topbar-left">
+            <a class="brand" href="/" data-route="/">on<span>the</span>record</a>
+            <span class="mobile-route-label" id="mobile-route-label">Listen</span>
+          </div>
+
+          <nav class="topbar-nav" aria-label="Primary navigation">
+            ${topbarPrimaryItems
+              .map(
+                (item) =>
+                  `<a href="${item.path}" data-route="${item.path}" data-section="${item.section}">${item.label}</a>`,
+              )
+              .join('')}
+          </nav>
+
+          <div class="topbar-right">
+            <a class="icon-btn" id="topbar-settings" href="/settings" data-route="/settings" data-section="settings" aria-label="Settings" title="Settings">${iconSettings}</a>
+            <button type="button" class="theme-btn" id="btn-theme-top" aria-label="Theme: Auto" title="Switch theme (Auto / Light / Dark)"></button>
+            <button type="button" class="icon-btn mobile-menu-btn" id="btn-mobile-menu" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Open navigation menu" title="Menu">${iconMenu}</button>
+          </div>
+        </div>
+
+        <nav class="mobile-drawer" id="mobile-drawer" aria-label="Mobile navigation">
+          <div class="mobile-group">
+            <span class="mobile-group-lbl">Editorial</span>
+            <div class="mobile-links">${renderMobileLinks(editorialItems)}</div>
+          </div>
+          <div class="mobile-group">
+            <span class="mobile-group-lbl">Admin</span>
+            <div class="mobile-links">${renderMobileLinks(adminItems)}</div>
+          </div>
+        </nav>
       </header>
-      <main id="outlet"></main>
+
+      <main>
+        <div class="outlet" id="outlet"></div>
+      </main>
       <otr-player-dock></otr-player-dock>
     `;
 
     this.outletEl = this.$('#outlet');
-    this.navLinks = this.$all<HTMLAnchorElement>('nav a');
-    this.themeBtn = this.$<HTMLButtonElement>('#btn-theme');
+    this.topbarEl = this.$('#topbar');
+    this.mobileRouteLabelEl = this.$('#mobile-route-label');
+    this.mobileMenuBtn = this.$<HTMLButtonElement>('#btn-mobile-menu');
+    this.mobileDrawerEl = this.$('#mobile-drawer');
+    this.sidebarCollapseBtn = this.$<HTMLButtonElement>('#btn-sidebar-collapse');
+    this.themeTopBtn = this.$<HTMLButtonElement>('#btn-theme-top');
+    this.themeSideBtn = this.$<HTMLButtonElement>('#btn-theme-side');
+    this.sectionLinks = this.$all<HTMLAnchorElement>('[data-section]');
   }
 
   protected bindEvents(): void {
-    this.themeBtn.addEventListener('click', () => {
+    const onThemeClick = () => {
       const next = nextThemePreference(this.themePref, systemPrefersLight());
       this.themePref = setThemePreference(next);
-      this.renderThemeButton();
+      this.renderThemeButtons();
+    };
+    this.themeTopBtn.addEventListener('click', onThemeClick);
+    this.themeSideBtn.addEventListener('click', onThemeClick);
+
+    this.sidebarCollapseBtn.addEventListener('click', () => {
+      this.sidebarCollapsed = !this.sidebarCollapsed;
+      writeSidebarCollapsed(this.sidebarCollapsed);
+      this.syncSidebarState();
+    });
+
+    this.mobileMenuBtn.addEventListener('click', () => {
+      this.setMobileMenuOpen(!this.mobileMenuOpen);
     });
 
     this.root.addEventListener('click', (e) => {
@@ -111,7 +228,10 @@ export class OtrApp extends OtrElement {
   protected onConnect(): void {
     this.themePref = readThemePreference();
     applyThemePreference(this.themePref);
-    this.renderThemeButton();
+    this.renderThemeButtons();
+
+    this.sidebarCollapsed = readSidebarCollapsed();
+    this.syncSidebarState();
 
     window.addEventListener(
       'storage',
@@ -119,7 +239,34 @@ export class OtrApp extends OtrElement {
         if (e.key === THEME_STORAGE_KEY || e.key === null) {
           this.themePref = readThemePreference();
           applyThemePreference(this.themePref);
-          this.renderThemeButton();
+          this.renderThemeButtons();
+        }
+        if (e.key === SIDEBAR_COLLAPSED_KEY || e.key === null) {
+          this.sidebarCollapsed = readSidebarCollapsed();
+          this.syncSidebarState();
+        }
+      },
+      { signal: this.signal },
+    );
+
+    window.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (!this.mobileMenuOpen) return;
+        const path = e.composedPath();
+        if (!path.includes(this.topbarEl)) {
+          this.setMobileMenuOpen(false);
+        }
+      },
+      { signal: this.signal },
+    );
+
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Escape' && this.mobileMenuOpen) {
+          this.setMobileMenuOpen(false);
+          this.mobileMenuBtn.focus();
         }
       },
       { signal: this.signal },
@@ -131,31 +278,53 @@ export class OtrApp extends OtrElement {
     window.addEventListener('popstate', () => void this.renderRoute(), { signal: this.signal });
   }
 
-  private renderThemeButton(): void {
-    const label = themeLabel(this.themePref);
-    const icon =
-      this.themePref === 'light' ? iconSun : this.themePref === 'dark' ? iconMoon : iconMonitor;
-    this.themeBtn.innerHTML = `${icon}<span>${label}</span>`;
-    this.themeBtn.setAttribute('aria-label', `Theme: ${label}. Click to switch.`);
-    this.themeBtn.title = `Theme: ${label} (click to cycle Auto / Light / Dark)`;
-  }
-
   protected onDisconnect(): void {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    this.wideMql = null;
+  }
+
+  private syncSidebarState(): void {
+    this.toggleAttribute('sidebar-collapsed', this.sidebarCollapsed);
+    this.sidebarCollapseBtn.innerHTML = this.sidebarCollapsed
+      ? iconPanelLeftOpen
+      : iconPanelLeftClose;
+    const label = this.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar';
+    this.sidebarCollapseBtn.setAttribute('aria-label', label);
+    this.sidebarCollapseBtn.title = label;
+  }
+
+  private setMobileMenuOpen(open: boolean): void {
+    this.mobileMenuOpen = open;
+    this.mobileDrawerEl.classList.toggle('open', open);
+    this.mobileMenuBtn.classList.toggle('active', open);
+    this.mobileMenuBtn.setAttribute('aria-expanded', String(open));
+    this.mobileMenuBtn.innerHTML = open ? iconClose : iconMenu;
+    this.mobileMenuBtn.setAttribute(
+      'aria-label',
+      open ? 'Close navigation menu' : 'Open navigation menu',
+    );
+  }
+
+  private renderThemeButtons(): void {
+    const label = themeLabel(this.themePref);
+    const icon =
+      this.themePref === 'light' ? iconSun : this.themePref === 'dark' ? iconMoon : iconMonitor;
+    const html = `${icon}<span>${label}</span>`;
+    for (const btn of [this.themeTopBtn, this.themeSideBtn]) {
+      btn.innerHTML = html;
+      btn.setAttribute('aria-label', `Theme: ${label}. Click to switch.`);
+      btn.title = `Theme: ${label} (click to cycle Auto / Light / Dark)`;
+    }
   }
 
   private observeChromeSizes(): void {
     this.resizeObserver?.disconnect();
-    const header = this.$opt<HTMLElement>('header');
+    const header = this.topbarEl;
     const dock = this.$opt<HTMLElement>('otr-player-dock');
     const syncVars = () => {
-      if (header) {
-        document.documentElement.style.setProperty(
-          '--header-height',
-          `${Math.ceil(header.getBoundingClientRect().height)}px`,
-        );
-      }
+      const headerHeight = header ? Math.ceil(header.getBoundingClientRect().height) : 0;
+      document.documentElement.style.setProperty('--header-height', `${headerHeight}px`);
       if (dock) {
         document.documentElement.style.setProperty(
           '--dock-height',
@@ -169,26 +338,40 @@ export class OtrApp extends OtrElement {
       if (header) this.resizeObserver.observe(header);
       if (dock) this.resizeObserver.observe(dock);
     }
-  }
-
-  private routeForPath(path: string): Route {
-    if (path.startsWith('/search')) return 'search';
-    if (path.startsWith('/clips')) return 'clips';
-    if (path.startsWith('/mentions')) return 'mentions';
-    if (path.startsWith('/jobs')) return 'jobs';
-    if (path.startsWith('/status')) return 'status';
-    if (path.startsWith('/settings')) return 'settings';
-    if (path.startsWith('/chunks')) return 'chunks';
-    return 'listen';
+    if (typeof window.matchMedia === 'function') {
+      this.wideMql = window.matchMedia('(min-width: 1280px)');
+      this.wideMql.addEventListener(
+        'change',
+        () => {
+          if (this.mobileMenuOpen) this.setMobileMenuOpen(false);
+          syncVars();
+        },
+        { signal: this.signal },
+      );
+      const medMql = window.matchMedia('(min-width: 760px)');
+      medMql.addEventListener(
+        'change',
+        (ev) => {
+          if (ev.matches && this.mobileMenuOpen) this.setMobileMenuOpen(false);
+          syncVars();
+        },
+        { signal: this.signal },
+      );
+    }
   }
 
   private navigate(path: string): void {
-    window.history.pushState({}, '', path);
+    this.setMobileMenuOpen(false);
+    const current = window.location.pathname + window.location.search;
+    if (path !== current) {
+      window.history.pushState({}, '', path);
+    }
     void this.renderRoute();
   }
 
   private prefetch(path: string): void {
-    const cfg = ROUTES[this.routeForPath(path)];
+    const pathname = path.split('?')[0] || '/';
+    const cfg = ROUTES[sectionForPath(pathname)];
     if (!customElements.get(cfg.tag)) {
       void cfg.load().catch(() => {
         // Ignore transient prefetch errors; navigation will retry and report if needed.
@@ -197,15 +380,21 @@ export class OtrApp extends OtrElement {
   }
 
   private async renderRoute(): Promise<void> {
-    const route = this.routeForPath(window.location.pathname);
-    const prevRoute = this.currentRoute;
-    const cfg = ROUTES[route];
+    const section = sectionForPath(window.location.pathname);
+    const prevSection = this.currentSection;
+    const cfg = ROUTES[section];
     const seq = ++this.navSeq;
 
-    for (const a of this.navLinks) {
-      const target = a.dataset.route!.replace('/', '');
-      a.classList.toggle('active', target === route);
+    for (const a of this.sectionLinks) {
+      const isActive = a.dataset.section === section;
+      a.classList.toggle('active', isActive);
+      if (isActive) {
+        a.setAttribute('aria-current', 'page');
+      } else {
+        a.removeAttribute('aria-current');
+      }
     }
+    this.mobileRouteLabelEl.textContent = sectionLabel(section);
 
     if (!customElements.get(cfg.tag)) {
       try {
@@ -222,23 +411,23 @@ export class OtrApp extends OtrElement {
     }
 
     const alreadyMounted =
-      prevRoute === route && this.outletEl.firstElementChild?.tagName.toLowerCase() === cfg.tag;
-    this.currentRoute = route;
+      prevSection === section && this.outletEl.firstElementChild?.tagName.toLowerCase() === cfg.tag;
+    this.currentSection = section;
 
     if (!alreadyMounted) {
       this.outletEl.replaceChildren(document.createElement(cfg.tag));
-      if (prevRoute != null) {
+      if (prevSection != null) {
         window.scrollTo({ top: 0, behavior: 'auto' });
       }
     }
 
-    if (route === 'listen') {
-      if (prevRoute === 'settings') {
+    if (section === 'listen') {
+      if (prevSection === 'settings') {
         void playerController.refreshStations().catch(() => {});
       }
       void playerController.openFromRouteSearch(window.location.search);
     } else {
-      if (route === 'clips' && alreadyMounted) {
+      if (alreadyMounted) {
         const el = this.outletEl.firstElementChild as
           | (HTMLElement & { syncRoute?: () => void })
           | null;

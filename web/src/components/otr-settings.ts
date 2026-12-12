@@ -10,9 +10,19 @@ import {
   type WatchlistRule,
 } from '../api';
 import { esc } from '../dom';
-import { iconBell, iconDownload, iconPlus, iconTag, iconTrash, iconUpload } from '../icons';
+import {
+  iconBell,
+  iconDownload,
+  iconFileText,
+  iconPlus,
+  iconRadio,
+  iconTag,
+  iconTrash,
+  iconUpload,
+} from '../icons';
 import { OtrElement } from '../lib/element';
 import { isAbortError } from '../lib/http';
+import { type SettingsTab, settingsTabForSearch } from '../lib/nav';
 import { createSheet, sharedStyles } from '../shared-styles';
 import settingsCSS from './otr-settings.css?inline';
 
@@ -28,6 +38,8 @@ export class OtrSettings extends OtrElement {
   private aliasesDirty = false;
   private watchlistDirty = false;
 
+  private tabBtns: HTMLButtonElement[] = [];
+  private tabPanels: HTMLElement[] = [];
   private glossaryInput!: HTMLTextAreaElement;
   private glossaryCountEl!: HTMLElement;
   private saveGlossaryBtn!: HTMLButtonElement;
@@ -47,77 +59,96 @@ export class OtrSettings extends OtrElement {
   protected renderShell(): void {
     this.root.innerHTML = `
       <div class="stack">
-        <section class="card">
-          <div class="head-row">
-            <h2>Backup &amp; Restore</h2>
-            <div class="group">
-              <a class="btn sm" href="/api/settings/export.yaml" download="ontherecord-settings.yaml">${iconDownload} Export YAML</a>
-              <button type="button" class="btn sm" id="btn-import">${iconUpload} Import YAML</button>
-              <input type="file" id="file-import" accept=".yaml,.yml,text/yaml,application/x-yaml" />
-            </div>
+        <section class="card subnav-card">
+          <div class="subnav" role="tablist" aria-label="Settings sections">
+            <button type="button" class="subtab" role="tab" data-settings-tab="stations">${iconRadio}<span>Stations &amp; Schedules</span><span class="dirty-dot" aria-hidden="true"></span></button>
+            <button type="button" class="subtab" role="tab" data-settings-tab="intel">${iconBell}<span>Watchlist &amp; Aliases</span><span class="dirty-dot" aria-hidden="true"></span></button>
+            <button type="button" class="subtab" role="tab" data-settings-tab="glossary">${iconFileText}<span>Whisper Glossary</span><span class="dirty-dot" aria-hidden="true"></span></button>
+            <button type="button" class="subtab" role="tab" data-settings-tab="backup">${iconDownload}<span>Backup</span></button>
           </div>
-          <p class="meta" style="margin:0;">
-            Stations, show schedules, Whisper glossary, search aliases, and watchlist alert rules are stored in PostgreSQL and hot-reloaded without restarting containers. Export a YAML snapshot anytime for backup.
-          </p>
-          <div id="global-feedback" class="feedback" style="margin-top:0.5rem;" role="status" aria-live="polite"></div>
         </section>
 
-        <section class="card">
-          <div class="head-row">
-            <h2>${iconBell} Watchlist Alerts (<span id="watchlist-count">0 rules</span>)</h2>
-            <div class="group">
-              <button type="button" class="btn sm" id="btn-add-watchlist">${iconPlus} Add Rule</button>
-              <button type="button" class="btn sm primary" id="btn-save-watchlist">Save Watchlist</button>
+        <div class="tab-panel" data-settings-panel="stations">
+          <section class="card">
+            <div class="head-row">
+              <h2>Stations &amp; Show Schedules</h2>
+              <div class="group">
+                <button type="button" class="btn sm" id="btn-add-station">${iconPlus} Add Station</button>
+                <button type="button" class="btn sm primary" id="btn-save-stations">Save &amp; Reload Recorders</button>
+              </div>
             </div>
-          </div>
-          <p class="meta" style="margin:0 0 0.6rem;">
-            Track people, organizations, or phrases across newly transcribed chunks. Matches inherit Search Aliases, log to the <strong>Mentions</strong> feed, and optionally send cooldown-deduplicated SMTPS alert emails.
-          </p>
-          <div id="watchlist-feedback" class="feedback" style="margin-bottom:0.5rem;" role="status" aria-live="polite"></div>
-          <div id="watchlist-list"></div>
-        </section>
+            <div id="stations-feedback" class="feedback" style="margin-bottom:0.65rem;" role="status" aria-live="polite"></div>
+            <div id="station-list" class="station-list"></div>
+          </section>
+        </div>
 
-        <section class="card">
-          <div class="head-row">
-            <h2>${iconTag} Search Aliases (<span id="aliases-count">0 rules</span>)</h2>
-            <div class="group">
-              <button type="button" class="btn sm" id="btn-add-alias">${iconPlus} Add Alias</button>
-              <button type="button" class="btn sm primary" id="btn-save-aliases">Save Aliases</button>
+        <div class="tab-panel hidden" data-settings-panel="intel">
+          <section class="card">
+            <div class="head-row">
+              <h2>${iconBell} Watchlist Alerts (<span id="watchlist-count">0 rules</span>)</h2>
+              <div class="group">
+                <button type="button" class="btn sm" id="btn-add-watchlist">${iconPlus} Add Rule</button>
+                <button type="button" class="btn sm primary" id="btn-save-watchlist">Save Watchlist</button>
+              </div>
             </div>
-          </div>
-          <p class="meta" style="margin:0 0 0.6rem;">
-            Map a canonical name or organization to phonetic Whisper spellings or acronyms (comma-separated). Used to expand <strong>Search</strong> queries and unify <strong>Mentions</strong> counts.
-          </p>
-          <div id="aliases-feedback" class="feedback" style="margin-bottom:0.5rem;" role="status" aria-live="polite"></div>
-          <div id="aliases-list"></div>
-        </section>
+            <p class="meta" style="margin:0 0 0.6rem;">
+              Track people, organizations, or phrases across newly transcribed chunks. Matches inherit Search Aliases, log to the <strong>Mentions</strong> feed, and optionally send cooldown-deduplicated SMTPS alert emails.
+            </p>
+            <div id="watchlist-feedback" class="feedback" style="margin-bottom:0.5rem;" role="status" aria-live="polite"></div>
+            <div id="watchlist-list"></div>
+          </section>
 
-        <section class="card">
-          <div class="head-row">
-            <h2>Whisper Glossary (<span id="glossary-count">0 terms</span>)</h2>
-            <button type="button" class="btn sm primary" id="btn-save-glossary">Save Glossary</button>
-          </div>
-          <p class="meta" style="margin:0 0 0.6rem;">
-            One proper noun, host name, politician, team, or local institution per line. Passed as Whisper's prompt to improve spelling accuracy on every new chunk.
-          </p>
-          <textarea id="glossary-input" class="glossary-box" placeholder="Enter one term per line…"></textarea>
-          <div id="glossary-feedback" class="feedback" style="margin-top:0.5rem;" role="status" aria-live="polite"></div>
-        </section>
-
-        <section class="card">
-          <div class="head-row">
-            <h2>Stations &amp; Show Schedules</h2>
-            <div class="group">
-              <button type="button" class="btn sm" id="btn-add-station">${iconPlus} Add Station</button>
-              <button type="button" class="btn sm primary" id="btn-save-stations">Save &amp; Reload Recorders</button>
+          <section class="card">
+            <div class="head-row">
+              <h2>${iconTag} Search Aliases (<span id="aliases-count">0 rules</span>)</h2>
+              <div class="group">
+                <button type="button" class="btn sm" id="btn-add-alias">${iconPlus} Add Alias</button>
+                <button type="button" class="btn sm primary" id="btn-save-aliases">Save Aliases</button>
+              </div>
             </div>
-          </div>
-          <div id="stations-feedback" class="feedback" style="margin-bottom:0.65rem;" role="status" aria-live="polite"></div>
-          <div id="station-list" class="station-list"></div>
-        </section>
+            <p class="meta" style="margin:0 0 0.6rem;">
+              Map a canonical name or organization to phonetic Whisper spellings or acronyms (comma-separated). Used to expand <strong>Search</strong> queries and unify <strong>Mentions</strong> counts.
+            </p>
+            <div id="aliases-feedback" class="feedback" style="margin-bottom:0.5rem;" role="status" aria-live="polite"></div>
+            <div id="aliases-list"></div>
+          </section>
+        </div>
+
+        <div class="tab-panel hidden" data-settings-panel="glossary">
+          <section class="card">
+            <div class="head-row">
+              <h2>Whisper Glossary (<span id="glossary-count">0 terms</span>)</h2>
+              <button type="button" class="btn sm primary" id="btn-save-glossary">Save Glossary</button>
+            </div>
+            <p class="meta" style="margin:0 0 0.6rem;">
+              One proper noun, host name, politician, team, or local institution per line. Passed as Whisper's prompt to improve spelling accuracy on every new chunk.
+            </p>
+            <textarea id="glossary-input" class="glossary-box" placeholder="Enter one term per line…"></textarea>
+            <div id="glossary-feedback" class="feedback" style="margin-top:0.5rem;" role="status" aria-live="polite"></div>
+          </section>
+        </div>
+
+        <div class="tab-panel hidden" data-settings-panel="backup">
+          <section class="card">
+            <div class="head-row">
+              <h2>Backup &amp; Restore</h2>
+              <div class="group">
+                <a class="btn sm" href="/api/settings/export.yaml" download="ontherecord-settings.yaml">${iconDownload} Export YAML</a>
+                <button type="button" class="btn sm" id="btn-import">${iconUpload} Import YAML</button>
+                <input type="file" id="file-import" accept=".yaml,.yml,text/yaml,application/x-yaml" />
+              </div>
+            </div>
+            <p class="meta" style="margin:0;">
+              Stations, show schedules, Whisper glossary, search aliases, and watchlist alert rules are stored in PostgreSQL and hot-reloaded without restarting containers. Export a YAML snapshot anytime for backup.
+            </p>
+            <div id="global-feedback" class="feedback" style="margin-top:0.5rem;" role="status" aria-live="polite"></div>
+          </section>
+        </div>
       </div>
     `;
 
+    this.tabBtns = this.$all<HTMLButtonElement>('[data-settings-tab]');
+    this.tabPanels = this.$all<HTMLElement>('[data-settings-panel]');
     this.glossaryInput = this.$<HTMLTextAreaElement>('#glossary-input');
     this.glossaryCountEl = this.$('#glossary-count');
     this.saveGlossaryBtn = this.$<HTMLButtonElement>('#btn-save-glossary');
@@ -132,6 +163,15 @@ export class OtrSettings extends OtrElement {
   }
 
   protected bindEvents(): void {
+    this.root.addEventListener('click', (e) => {
+      const tabBtn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(
+        '[data-settings-tab]',
+      );
+      if (!tabBtn) return;
+      const tab = tabBtn.dataset.settingsTab as SettingsTab;
+      this.setActiveTab(tab, true);
+    });
+
     const fileInput = this.$<HTMLInputElement>('#file-import');
     this.$('#btn-import').addEventListener('click', () => fileInput.click());
     fileInput.addEventListener('change', async () => {
@@ -339,6 +379,7 @@ export class OtrSettings extends OtrElement {
   }
 
   protected onConnect(): void {
+    this.setActiveTab(settingsTabForSearch(window.location.search), false);
     window.addEventListener(
       'beforeunload',
       (e) => {
@@ -349,6 +390,27 @@ export class OtrSettings extends OtrElement {
       { signal: this.signal },
     );
     void this.load();
+  }
+
+  public syncRoute(): void {
+    this.setActiveTab(settingsTabForSearch(window.location.search), false);
+  }
+
+  private setActiveTab(tab: SettingsTab, updateURL: boolean): void {
+    for (const btn of this.tabBtns) {
+      const isActive = btn.dataset.settingsTab === tab;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-selected', String(isActive));
+    }
+    for (const panel of this.tabPanels) {
+      panel.classList.toggle('hidden', panel.dataset.settingsPanel !== tab);
+    }
+    if (updateURL) {
+      const next = tab === 'stations' ? '/settings' : `/settings?tab=${tab}`;
+      if (window.location.pathname + window.location.search !== next) {
+        window.history.replaceState({}, '', next);
+      }
+    }
   }
 
   private syncFieldFromEvent(e: Event): void {
@@ -550,6 +612,15 @@ export class OtrSettings extends OtrElement {
     this.saveStationsBtn.textContent = this.stationsDirty
       ? 'Save & Reload Recorders *'
       : 'Save & Reload Recorders';
+
+    for (const btn of this.tabBtns) {
+      const tab = btn.dataset.settingsTab as SettingsTab;
+      const dirty =
+        (tab === 'stations' && this.stationsDirty) ||
+        (tab === 'intel' && (this.watchlistDirty || this.aliasesDirty)) ||
+        (tab === 'glossary' && this.glossaryDirty);
+      btn.classList.toggle('dirty', dirty);
+    }
   }
 
   private async load(): Promise<void> {

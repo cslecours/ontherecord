@@ -185,6 +185,8 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 | `--layout-content-max` | `layout.contentMax` | `dimension` | `1140px` | Maximum width of main page content container. |
 | `--layout-dock-max` | `layout.dockMax` | `dimension` | `1180px` | Maximum width of fixed bottom player dock inner bar. |
 | `--layout-prose-max` | `layout.proseMax` | `dimension` | `46rem` | Optimal reading line length (~74 characters) for transcript paragraphs. |
+| `--layout-sidebar-width` | `layout.sidebarWidth` | `dimension` | `220px` | Expanded width of the wide-viewport left navigation sidebar. |
+| `--layout-sidebar-collapsed-width` | `layout.sidebarCollapsedWidth` | `dimension` | `64px` | Collapsed icon-only width of the wide-viewport left navigation sidebar. |
 
 ## Primitive Color Palette (Internal)
 

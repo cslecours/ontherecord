@@ -90,7 +90,7 @@ export class OtrMentions extends OtrElement {
         <section class="card">
           <div class="head-row">
             <h2 class="title-icon">${iconBell} Watchlist Hits (<span id="hits-count">0</span>)</h2>
-            <a class="btn sm" href="/settings" data-nav="/settings">Manage Rules</a>
+            <a class="btn sm" href="/settings?tab=intel" data-nav="/settings?tab=intel">Manage Rules</a>
           </div>
           <div id="hits-list" class="hits-list"></div>
         </section>
