@@ -9,7 +9,10 @@ import {
 } from '../lib/docs';
 import { OtrElement } from '../lib/element';
 import { isAbortError } from '../lib/http';
-import { sharedStyles } from '../shared-styles';
+import { createSheet, sharedStyles } from '../shared-styles';
+import helpCSS from './otr-help.css?inline';
+
+const helpSheet = createSheet(helpCSS);
 
 export class OtrHelp extends OtrElement {
   private feedbackEl!: HTMLElement;
@@ -18,7 +21,7 @@ export class OtrHelp extends OtrElement {
   private tocAnimationId = 0;
 
   constructor() {
-    super([sharedStyles]);
+    super([sharedStyles, helpSheet]);
   }
 
   protected renderShell(): void {

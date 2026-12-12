@@ -385,134 +385,6 @@ kbd {
   max-height: calc(100vh - 2rem);
   overflow-y: auto;
 }
-.code-block {
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-surface-deep);
-  overflow: hidden;
-}
-.code-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1-5) var(--space-3);
-  border-bottom: 1px solid var(--color-border-subtle);
-  background: var(--color-bg-surface-inner);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text-muted);
-}
-.code-block pre {
-  margin: 0;
-  padding: var(--space-3);
-  overflow-x: auto;
-  font-family: var(--font-family-mono);
-  font-size: var(--font-size-xs);
-  line-height: 1.55;
-  color: var(--color-text-primary);
-}
-.code-block pre code {
-  background: transparent;
-  border: none;
-  padding: 0;
-  font-size: inherit;
-  color: inherit;
-}
-.help-toc {
-  position: fixed;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  top: calc(var(--space-4) + 3.5rem);
-  right: var(--space-5);
-  z-index: var(--z-header);
-  width: max-content;
-  max-width: min(22rem, calc(100vw - var(--space-4) - var(--space-4)));
-  max-height: calc(100dvh - var(--space-4) - 3.5rem - var(--dock-height, 64px) - var(--space-4));
-  overflow-y: auto;
-}
-.help-toc-content {
-  align-self: stretch;
-}
-.help-toc h2 {
-  margin-bottom: var(--space-3);
-}
-.help-toc-toggle {
-  display: none;
-  max-width: min(32rem, calc(100vw - var(--space-4) - var(--space-4)));
-  text-align: left;
-  white-space: normal;
-}
-.help-toc.is-collapsed {
-  width: auto;
-  max-height: none;
-  padding: 0;
-  overflow: hidden;
-  border-radius: var(--radius-full);
-}
-.help-toc.is-collapsed .help-toc-toggle {
-  display: inline-flex;
-}
-.help-toc.is-animating {
-  overflow: hidden;
-  border-radius: var(--radius-xl);
-}
-.help-toc.is-animating.is-collapsed {
-  padding: var(--space-4) var(--space-5);
-}
-.help-toc.is-animating .help-toc-toggle {
-  display: inline-flex;
-  position: absolute;
-  top: 0;
-  right: 0;
-}
-.help-toc ol {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--space-2) var(--space-5);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.help-toc li {
-  min-width: 0;
-}
-.help-toc li > ul {
-  display: grid;
-  gap: var(--space-1);
-  margin: var(--space-1) 0 0;
-  padding-left: var(--space-4);
-  list-style: disc;
-}
-.help-toc a {
-  color: var(--color-accent-default);
-  text-decoration: none;
-}
-.help-toc a:hover {
-  text-decoration: underline;
-}
-.help-page > .card[id],
-.help-worker-card {
-  scroll-margin-top: calc(var(--space-4) + 3.5rem);
-}
-@media (min-width: 1280px) {
-  .help-toc {
-    top: var(--space-5);
-    right: var(--space-6);
-    max-height: calc(100dvh - var(--space-5) - var(--dock-height, 64px) - var(--space-4));
-  }
-  .help-page > .card[id],
-  .help-worker-card {
-    scroll-margin-top: var(--space-5);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .help-toc {
-    transition: none;
-  }
-}
 .help-shortcut-list {
   display: grid;
   gap: var(--space-1-5);
@@ -532,43 +404,6 @@ kbd {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
-}
-.help-worker-grid,
-.help-link-list {
-  display: grid;
-  gap: var(--space-3);
-}
-.help-worker-card {
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-lg);
-  background: var(--color-bg-surface-inner);
-}
-.help-worker-card h3 {
-  margin: 0;
-  color: var(--color-text-strong);
-  font-size: var(--font-size-md);
-}
-.help-worker-card p {
-  margin: var(--space-1) 0 0;
-}
-.help-link-card {
-  display: grid;
-  gap: var(--space-1);
-  padding: var(--space-3);
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-surface-inner);
-  text-decoration: none;
-}
-.help-link-card:hover {
-  border-color: var(--color-border-hover);
-  background: var(--color-bg-surface-hover);
-}
-.help-link-card strong {
-  color: var(--color-text-primary);
 }
 .empty-guide {
   display: flex;
@@ -648,10 +483,6 @@ dialog.otr-dialog[open] {
   border-top: 1px solid var(--color-border-subtle);
   background: var(--color-bg-surface-inner);
 }
-.help-toc [hidden] {
-  display: none;
-}
-
 @media (max-width: 759px) {
   :host {
     min-width: 0;
@@ -723,43 +554,9 @@ dialog.otr-dialog[open] {
     width: 100%;
     justify-content: center;
   }
-  .help-page {
-    gap: var(--space-3);
-  }
-  .help-toc,
-  .help-toc.is-collapsed {
-    position: static;
-    width: 100%;
-    max-width: none;
-    max-height: none;
-  }
-  .help-toc ol {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .help-toc li > ul {
-    padding-left: var(--space-3);
-  }
   .help-shortcut-row {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1);
-  }
-  .help-worker-grid,
-  .help-link-list {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .help-worker-card .head-row {
-    align-items: flex-start;
-  }
-  .help-worker-card .head-row .btn {
-    flex: 0 0 auto;
-  }
-  .code-block pre {
-    font-size: var(--font-size-2xs);
-  }
-  .help-link-card code {
-    white-space: normal;
-    overflow-wrap: anywhere;
   }
   .help-tip-inline .help-tip-body {
     width: min(340px, calc(100vw - var(--space-4)));
@@ -768,9 +565,6 @@ dialog.otr-dialog[open] {
 
 @media (max-width: 420px) {
   .stats-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .help-toc ol {
     grid-template-columns: minmax(0, 1fr);
   }
   .dialog-head h2 {
