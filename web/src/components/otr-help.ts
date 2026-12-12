@@ -145,12 +145,12 @@ export class OtrHelp extends OtrElement {
 
   protected onConnect(): void {
     this.updateCurrentToc();
-    this.setTocCollapsed(window.scrollY > 0, false);
+    this.setTocCollapsed(window.scrollY > 0 && window.innerWidth >= 760, false);
     window.addEventListener(
       'scroll',
       () => {
         this.updateCurrentToc();
-        this.setTocCollapsed(window.scrollY > 0);
+        this.setTocCollapsed(window.scrollY > 0 && window.innerWidth >= 760);
       },
       { passive: true, signal: this.signal },
     );

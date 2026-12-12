@@ -302,6 +302,16 @@ main {
   }
   .mobile-route-label {
     display: inline-block;
+    border: 0;
+    font: inherit;
+    cursor: pointer;
+    transition:
+      background var(--duration-fast),
+      color var(--duration-fast);
+  }
+  .mobile-route-label.active {
+    background: var(--color-accent-default);
+    color: var(--color-text-on-accent);
   }
   .mobile-menu-btn {
     display: inline-flex;
@@ -312,9 +322,70 @@ main {
     padding: 0;
     justify-content: center;
     border-radius: var(--radius-md);
+    background: var(--color-bg-surface-raised);
+    border: 1px solid var(--color-border-button);
+    color: var(--color-text-soft);
+  }
+  #btn-theme-top:hover {
+    background: var(--color-bg-surface-hover);
+    border-color: var(--color-border-hover);
+    color: var(--color-text-strong);
+  }
+  #btn-theme-top svg {
+    width: 15px;
+    height: 15px;
   }
   main {
     padding: var(--space-4) var(--space-3-5) calc(var(--dock-height, 64px) + var(--space-5));
+  }
+  .topbar-left {
+    gap: var(--space-1);
+    flex: 1 1 auto;
+  }
+  .topbar-right {
+    gap: var(--space-1);
+  }
+  .mobile-route-label {
+    max-width: 5.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .help-dialog-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ── Tablet Top Bar (760px–1279px): Icon-Only Theme Control ─────────────── */
+@media (min-width: 760px) and (max-width: 1279px) {
+  #btn-theme-top {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    justify-content: center;
+    border-radius: var(--radius-md);
+  }
+  #btn-theme-top span {
+    display: none;
+  }
+  #btn-theme-top svg {
+    width: 15px;
+    height: 15px;
+  }
+}
+
+@media (max-width: 420px) {
+  .topbar-inner {
+    padding-left: var(--space-2);
+    padding-right: var(--space-2);
+  }
+  .brand {
+    display: none;
+  }
+  #btn-help-top,
+  #topbar-settings,
+  #btn-theme-top {
+    width: 30px;
+    height: 30px;
   }
 }
 

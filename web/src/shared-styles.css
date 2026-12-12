@@ -651,3 +651,129 @@ dialog.otr-dialog[open] {
 .help-toc [hidden] {
   display: none;
 }
+
+@media (max-width: 759px) {
+  :host {
+    min-width: 0;
+  }
+  .stack {
+    min-width: 0;
+  }
+  .card {
+    min-width: 0;
+    padding: var(--space-3);
+  }
+  .head-row {
+    align-items: flex-start;
+  }
+  .head-row > .group,
+  .head-row > div {
+    min-width: 0;
+  }
+  .stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .card table {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .card table tbody,
+  .card table thead,
+  .card table tr {
+    min-width: max-content;
+  }
+  .card table th,
+  .card table td {
+    white-space: nowrap;
+  }
+  .card table input,
+  .card table select {
+    min-width: 120px;
+  }
+  .empty-guide {
+    align-items: stretch;
+  }
+  .empty-guide .btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .field-label-row {
+    flex-wrap: wrap;
+  }
+  dialog.otr-dialog {
+    width: calc(100vw - var(--space-4));
+    max-width: none;
+    max-height: calc(100dvh - var(--space-4));
+  }
+  .dialog-head,
+  .dialog-foot {
+    padding-left: var(--space-3);
+    padding-right: var(--space-3);
+  }
+  .dialog-body {
+    padding: var(--space-3);
+  }
+  .dialog-foot {
+    align-items: stretch;
+  }
+  .dialog-foot .btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .help-page {
+    gap: var(--space-3);
+  }
+  .help-toc,
+  .help-toc.is-collapsed {
+    position: static;
+    width: 100%;
+    max-width: none;
+    max-height: none;
+  }
+  .help-toc ol {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .help-toc li > ul {
+    padding-left: var(--space-3);
+  }
+  .help-shortcut-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+  .help-worker-grid,
+  .help-link-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .help-worker-card .head-row {
+    align-items: flex-start;
+  }
+  .help-worker-card .head-row .btn {
+    flex: 0 0 auto;
+  }
+  .code-block pre {
+    font-size: var(--font-size-2xs);
+  }
+  .help-link-card code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .help-tip-inline .help-tip-body {
+    width: min(340px, calc(100vw - var(--space-4)));
+  }
+}
+
+@media (max-width: 420px) {
+  .stats-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .help-toc ol {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dialog-head h2 {
+    font-size: var(--font-size-md);
+  }
+}

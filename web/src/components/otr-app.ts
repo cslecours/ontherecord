@@ -136,8 +136,9 @@ export class OtrApp extends OtrElement {
       <header class="topbar" id="topbar">
         <div class="topbar-inner">
           <div class="topbar-left">
+            <button type="button" class="icon-btn mobile-menu-btn" id="btn-mobile-menu" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Open navigation menu" title="Menu">${iconMenu}</button>
             <a class="brand" href="/" data-route="/">on<span>the</span>record</a>
-            <span class="mobile-route-label" id="mobile-route-label">Listen</span>
+            <button type="button" class="mobile-route-label" id="mobile-route-label" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Open navigation menu">Listen</button>
           </div>
 
           <nav class="topbar-nav" aria-label="Primary navigation">
@@ -153,7 +154,6 @@ export class OtrApp extends OtrElement {
             <button type="button" class="icon-btn" id="btn-help-top" aria-label="Shortcuts and tips (?)" title="Shortcuts and tips (?)">${iconHelp}</button>
             <a class="icon-btn" id="topbar-settings" href="/settings" data-route="/settings" data-section="settings" aria-label="Settings" title="Settings">${iconSettings}</a>
             <button type="button" class="theme-btn" id="btn-theme-top" aria-label="Theme: Auto" title="Switch theme (Auto / Light / Dark)"></button>
-            <button type="button" class="icon-btn mobile-menu-btn" id="btn-mobile-menu" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Open navigation menu" title="Menu">${iconMenu}</button>
           </div>
         </div>
 
@@ -265,6 +265,9 @@ export class OtrApp extends OtrElement {
     });
 
     this.mobileMenuBtn.addEventListener('click', () => {
+      this.setMobileMenuOpen(!this.mobileMenuOpen);
+    });
+    this.mobileRouteLabelEl.addEventListener('click', () => {
       this.setMobileMenuOpen(!this.mobileMenuOpen);
     });
 
@@ -394,6 +397,8 @@ export class OtrApp extends OtrElement {
     this.mobileDrawerEl.classList.toggle('open', open);
     this.mobileMenuBtn.classList.toggle('active', open);
     this.mobileMenuBtn.setAttribute('aria-expanded', String(open));
+    this.mobileRouteLabelEl.classList.toggle('active', open);
+    this.mobileRouteLabelEl.setAttribute('aria-expanded', String(open));
     this.mobileMenuBtn.innerHTML = open ? iconClose : iconMenu;
     this.mobileMenuBtn.setAttribute(
       'aria-label',
