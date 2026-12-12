@@ -305,6 +305,9 @@ func runServe(args []string) int {
 
 	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	if webSrv != nil {
+		webSrv.Close()
+	}
 	_ = httpServer.Shutdown(shutCtx)
 
 	wg.Wait()

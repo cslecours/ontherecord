@@ -45,6 +45,26 @@ func (t *tailBuffer) String() string {
 	return strings.TrimSpace(string(t.buf))
 }
 
+// FormatFFmpegHeaders formats HTTP headers into the CRLF-delimited string expected by ffmpeg -headers.
+func FormatFFmpegHeaders(headers map[string]string) string {
+	if len(headers) == 0 {
+		return ""
+	}
+	keys := make([]string, 0, len(headers))
+	for k := range headers {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var hb strings.Builder
+	for _, k := range keys {
+		hb.WriteString(k)
+		hb.WriteString(": ")
+		hb.WriteString(headers[k])
+		hb.WriteString("\r\n")
+	}
+	return hb.String()
+}
+
 func buildFFmpegArgs(cfg *config.Config, st config.Station, inputURL, stationStagingDir string) []string {
 	bitrate := cfg.EffectiveBitrateKbps(st)
 	channels := cfg.EffectiveChannels(st)
@@ -60,20 +80,8 @@ func buildFFmpegArgs(cfg *config.Config, st config.Station, inputURL, stationSta
 	if cfg.Encoding.UserAgent != "" {
 		args = append(args, "-user_agent", cfg.Encoding.UserAgent)
 	}
-	if len(st.Headers) > 0 {
-		keys := make([]string, 0, len(st.Headers))
-		for k := range st.Headers {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		var hb strings.Builder
-		for _, k := range keys {
-			hb.WriteString(k)
-			hb.WriteString(": ")
-			hb.WriteString(st.Headers[k])
-			hb.WriteString("\r\n")
-		}
-		args = append(args, "-headers", hb.String())
+	if hdr := FormatFFmpegHeaders(st.Headers); hdr != "" {
+		args = append(args, "-headers", hdr)
 	}
 
 	// Never pass -reconnect_streamed to HLS (.m3u8) inputs: when a CDN serves a

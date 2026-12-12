@@ -98,13 +98,67 @@ type SearchFilter struct {
 	ToUTC           *time.Time
 	Limit           int
 	Offset          int
+	BucketInterval  string // "hour" | "day" | "" (omit timeline buckets)
+	Timezone        string // IANA timezone for timeline bucketing (defaults to UTC)
 }
 
-// SearchHit pairs a matched TranscriptSegment with a highlighted snippet and relevance score.
+// ContextSegment holds a compact adjacent transcript segment (±1 context on search hits).
+type ContextSegment struct {
+	ID           int64     `json:"id"`
+	StartedAtUTC time.Time `json:"started_at_utc"`
+	EndedAtUTC   time.Time `json:"ended_at_utc"`
+	Text         string    `json:"text"`
+}
+
+// SearchHit pairs a matched TranscriptSegment with a highlighted snippet, relevance score,
+// and optional ±1 surrounding segments for conversational context.
 type SearchHit struct {
 	TranscriptSegment
-	Headline string  `json:"headline"`
-	Rank     float64 `json:"rank"`
+	Headline    string          `json:"headline"`
+	Rank        float64         `json:"rank"`
+	PrevSegment *ContextSegment `json:"prev_segment,omitempty"`
+	NextSegment *ContextSegment `json:"next_segment,omitempty"`
+}
+
+// SearchTimelineBucket aggregates match counts into an hourly or daily time bucket.
+type SearchTimelineBucket struct {
+	StartUTC time.Time `json:"start_utc"`
+	EndUTC   time.Time `json:"end_utc"`
+	Count    int       `json:"count"`
+}
+
+// SearchResult wraps paginated SearchHits with total match count and timeline distribution.
+type SearchResult struct {
+	Total   int                    `json:"total"`
+	Hits    []SearchHit            `json:"hits"`
+	Buckets []SearchTimelineBucket `json:"buckets,omitempty"`
+}
+
+// SavedClip represents a user-bookmarked broadcast range with notes, tags, and transcript excerpt.
+type SavedClip struct {
+	ID                string    `json:"id"`
+	StationID         string    `json:"station_id"`
+	StationName       string    `json:"station_name,omitempty"`
+	ShowID            string    `json:"show_id,omitempty"`
+	ShowName          string    `json:"show_name,omitempty"`
+	StartedAtUTC      time.Time `json:"started_at_utc"`
+	EndedAtUTC        time.Time `json:"ended_at_utc"`
+	DurationSec       float64   `json:"duration_sec"`
+	Title             string    `json:"title"`
+	Notes             string    `json:"notes,omitempty"`
+	Tags              []string  `json:"tags"`
+	TranscriptExcerpt string    `json:"transcript_excerpt,omitempty"`
+	CreatedAtUTC      time.Time `json:"created_at_utc"`
+	UpdatedAtUTC      time.Time `json:"updated_at_utc"`
+}
+
+// ClipFilter scopes ListSavedClips queries.
+type ClipFilter struct {
+	Query     string
+	StationID string
+	Tag       string
+	Limit     int
+	Offset    int
 }
 
 // ClaimedJob is handed to a transcription worker when claiming the next pending chunk.
@@ -334,6 +388,14 @@ type Store interface {
 	ListChunkTranscriptSegments(ctx context.Context, chunkID string) ([]TranscriptSegment, error)
 	ListTranscribedChunks(ctx context.Context, fromUTC *time.Time, limit int) ([]AudioChunk, error)
 	SearchTranscripts(ctx context.Context, filter SearchFilter) ([]SearchHit, error)
+	SearchTranscriptsRich(ctx context.Context, filter SearchFilter) (SearchResult, error)
+
+	// Saved Clips / Quote Library
+	CreateSavedClip(ctx context.Context, clip SavedClip) (SavedClip, error)
+	GetSavedClip(ctx context.Context, id string) (SavedClip, error)
+	ListSavedClips(ctx context.Context, filter ClipFilter) ([]SavedClip, error)
+	UpdateSavedClip(ctx context.Context, id, title, notes string, tags []string, transcriptExcerpt *string) (SavedClip, error)
+	DeleteSavedClip(ctx context.Context, id string) error
 
 	// Milestone 3A: Search Aliases, Watchlist Alerts & Entity Mentions
 	ListSearchAliases(ctx context.Context) ([]SearchAlias, error)

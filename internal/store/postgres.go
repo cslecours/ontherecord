@@ -92,6 +92,7 @@ func (p *PostgresStore) migrate(ctx context.Context) error {
 		{2, "migrations_pg/002_job_metrics.sql"},
 		{3, "migrations_pg/003_milestone3_intel.sql"},
 		{4, "migrations_pg/004_worker_presence.sql"},
+		{5, "migrations_pg/005_saved_clips.sql"},
 	}
 
 	for _, m := range migrations {
@@ -299,12 +300,18 @@ func (p *PostgresStore) OldestActiveChunks(ctx context.Context, limit int) ([]Au
 		limit = 100
 	}
 	rows, err := p.pool.Query(ctx, `
-		SELECT id, station_id, show_id, show_name, object_key, storage_backend,
-		       started_at_utc, ended_at_utc, duration_sec, size_bytes, sha256,
-		       is_partial, transcript_status, deleted_at_utc
-		FROM audio_chunks
-		WHERE deleted_at_utc IS NULL
-		ORDER BY started_at_utc ASC
+		SELECT c.id, c.station_id, c.show_id, c.show_name, c.object_key, c.storage_backend,
+		       c.started_at_utc, c.ended_at_utc, c.duration_sec, c.size_bytes, c.sha256,
+		       c.is_partial, c.transcript_status, c.deleted_at_utc
+		FROM audio_chunks c
+		WHERE c.deleted_at_utc IS NULL
+		  AND NOT EXISTS (
+		      SELECT 1 FROM saved_clips sc
+		      WHERE sc.station_id = c.station_id
+		        AND c.started_at_utc < sc.ended_at_utc
+		        AND c.ended_at_utc > sc.started_at_utc
+		  )
+		ORDER BY c.started_at_utc ASC
 		LIMIT $1
 	`, limit)
 	if err != nil {
@@ -1058,102 +1065,11 @@ func (p *PostgresStore) ListTranscriptSegments(ctx context.Context, stationID st
 }
 
 func (p *PostgresStore) SearchTranscripts(ctx context.Context, f SearchFilter) ([]SearchHit, error) {
-	q := strings.TrimSpace(f.Query)
-	variants := collectSearchVariants(q, f.ExpandedQueries)
-	if len(variants) == 0 {
-		return []SearchHit{}, nil
-	}
-
-	limit := f.Limit
-	if limit <= 0 || limit > 200 {
-		limit = 50
-	}
-	offset := f.Offset
-	if offset < 0 {
-		offset = 0
-	}
-
-	var filters []string
-	args := []any{variants}
-	argN := 2
-
-	if f.StationID != "" {
-		filters = append(filters, fmt.Sprintf("s.station_id = $%d", argN))
-		args = append(args, f.StationID)
-		argN++
-	}
-	if f.ShowID != "" {
-		filters = append(filters, fmt.Sprintf("s.show_id = $%d", argN))
-		args = append(args, f.ShowID)
-		argN++
-	}
-	if f.FromUTC != nil {
-		filters = append(filters, fmt.Sprintf("s.started_at_utc >= $%d", argN))
-		args = append(args, f.FromUTC.UTC())
-		argN++
-	}
-	if f.ToUTC != nil {
-		filters = append(filters, fmt.Sprintf("s.started_at_utc < $%d", argN))
-		args = append(args, f.ToUTC.UTC())
-		argN++
-	}
-
-	extraWhere := ""
-	if len(filters) > 0 {
-		extraWhere = "WHERE " + strings.Join(filters, " AND ")
-	}
-
-	sqlQuery := fmt.Sprintf(`
-		WITH variants AS (
-			SELECT
-				lower(immutable_unaccent(v)) AS norm,
-				websearch_to_tsquery('french', immutable_unaccent(v)) AS tsq
-			FROM unnest($1::text[]) AS v
-			WHERE btrim(v) <> ''
-		)
-		SELECT
-			s.id, s.chunk_id, s.station_id, s.show_id, s.show_name,
-			s.started_at_utc, s.ended_at_utc, s.text, s.avg_logprob,
-			MAX(
-				COALESCE(ts_rank_cd(s.tsv, v.tsq), 0) * 2.0
-				+ CASE WHEN length(v.norm) >= 3 AND s.text_norm LIKE '%%' || v.norm || '%%' THEN 1.5 ELSE 0 END
-				+ CASE WHEN length(v.norm) >= 4 THEN COALESCE(word_similarity(v.norm, s.text_norm), 0) ELSE 0 END
-			) AS rank_score
-		FROM transcript_segments s
-		JOIN variants v ON (
-			(v.tsq <> ''::tsquery AND s.tsv @@ v.tsq)
-			OR (length(v.norm) >= 3 AND s.text_norm LIKE '%%' || v.norm || '%%')
-			OR (length(v.norm) >= 4 AND word_similarity(v.norm, s.text_norm) >= 0.50)
-		)
-		%s
-		GROUP BY s.id, s.chunk_id, s.station_id, s.show_id, s.show_name,
-		         s.started_at_utc, s.ended_at_utc, s.text, s.avg_logprob
-		ORDER BY rank_score DESC, s.started_at_utc DESC
-		LIMIT $%d OFFSET $%d
-	`, extraWhere, argN, argN+1)
-
-	args = append(args, limit, offset)
-
-	rows, err := p.pool.Query(ctx, sqlQuery, args...)
+	res, err := p.SearchTranscriptsRich(ctx, f)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	tokens := collectHighlightTokens(variants)
-	var hits []SearchHit
-	for rows.Next() {
-		var h SearchHit
-		if err := rows.Scan(
-			&h.ID, &h.ChunkID, &h.StationID, &h.ShowID, &h.ShowName,
-			&h.StartedAtUTC, &h.EndedAtUTC, &h.Text, &h.AvgLogProb, &h.Rank,
-		); err != nil {
-			return nil, err
-		}
-		h.Headline = highlightMatch(h.Text, tokens)
-		hits = append(hits, h)
-	}
-	return hits, rows.Err()
+	return res.Hits, nil
 }
 
 type pgRowScanner interface {

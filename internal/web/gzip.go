@@ -50,7 +50,10 @@ func acceptsGzip(header string) bool {
 }
 
 func isBinaryAudioPath(p string) bool {
-	return strings.HasPrefix(p, "/audio/") || p == "/api/clip"
+	return strings.HasPrefix(p, "/audio/") ||
+		p == "/api/clip" ||
+		strings.HasPrefix(p, "/api/live/") ||
+		(strings.HasPrefix(p, "/api/clips/") && strings.HasSuffix(p, "/audio"))
 }
 
 func addVary(h http.Header, value string) {

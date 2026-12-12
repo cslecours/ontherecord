@@ -21,12 +21,21 @@ type masterVariant struct {
 	Index     int
 }
 
-// resolveStreamInput inspects HLS master playlists (.m3u8) before launching ffmpeg
+// ResolveStreamInput inspects HLS master playlists (.m3u8) before launching ffmpeg
 // and selects a single healthy audio media playlist URL. This prevents ffmpeg from
 // opening every variant in a master playlist simultaneously (which wastes bandwidth
 // and fails if a CDN backup variant returns 403).
 //
 // Non-HLS URLs are returned unchanged with zero network calls.
+func ResolveStreamInput(ctx context.Context, cfg *config.Config, st config.Station, log *slog.Logger) string {
+	return resolveStreamInput(ctx, cfg, st, log)
+}
+
+// LooksLikeHLS reports whether rawURL points to an HLS .m3u8 playlist.
+func LooksLikeHLS(rawURL string) bool {
+	return looksLikeHLS(rawURL)
+}
+
 func resolveStreamInput(ctx context.Context, cfg *config.Config, st config.Station, log *slog.Logger) string {
 	if !looksLikeHLS(st.StreamURL) {
 		return st.StreamURL

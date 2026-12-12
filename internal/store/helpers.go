@@ -31,6 +31,28 @@ func normalizeGlossary(terms []string) []string {
 	return out
 }
 
+// NormalizeTags trims, deduplicates (case/accent-insensitively), and caps clip tags.
+func NormalizeTags(tags []string) []string {
+	seen := make(map[string]struct{}, len(tags))
+	out := make([]string, 0, len(tags))
+	for _, raw := range tags {
+		t := strings.TrimSpace(raw)
+		if t == "" {
+			continue
+		}
+		key := foldAccentsLower(t)
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, t)
+		if len(out) >= 24 {
+			break
+		}
+	}
+	return out
+}
+
 func foldAccentsLower(s string) string {
 	t := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
 	res, _, err := transform.String(t, s)

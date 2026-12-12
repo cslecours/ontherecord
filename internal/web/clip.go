@@ -87,6 +87,23 @@ func (s *Server) handleAPIClip(w http.ResponseWriter, r *http.Request) {
 	if format == "" {
 		format = "ogg"
 	}
+	if format != "ogg" && format != "mp3" {
+		http.Error(w, "unsupported format (expected ogg or mp3)", http.StatusBadRequest)
+		return
+	}
+
+	s.serveRenderedClip(w, r, stationID, startTime, endTime, format, "", false)
+}
+
+func (s *Server) serveRenderedClip(
+	w http.ResponseWriter,
+	r *http.Request,
+	stationID string,
+	startTime, endTime time.Time,
+	format string,
+	customBaseName string,
+	inline bool,
+) {
 	var contentType string
 	switch format {
 	case "ogg":
@@ -207,15 +224,22 @@ func (s *Server) handleAPIClip(w http.ResponseWriter, r *http.Request) {
 
 	stLocal := effectiveStart.In(s.cfg.Location)
 	enLocal := effectiveEnd.In(s.cfg.Location)
-	filename := fmt.Sprintf("%s_%s_%s-%s.%s",
-		stationID,
-		stLocal.Format("20060102"),
-		stLocal.Format("150405"),
-		enLocal.Format("150405"),
-		format,
-	)
+	var filename string
+	if customBaseName != "" {
+		filename = fmt.Sprintf("%s.%s", customBaseName, format)
+	} else {
+		filename = fmt.Sprintf("%s_%s_%s-%s.%s",
+			stationID,
+			stLocal.Format("20060102"),
+			stLocal.Format("150405"),
+			enLocal.Format("150405"),
+			format,
+		)
+	}
 
 	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
-	http.ServeContent(w, r, filename, time.Now(), f)
+	if !inline {
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+	}
+	http.ServeContent(w, r, filename, effectiveEnd, f)
 }

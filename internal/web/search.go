@@ -12,11 +12,14 @@ import (
 )
 
 type searchResponse struct {
-	Query         string            `json:"query"`
-	ExpandedTerms []string          `json:"expanded_terms,omitempty"`
-	Timezone      string            `json:"timezone"`
-	Count         int               `json:"count"`
-	Hits          []store.SearchHit `json:"hits"`
+	Query          string                       `json:"query"`
+	ExpandedTerms  []string                     `json:"expanded_terms,omitempty"`
+	Timezone       string                       `json:"timezone"`
+	Count          int                          `json:"count"`
+	Total          int                          `json:"total"`
+	BucketInterval string                       `json:"bucket_interval,omitempty"`
+	Timeline       []store.SearchTimelineBucket `json:"timeline,omitempty"`
+	Hits           []store.SearchHit            `json:"hits"`
 }
 
 func (s *Server) handleAPISearch(w http.ResponseWriter, r *http.Request) {
@@ -27,6 +30,7 @@ func (s *Server) handleAPISearch(w http.ResponseWriter, r *http.Request) {
 		StationID: strings.TrimSpace(q.Get("station")),
 		ShowID:    strings.TrimSpace(q.Get("show")),
 		Limit:     50,
+		Timezone:  s.cfg.Timezone,
 	}
 
 	if raw := strings.TrimSpace(q.Get("limit")); raw != "" {
@@ -39,17 +43,26 @@ func (s *Server) handleAPISearch(w http.ResponseWriter, r *http.Request) {
 			filter.Offset = n
 		}
 	}
-	if raw := strings.TrimSpace(q.Get("from")); raw != "" {
-		if d, err := time.ParseInLocation("2006-01-02", raw, s.cfg.Location); err == nil {
+	fromRaw := strings.TrimSpace(q.Get("from"))
+	toRaw := strings.TrimSpace(q.Get("to"))
+	if fromRaw != "" {
+		if d, err := time.ParseInLocation("2006-01-02", fromRaw, s.cfg.Location); err == nil {
 			t := d.UTC()
 			filter.FromUTC = &t
 		}
 	}
-	if raw := strings.TrimSpace(q.Get("to")); raw != "" {
-		if d, err := time.ParseInLocation("2006-01-02", raw, s.cfg.Location); err == nil {
+	if toRaw != "" {
+		if d, err := time.ParseInLocation("2006-01-02", toRaw, s.cfg.Location); err == nil {
 			t := d.AddDate(0, 0, 1).UTC()
 			filter.ToUTC = &t
 		}
+	}
+
+	// Choose hourly buckets for a single-day window, daily buckets otherwise.
+	if fromRaw != "" && fromRaw == toRaw {
+		filter.BucketInterval = "hour"
+	} else {
+		filter.BucketInterval = "day"
 	}
 
 	var addedAliases []string
@@ -61,22 +74,25 @@ func (s *Server) handleAPISearch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	hits, err := s.store.SearchTranscripts(r.Context(), filter)
+	res, err := s.store.SearchTranscriptsRich(r.Context(), filter)
 	if err != nil {
 		http.Error(w, "search failed: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if hits == nil {
-		hits = []store.SearchHit{}
+	if res.Hits == nil {
+		res.Hits = []store.SearchHit{}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(searchResponse{
-		Query:         queryStr,
-		ExpandedTerms: addedAliases,
-		Timezone:      s.cfg.Timezone,
-		Count:         len(hits),
-		Hits:          hits,
+		Query:          queryStr,
+		ExpandedTerms:  addedAliases,
+		Timezone:       s.cfg.Timezone,
+		Count:          len(res.Hits),
+		Total:          res.Total,
+		BucketInterval: filter.BucketInterval,
+		Timeline:       res.Buckets,
+		Hits:           res.Hits,
 	})
 }
 

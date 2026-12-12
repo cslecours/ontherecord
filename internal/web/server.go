@@ -34,6 +34,7 @@ type Server struct {
 	mux              *http.ServeMux
 	clipSem          chan struct{}
 	renderClip       clipRenderFunc
+	liveHub          *LiveHub
 	distFS           fs.FS
 	fileServer       http.Handler
 	handler          http.Handler
@@ -60,6 +61,7 @@ func NewServer(cfg *config.Config, st store.Store, backend storage.Backend, log 
 		log:        log,
 		mux:        http.NewServeMux(),
 		clipSem:    make(chan struct{}, maxConcurrentClipJobs),
+		liveHub:    newLiveHub(cfg, log),
 		distFS:     sub,
 		fileServer: http.FileServer(http.FS(sub)),
 		buildInfo: BuildInfo{
@@ -101,6 +103,13 @@ func (s *Server) SetBuildInfo(info BuildInfo) {
 
 func (s *Server) Handler() http.Handler { return s.handler }
 
+// Close terminates any active live audio relays during graceful server shutdown.
+func (s *Server) Close() {
+	if s.liveHub != nil {
+		s.liveHub.Close()
+	}
+}
+
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
 	s.mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
@@ -111,8 +120,16 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/chunks", s.handleAPIChunks)
 	s.mux.HandleFunc("GET /api/timeline", s.handleAPITimeline)
 	s.mux.HandleFunc("GET /api/clip", s.handleAPIClip)
+	s.mux.HandleFunc("GET /api/clips", s.handleAPIListClips)
+	s.mux.HandleFunc("POST /api/clips", s.handleAPICreateClip)
+	s.mux.HandleFunc("GET /api/clips/{id}", s.handleAPIGetClip)
+	s.mux.HandleFunc("PUT /api/clips/{id}", s.handleAPIUpdateClip)
+	s.mux.HandleFunc("DELETE /api/clips/{id}", s.handleAPIDeleteClip)
+	s.mux.HandleFunc("GET /api/clips/{id}/audio", s.handleAPISavedClipAudio)
 	s.mux.HandleFunc("GET /api/search", s.handleAPISearch)
 	s.mux.HandleFunc("GET /api/transcript", s.handleAPITranscript)
+	s.mux.HandleFunc("GET /api/transcript/export", s.handleAPITranscriptExport)
+	s.mux.HandleFunc("GET /api/live/{station}", s.handleAPILive)
 	s.mux.HandleFunc("GET /api/jobs", s.handleAPIJobs)
 	s.mux.HandleFunc("POST /api/jobs/retry-failed", s.handleAPIRetryFailedJobs)
 	s.mux.HandleFunc("POST /api/jobs/{id}/retry", s.handleAPIRetryJob)
@@ -209,6 +226,11 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(`{"status":"ok"}` + "\n"))
 }
 
+type stationShowRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type stationView struct {
 	ID            string
 	Name          string
@@ -217,6 +239,7 @@ type stationView struct {
 	Channels      int
 	State         store.StationState
 	Usage         store.StationUsage
+	Shows         []stationShowRef `json:"Shows,omitempty"`
 }
 
 type dashboardData struct {
@@ -261,6 +284,10 @@ func (s *Server) buildDashboardData(ctx context.Context) (dashboardData, error) 
 		if !ok {
 			stState = store.StationState{StationID: st.ID, Status: "starting"}
 		}
+		shows := make([]stationShowRef, 0, len(st.Shows))
+		for _, sh := range st.Shows {
+			shows = append(shows, stationShowRef{ID: sh.ID, Name: sh.Name})
+		}
 		views = append(views, stationView{
 			ID:            st.ID,
 			Name:          st.Name,
@@ -269,6 +296,7 @@ func (s *Server) buildDashboardData(ctx context.Context) (dashboardData, error) 
 			Channels:      s.cfg.EffectiveChannels(st),
 			State:         stState,
 			Usage:         usageMap[st.ID],
+			Shows:         shows,
 		})
 	}
 

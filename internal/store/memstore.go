@@ -34,6 +34,7 @@ type MemStore struct {
 	states         map[string]StationState
 	alerts         map[string]AlertState
 	workers        map[string]WorkerNode
+	clips          map[string]SavedClip
 	stations       []config.Station
 	glossary       []string
 	aliases        []SearchAlias
@@ -54,6 +55,7 @@ func NewMemStore() *MemStore {
 		states:  make(map[string]StationState),
 		alerts:  make(map[string]AlertState),
 		workers: make(map[string]WorkerNode),
+		clips:   make(map[string]SavedClip),
 		nextSeg: 1,
 		nextHit: 1,
 		nextEnt: 1,
@@ -177,6 +179,17 @@ func (m *MemStore) ListAvailableDates(_ context.Context, stationID string, loc *
 	return dates, nil
 }
 
+func (m *MemStore) isChunkPinnedLocked(c AudioChunk) bool {
+	for _, clip := range m.clips {
+		if clip.StationID == c.StationID &&
+			c.StartedAtUTC.Before(clip.EndedAtUTC) &&
+			c.EndedAtUTC.After(clip.StartedAtUTC) {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *MemStore) OldestActiveChunks(_ context.Context, limit int) ([]AudioChunk, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -185,7 +198,7 @@ func (m *MemStore) OldestActiveChunks(_ context.Context, limit int) ([]AudioChun
 	}
 	var out []AudioChunk
 	for _, rec := range m.chunks {
-		if rec.chunk.DeletedAtUTC == nil {
+		if rec.chunk.DeletedAtUTC == nil && !m.isChunkPinnedLocked(rec.chunk) {
 			out = append(out, rec.chunk)
 		}
 	}
@@ -743,13 +756,21 @@ func (m *MemStore) ListTranscriptSegments(_ context.Context, stationID string, s
 	return out, nil
 }
 
-func (m *MemStore) SearchTranscripts(_ context.Context, f SearchFilter) ([]SearchHit, error) {
+func (m *MemStore) SearchTranscripts(ctx context.Context, f SearchFilter) ([]SearchHit, error) {
+	res, err := m.SearchTranscriptsRich(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	return res.Hits, nil
+}
+
+func (m *MemStore) SearchTranscriptsRich(_ context.Context, f SearchFilter) (SearchResult, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	variants := collectSearchVariants(f.Query, f.ExpandedQueries)
 	if len(variants) == 0 {
-		return []SearchHit{}, nil
+		return SearchResult{Hits: []SearchHit{}}, nil
 	}
 	limit := f.Limit
 	if limit <= 0 || limit > 200 {
@@ -785,11 +806,13 @@ func (m *MemStore) SearchTranscripts(_ context.Context, f SearchFilter) ([]Searc
 		all = append(all, seg)
 	}
 	sort.Slice(all, func(i, j int) bool {
-		return all[i].StartedAtUTC.After(all[j].StartedAtUTC)
+		if !all[i].StartedAtUTC.Equal(all[j].StartedAtUTC) {
+			return all[i].StartedAtUTC.After(all[j].StartedAtUTC)
+		}
+		return all[i].ID > all[j].ID
 	})
 
-	var hits []SearchHit
-	matched := 0
+	var matchedSegs []TranscriptSegment
 	for _, seg := range all {
 		hay := foldAccentsLower(seg.Text)
 		hayWords := strings.FieldsFunc(hay, func(r rune) bool {
@@ -821,24 +844,248 @@ func (m *MemStore) SearchTranscripts(_ context.Context, f SearchFilter) ([]Searc
 				break
 			}
 		}
-		if !segMatch {
-			continue
-		}
-		if matched < offset {
-			matched++
-			continue
-		}
-		hits = append(hits, SearchHit{
-			TranscriptSegment: seg,
-			Headline:          highlightMatch(seg.Text, highlightTokens),
-			Rank:              1.0,
-		})
-		matched++
-		if len(hits) >= limit {
-			break
+		if segMatch {
+			matchedSegs = append(matchedSegs, seg)
 		}
 	}
-	return hits, nil
+
+	total := len(matchedSegs)
+	hits := make([]SearchHit, 0)
+	if offset < total {
+		end := offset + limit
+		if end > total {
+			end = total
+		}
+		for _, seg := range matchedSegs[offset:end] {
+			prevSeg, nextSeg := m.findAdjacentSegmentsLocked(seg)
+			hits = append(hits, SearchHit{
+				TranscriptSegment: seg,
+				Headline:          highlightMatch(seg.Text, highlightTokens),
+				Rank:              1.0,
+				PrevSegment:       prevSeg,
+				NextSegment:       nextSeg,
+			})
+		}
+	}
+
+	res := SearchResult{
+		Total: total,
+		Hits:  hits,
+	}
+
+	interval := strings.ToLower(strings.TrimSpace(f.BucketInterval))
+	if interval == "hour" || interval == "day" {
+		loc := time.UTC
+		if tzName := strings.TrimSpace(f.Timezone); tzName != "" {
+			if parsedLoc, err := time.LoadLocation(tzName); err == nil {
+				loc = parsedLoc
+			}
+		}
+		counts := make(map[int64]*SearchTimelineBucket)
+		for _, seg := range matchedSegs {
+			local := seg.StartedAtUTC.In(loc)
+			var bStart, bEnd time.Time
+			if interval == "hour" {
+				bStart = time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), 0, 0, 0, loc)
+				bEnd = bStart.Add(time.Hour)
+			} else {
+				bStart = time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
+				bEnd = bStart.AddDate(0, 0, 1)
+			}
+			key := bStart.UTC().Unix()
+			b, ok := counts[key]
+			if !ok {
+				b = &SearchTimelineBucket{
+					StartUTC: bStart.UTC(),
+					EndUTC:   bEnd.UTC(),
+				}
+				counts[key] = b
+			}
+			b.Count++
+		}
+		buckets := make([]SearchTimelineBucket, 0, len(counts))
+		for _, b := range counts {
+			buckets = append(buckets, *b)
+		}
+		sort.Slice(buckets, func(i, j int) bool {
+			return buckets[i].StartUTC.Before(buckets[j].StartUTC)
+		})
+		res.Buckets = buckets
+	}
+
+	return res, nil
+}
+
+func (m *MemStore) findAdjacentSegmentsLocked(target TranscriptSegment) (*ContextSegment, *ContextSegment) {
+	const contextWindow = 5 * time.Minute
+	minPrev := target.StartedAtUTC.Add(-contextWindow)
+	maxNext := target.StartedAtUTC.Add(contextWindow)
+
+	var bestPrev *TranscriptSegment
+	var bestNext *TranscriptSegment
+
+	for i := range m.segments {
+		cand := &m.segments[i]
+		if cand.StationID != target.StationID || cand.ID == target.ID {
+			continue
+		}
+		if (cand.StartedAtUTC.Before(target.StartedAtUTC) ||
+			(cand.StartedAtUTC.Equal(target.StartedAtUTC) && cand.ID < target.ID)) &&
+			!cand.StartedAtUTC.Before(minPrev) {
+			if bestPrev == nil ||
+				cand.StartedAtUTC.After(bestPrev.StartedAtUTC) ||
+				(cand.StartedAtUTC.Equal(bestPrev.StartedAtUTC) && cand.ID > bestPrev.ID) {
+				bestPrev = cand
+			}
+		} else if (cand.StartedAtUTC.After(target.StartedAtUTC) ||
+			(cand.StartedAtUTC.Equal(target.StartedAtUTC) && cand.ID > target.ID)) &&
+			!cand.StartedAtUTC.After(maxNext) {
+			if bestNext == nil ||
+				cand.StartedAtUTC.Before(bestNext.StartedAtUTC) ||
+				(cand.StartedAtUTC.Equal(bestNext.StartedAtUTC) && cand.ID < bestNext.ID) {
+				bestNext = cand
+			}
+		}
+	}
+
+	var prevOut, nextOut *ContextSegment
+	if bestPrev != nil {
+		prevOut = &ContextSegment{
+			ID:           bestPrev.ID,
+			StartedAtUTC: bestPrev.StartedAtUTC,
+			EndedAtUTC:   bestPrev.EndedAtUTC,
+			Text:         bestPrev.Text,
+		}
+	}
+	if bestNext != nil {
+		nextOut = &ContextSegment{
+			ID:           bestNext.ID,
+			StartedAtUTC: bestNext.StartedAtUTC,
+			EndedAtUTC:   bestNext.EndedAtUTC,
+			Text:         bestNext.Text,
+		}
+	}
+	return prevOut, nextOut
+}
+
+func (m *MemStore) CreateSavedClip(_ context.Context, clip SavedClip) (SavedClip, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now().UTC()
+	cp := clip
+	cp.StartedAtUTC = cp.StartedAtUTC.UTC()
+	cp.EndedAtUTC = cp.EndedAtUTC.UTC()
+	cp.Tags = NormalizeTags(cp.Tags)
+	if cp.CreatedAtUTC.IsZero() {
+		cp.CreatedAtUTC = now
+	}
+	cp.UpdatedAtUTC = cp.CreatedAtUTC
+	m.clips[cp.ID] = cp
+	return cloneSavedClip(cp), nil
+}
+
+func (m *MemStore) GetSavedClip(_ context.Context, id string) (SavedClip, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	c, ok := m.clips[id]
+	if !ok {
+		return SavedClip{}, ErrNotFound
+	}
+	return cloneSavedClip(c), nil
+}
+
+func (m *MemStore) ListSavedClips(_ context.Context, f ClipFilter) ([]SavedClip, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	limit := f.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	offset := f.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	qFold := foldAccentsLower(strings.TrimSpace(f.Query))
+	tagFold := foldAccentsLower(strings.TrimSpace(f.Tag))
+
+	var out []SavedClip
+	for _, c := range m.clips {
+		if f.StationID != "" && c.StationID != f.StationID {
+			continue
+		}
+		if tagFold != "" {
+			hasTag := false
+			for _, t := range c.Tags {
+				if foldAccentsLower(t) == tagFold {
+					hasTag = true
+					break
+				}
+			}
+			if !hasTag {
+				continue
+			}
+		}
+		if qFold != "" {
+			hay := foldAccentsLower(c.Title + " " + c.Notes + " " + c.TranscriptExcerpt + " " + c.ShowName + " " + strings.Join(c.Tags, " "))
+			if !strings.Contains(hay, qFold) {
+				continue
+			}
+		}
+		out = append(out, cloneSavedClip(c))
+	}
+
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].CreatedAtUTC.Equal(out[j].CreatedAtUTC) {
+			return out[i].CreatedAtUTC.After(out[j].CreatedAtUTC)
+		}
+		return out[i].ID > out[j].ID
+	})
+	if offset >= len(out) {
+		return nil, nil
+	}
+	out = out[offset:]
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (m *MemStore) UpdateSavedClip(_ context.Context, id, title, notes string, tags []string, transcriptExcerpt *string) (SavedClip, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, ok := m.clips[id]
+	if !ok {
+		return SavedClip{}, ErrNotFound
+	}
+	c.Title = title
+	c.Notes = notes
+	c.Tags = NormalizeTags(tags)
+	if transcriptExcerpt != nil {
+		c.TranscriptExcerpt = *transcriptExcerpt
+	}
+	c.UpdatedAtUTC = time.Now().UTC()
+	m.clips[id] = c
+	return cloneSavedClip(c), nil
+}
+
+func (m *MemStore) DeleteSavedClip(_ context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.clips[id]; !ok {
+		return ErrNotFound
+	}
+	delete(m.clips, id)
+	return nil
+}
+
+func cloneSavedClip(c SavedClip) SavedClip {
+	cp := c
+	cp.Tags = append([]string{}, c.Tags...)
+	if cp.Tags == nil {
+		cp.Tags = []string{}
+	}
+	return cp
 }
 
 func (m *MemStore) ListChunkTranscriptSegments(_ context.Context, chunkID string) ([]TranscriptSegment, error) {

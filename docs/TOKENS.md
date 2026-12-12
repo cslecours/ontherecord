@@ -96,6 +96,7 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 | `--shadow-playhead` | `shadow.playhead` | `0 0 8px 0 rgb(248 250 252 / 0.8)` | `0 0 6px 0 rgb(15 23 42 / 0.35)` | Halo glow around the timeline playhead. |
 | `--shadow-dot-success` | `shadow.dotSuccess` | `0 0 8px 0 rgb(34 197 94 / 0.75)` | `0 0 6px 0 rgb(22 163 74 / 0.45)` | Glow around active recording and playing status dots. |
 | `--shadow-dot-warning` | `shadow.dotWarning` | `0 0 8px 0 rgb(245 158 11 / 0.75)` | `0 0 6px 0 rgb(217 119 6 / 0.45)` | Glow around clip preview status dot. |
+| `--shadow-dot-danger` | `shadow.dotDanger` | `0 0 8px 0 rgb(239 68 68 / 0.8)` | `0 0 6px 0 rgb(220 38 38 / 0.5)` | Glow around active live radio status dot. |
 
 ## Typography
 
