@@ -2,6 +2,27 @@
 
 Lightweight, self-hosted radio stream archiver, continuous DVR player, clip exporter, speech transcription pipeline, and searchable broadcast index written in Go, native Web Components, and Python/OpenVINO.
 
+## Screenshots
+
+![Continuous DVR Player and Synced Transcript](docs/screenshots/listen.png)
+
+| Transcript Search & Alias Expansion | Saved Clips & Quote Library |
+| :---: | :---: |
+| ![Transcript Search](docs/screenshots/search.png) | ![Saved Clips](docs/screenshots/clips.png) |
+| **Mentions & Watchlist Hit Feed** | **Transcription Jobs & Worker Fleet** |
+| ![Mentions and Watchlist Hits](docs/screenshots/mentions.png) | ![Transcription Jobs](docs/screenshots/jobs.png) |
+
+<details>
+<summary>More screens (System Overview, Raw Chunks, Stations &amp; Intel Settings)</summary>
+
+| System Overview | Raw Audio Chunks |
+| :---: | :---: |
+| ![System Overview](docs/screenshots/status.png) | ![Raw Audio Chunks](docs/screenshots/chunks.png) |
+| **Stations & Show Schedules** | **Watchlist Alerts & Search Aliases** |
+| ![Stations Settings](docs/screenshots/settings.png) | ![Watchlist and Aliases Settings](docs/screenshots/settings-intel.png) |
+
+</details>
+
 ## Features
 
 - **Show-driven recording (`ontherecord serve`):** Supervises one `ffmpeg` pipeline per configured station, encoding live Icecast/HLS streams (with HLS master-playlist preflight resolution) to **32 kbps Opus mono** in 15-minute `.ogg` chunks tagged automatically with the active show.
