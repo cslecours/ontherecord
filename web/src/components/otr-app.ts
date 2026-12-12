@@ -16,7 +16,7 @@ import {
   iconSun,
   iconUsers,
 } from '../icons';
-import { KEYBOARD_SHORTCUTS, POWER_TIPS } from '../lib/docs';
+import { POWER_TIPS, renderShortcutRows, SHORTCUT_SCOPES } from '../lib/docs';
 import { OtrElement } from '../lib/element';
 import {
   NAV_ITEMS,
@@ -128,7 +128,7 @@ export class OtrApp extends OtrElement {
           </div>
         </div>
         <div class="sidebar-foot">
-          <button type="button" class="icon-btn help-open-btn" id="btn-help-side" aria-label="Shortcuts and quick reference" title="Shortcuts and quick reference">${iconHelp}</button>
+          <button type="button" class="icon-btn help-open-btn" id="btn-help-side" aria-label="Shortcuts and tips (?)" title="Shortcuts and tips (?)">${iconHelp}</button>
           <button type="button" class="theme-btn" id="btn-theme-side" aria-label="Theme: Auto" title="Switch theme (Auto / Light / Dark)"></button>
         </div>
       </aside>
@@ -150,7 +150,7 @@ export class OtrApp extends OtrElement {
           </nav>
 
           <div class="topbar-right">
-            <button type="button" class="icon-btn" id="btn-help-top" aria-label="Shortcuts and quick reference" title="Shortcuts and quick reference">${iconHelp}</button>
+            <button type="button" class="icon-btn" id="btn-help-top" aria-label="Shortcuts and tips (?)" title="Shortcuts and tips (?)">${iconHelp}</button>
             <a class="icon-btn" id="topbar-settings" href="/settings" data-route="/settings" data-section="settings" aria-label="Settings" title="Settings">${iconSettings}</a>
             <button type="button" class="theme-btn" id="btn-theme-top" aria-label="Theme: Auto" title="Switch theme (Auto / Light / Dark)"></button>
             <button type="button" class="icon-btn mobile-menu-btn" id="btn-mobile-menu" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Open navigation menu" title="Menu">${iconMenu}</button>
@@ -174,33 +174,20 @@ export class OtrApp extends OtrElement {
       </main>
       <dialog class="otr-dialog" id="help-dialog" aria-labelledby="help-title">
         <div class="dialog-head">
-          <h2 id="help-title">${iconHelp} Shortcuts &amp; Quick-Ref</h2>
-          <button type="button" class="icon-btn" id="btn-help-close" aria-label="Close shortcuts and quick reference">${iconClose}</button>
+          <h2 id="help-title">${iconHelp} Shortcuts &amp; Tips</h2>
+          <button type="button" class="icon-btn" id="btn-help-close" aria-label="Close shortcuts and tips">${iconClose}</button>
         </div>
         <div class="dialog-body help-dialog-body">
           <section>
             <h3>Keyboard Shortcuts</h3>
-            ${(['Playback', 'Navigation'] as const)
-              .map(
-                (scope) => `
-                  <div class="help-shortcut-group">
-                    <h4>${scope}</h4>
-                    <div class="help-shortcut-list">
-                      ${KEYBOARD_SHORTCUTS.filter((shortcut) => shortcut.scope === scope)
-                        .map(
-                          (shortcut) => `
-                            <div class="help-shortcut-row">
-                              <span>${shortcut.keys.map((key) => `<kbd>${esc(key)}</kbd>`).join(' + ')}</span>
-                              <span>${esc(shortcut.description)}</span>
-                            </div>
-                          `,
-                        )
-                        .join('')}
-                    </div>
-                  </div>
-                `,
-              )
-              .join('')}
+            ${SHORTCUT_SCOPES.map(
+              (scope) => `
+                <div class="help-shortcut-group">
+                  <h4>${scope}</h4>
+                  <div class="help-shortcut-list">${renderShortcutRows(scope)}</div>
+                </div>
+              `,
+            ).join('')}
           </section>
           <section>
             <h3>Power Tips</h3>
@@ -229,6 +216,10 @@ export class OtrApp extends OtrElement {
             </div>
           </section>
         </div>
+        <div class="dialog-foot">
+          <span class="meta">Worker setup, deep links, and more live in the full guide.</span>
+          <a class="btn sm" href="/help" data-route="/help" id="help-guide-link">${iconBook} Open Guide</a>
+        </div>
       </dialog>
       <otr-player-dock></otr-player-dock>
     `;
@@ -256,15 +247,16 @@ export class OtrApp extends OtrElement {
     this.themeTopBtn.addEventListener('click', onThemeClick);
     this.themeSideBtn.addEventListener('click', onThemeClick);
 
-    const openHelp = () => {
-      if (!this.helpDialog.open) this.helpDialog.showModal();
-    };
+    const openHelp = () => this.openHelpDialog();
     this.helpTopBtn.addEventListener('click', openHelp);
     this.helpSideBtn.addEventListener('click', openHelp);
     this.$('#btn-help-close').addEventListener('click', () => this.helpDialog.close());
     this.helpDialog.addEventListener('click', (e) => {
       if (e.target === this.helpDialog) this.helpDialog.close();
     });
+    this.$('#help-guide-link').addEventListener('click', () => this.helpDialog.close());
+    // Suspend global player shortcuts (Space / arrows) while the modal is open.
+    this.helpDialog.addEventListener('close', () => playerController.setGlobalKeysSuspended(false));
 
     this.sidebarCollapseBtn.addEventListener('click', () => {
       this.sidebarCollapsed = !this.sidebarCollapsed;
@@ -356,7 +348,7 @@ export class OtrApp extends OtrElement {
           ) {
             e.preventDefault();
             if (this.helpDialog.open) this.helpDialog.close();
-            else this.helpDialog.showModal();
+            else this.openHelpDialog();
             return;
           }
         }
@@ -378,6 +370,13 @@ export class OtrApp extends OtrElement {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.wideMql = null;
+  }
+
+  private openHelpDialog(): void {
+    if (this.helpDialog.open) return;
+    this.setMobileMenuOpen(false);
+    playerController.setGlobalKeysSuspended(true);
+    this.helpDialog.showModal();
   }
 
   private syncSidebarState(): void {
