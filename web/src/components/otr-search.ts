@@ -15,6 +15,7 @@ import { isAbortError } from '../lib/http';
 import { playerController } from '../player-controller';
 import { createSheet, sharedStyles } from '../shared-styles';
 import searchCSS from './otr-search.css?inline';
+import { sharedResultStyles } from './shared-result-styles';
 
 const PAGE_SIZE = 50;
 
@@ -48,7 +49,7 @@ export class OtrSearch extends OtrElement {
   private pagerEl!: HTMLElement;
 
   constructor() {
-    super([sharedStyles, searchSheet]);
+    super([sharedStyles, sharedResultStyles, searchSheet]);
   }
 
   protected renderShell(): void {
@@ -460,7 +461,7 @@ export class OtrSearch extends OtrElement {
       this.summaryEl.textContent = '';
       this.timelineEl.classList.add('hidden');
       this.resultsEl.innerHTML = `
-        <div class="empty">
+        <div class="empty-state">
           Search across transcribed broadcasts by person name, topic, or quote.<br>
           <span class="meta">Accent-insensitive full-text + fuzzy name matching with ±1 surrounding context.</span>
         </div>
@@ -478,7 +479,7 @@ export class OtrSearch extends OtrElement {
     this.renderTimelineStrip();
 
     if (this.hits.length === 0) {
-      this.resultsEl.innerHTML = `<div class="empty">No matching transcript segments found. Try broadening the date range or removing a filter.</div>`;
+      this.resultsEl.innerHTML = `<div class="empty-state">No matching transcript segments found. Try broadening the date range or removing a filter.</div>`;
       this.pagerEl.innerHTML = '';
       return;
     }

@@ -19,6 +19,7 @@ import { isAbortError } from '../lib/http';
 import { createSheet, sharedStyles } from '../shared-styles';
 import { highlightText } from '../transcript-layout';
 import mentionsCSS from './otr-mentions.css?inline';
+import { sharedResultStyles } from './shared-result-styles';
 
 const mentionsSheet = createSheet(mentionsCSS);
 
@@ -50,7 +51,7 @@ export class OtrMentions extends OtrElement {
   private entitiesEl!: HTMLElement;
 
   constructor() {
-    super([sharedStyles, mentionsSheet]);
+    super([sharedStyles, sharedResultStyles, mentionsSheet]);
   }
 
   protected renderShell(): void {
@@ -462,13 +463,13 @@ export class OtrMentions extends OtrElement {
 
     const entities: EntitySummary[] = this.data?.entities || [];
     if (this.loading && !this.data) {
-      this.entitiesEl.innerHTML = `<div class="empty">Loading mentions…</div>`;
+      this.entitiesEl.innerHTML = `<div class="empty-state">Loading mentions…</div>`;
       return;
     }
 
     if (entities.length === 0) {
       this.entitiesEl.innerHTML = `
-        <div class="empty">
+        <div class="empty-state">
           No entity mentions found in this window.<br>
           <span class="meta">Transcribed chunks extract mentions automatically, or click <strong>Re-index</strong> above to scan existing transcripts.</span>
         </div>
