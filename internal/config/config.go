@@ -86,7 +86,7 @@ type DatabaseConfig struct {
 
 type WorkerConfig struct {
 	TokenEnv        string `yaml:"token_env"`        // Shared bearer token env var (default WORKER_TOKEN)
-	DefaultLanguage string `yaml:"default_language"` // Whisper language token (default <|fr|>)
+	DefaultLanguage string `yaml:"default_language"` // Whisper language token (default auto)
 
 	Token string `yaml:"-"`
 }
@@ -266,7 +266,7 @@ func (c *Config) applyDefaults() {
 	}
 	c.Worker.Token = os.Getenv(c.Worker.TokenEnv)
 	if strings.TrimSpace(c.Worker.DefaultLanguage) == "" {
-		c.Worker.DefaultLanguage = "<|fr|>"
+		c.Worker.DefaultLanguage = "auto"
 	}
 
 	if strings.TrimSpace(c.Encoding.Codec) == "" {

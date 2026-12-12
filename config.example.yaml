@@ -5,7 +5,7 @@
 # managed live in the Settings UI (/settings) and backed up via YAML export/import.
 # Any stations or glossary terms listed below act as initial seed data when the DB is empty.
 
-timezone: "America/Toronto"
+timezone: "UTC"
 
 server:
   listen_addr: ":8080"
@@ -34,7 +34,7 @@ database:
 
 worker:
   token_env: "WORKER_TOKEN"        # Shared bearer token for /api/worker/*
-  default_language: "<|fr|>"       # Whisper language token (e.g. <|fr|>, <|en|>)
+  default_language: "auto"         # Auto-detect or use a language code/token (e.g. fr, en)
 
 encoding:
   codec: "libopus"
@@ -64,15 +64,15 @@ glossary:
 
 # Optional initial seed search alias rules (canonical term -> phonetic/acronym variants).
 # aliases:
-#   - canonical: "Hydro-Québec"
+#   - canonical: "Example Authority"
 #     entity_type: "ORG"
-#     aliases: ["HQ", "Hydro"]
+#     aliases: ["EA", "Example"]
 
 # Optional initial seed watchlist alert rules (tracked names/orgs/phrases).
 # watchlist:
-#   - id: "hydro-watch"
-#     name: "Hydro-Québec"
-#     terms: ["Hydro-Québec"]
+#   - id: "authority-watch"
+#     name: "Example Authority"
+#     terms: ["Example Authority"]
 #     enabled: true
 #     email_enabled: true
 #     cooldown_minutes: 30
@@ -80,12 +80,12 @@ glossary:
 # Optional initial seed stations (live-editable in /settings once persisted to DB).
 stations:
   - id: "station-alpha"
-    name: "Example Daytime Talk"
+    name: "Example News Station"
     stream_url: "https://stream.example.invalid/alpha/master.m3u8"
     recording_mode: "scheduled_shows_only"
     transcribe: true
     transcribe_priority: 10
-    language: "<|fr|>"
+    language: "auto"
     shows:
       - id: "daytime-block"
         name: "Daytime Live Programming"

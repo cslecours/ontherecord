@@ -63,6 +63,18 @@ def normalize_lang_code(lang: str) -> Optional[str]:
     return clean
 
 
+def openvino_language_token(lang: str) -> Optional[str]:
+    """Maps a station language setting to an OpenVINO GenAI Whisper language token.
+
+    Blank or ``auto`` returns None so the pipeline auto-detects.
+    Explicit language codes normalize to Whisper language tokens.
+    """
+    if not (lang or "").strip():
+        return None
+    code = normalize_lang_code(lang)
+    return f"<|{code}|>" if code else None
+
+
 class WorkerConfig:
     def __init__(self) -> None:
         self.backend = detect_backend()
@@ -116,9 +128,8 @@ class WorkerConfig:
             extra_boilerplate=extra_boilerplate,
         )
         self.drain_only = os.getenv("DRAIN_ONLY", "false").lower() in ("1", "true", "yes")
-        self.timezone = os.getenv("TZ", "America/Toronto")
-        default_blackout = "" if is_remote_or_mac else "sun 01:00-02:45"
-        self.blackout_windows = os.getenv("BLACKOUT_WINDOWS", default_blackout).strip()
+        self.timezone = os.getenv("TZ", "UTC")
+        self.blackout_windows = os.getenv("BLACKOUT_WINDOWS", "").strip()
 
 
 def in_blackout_window(spec: str, tz_name: str, now: Optional[datetime] = None) -> bool:
@@ -506,7 +517,7 @@ class TranscriberWorker:
         assert self.pipe is not None
         gen_cfg = self.pipe.get_generation_config()
         gen_cfg.task = "transcribe"
-        gen_cfg.language = language or "<|fr|>"
+        gen_cfg.language = openvino_language_token(language)
         gen_cfg.return_timestamps = True
         # Force single-pass greedy decoding with capped tokens and no multi-temperature
         # fallback retries (hallucinations on music/jingles are filtered post-decode).
@@ -563,7 +574,7 @@ class TranscriberWorker:
         chunk_id = chunk["id"]
         station_id = chunk["station_id"]
         prev_chunk = job.get("prev_chunk")
-        language = job.get("language") or "<|fr|>"
+        language = job.get("language") or "auto"
         prompt = build_glossary_prompt(job.get("glossary") or [])
 
         log.info(

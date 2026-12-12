@@ -422,7 +422,7 @@ func (m *MemStore) ClaimNextTranscriptionJob(_ context.Context, workerID string,
 		lang = s.Language
 	}
 	if lang == "" {
-		lang = "<|fr|>"
+		lang = "auto"
 	}
 	gloss := make([]string, len(m.glossary))
 	copy(gloss, m.glossary)
