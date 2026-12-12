@@ -1,4 +1,4 @@
-import { esc } from '../dom';
+import { esc } from '../../dom';
 import {
   iconActivity,
   iconBook,
@@ -15,9 +15,9 @@ import {
   iconSettings,
   iconSun,
   iconUsers,
-} from '../icons';
-import { POWER_TIPS, renderShortcutRows, SHORTCUT_SCOPES } from '../lib/docs';
-import { OtrElement } from '../lib/element';
+} from '../../icons';
+import { POWER_TIPS, renderShortcutRows, SHORTCUT_SCOPES } from '../../lib/docs';
+import { OtrElement } from '../../lib/element';
 import {
   NAV_ITEMS,
   type NavSection,
@@ -26,7 +26,7 @@ import {
   sectionForPath,
   sectionLabel,
   writeSidebarCollapsed,
-} from '../lib/nav';
+} from '../../lib/nav';
 import {
   applyThemePreference,
   nextThemePreference,
@@ -36,20 +36,20 @@ import {
   THEME_STORAGE_KEY,
   type ThemePreference,
   themeLabel,
-} from '../lib/theme';
-import { playerController } from '../player-controller';
-import { createSheet, sharedStyles } from '../shared-styles';
+} from '../../lib/theme';
+import { playerController } from '../../player-controller';
+import { createSheet, sharedStyles } from '../../shared-styles';
 import appCSS from './otr-app.css?inline';
 import './otr-player-dock';
 
 const ROUTES: Record<NavSection, { tag: string; load: () => Promise<unknown> }> = {
-  listen: { tag: 'otr-player', load: () => import('./otr-player') },
-  search: { tag: 'otr-search', load: () => import('./otr-search') },
-  clips: { tag: 'otr-clips', load: () => import('./otr-clips') },
-  mentions: { tag: 'otr-mentions', load: () => import('./otr-mentions') },
-  system: { tag: 'otr-system', load: () => import('./otr-system') },
-  settings: { tag: 'otr-settings', load: () => import('./otr-settings') },
-  help: { tag: 'otr-help', load: () => import('./otr-help') },
+  listen: { tag: 'otr-player', load: () => import('../listen/otr-player') },
+  search: { tag: 'otr-search', load: () => import('../search/otr-search') },
+  clips: { tag: 'otr-clips', load: () => import('../clips/otr-clips') },
+  mentions: { tag: 'otr-mentions', load: () => import('../mentions/otr-mentions') },
+  system: { tag: 'otr-system', load: () => import('../system/otr-system') },
+  settings: { tag: 'otr-settings', load: () => import('../settings/otr-settings') },
+  help: { tag: 'otr-help', load: () => import('../help/otr-help') },
 };
 
 const SECTION_ICONS: Record<NavSection, string> = {

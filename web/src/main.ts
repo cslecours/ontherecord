@@ -1,2 +1,2 @@
 import './styles.css';
-import './components/otr-app';
+import './components/shell/otr-app';

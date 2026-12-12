@@ -1,14 +1,14 @@
-import type { PlaybackSnapshot } from '../audio-engine';
-import { navigateTo } from '../dom';
-import { iconLink, iconMore, iconPause, iconPlay, iconRadio, iconScissors } from '../icons';
-import { OtrElement } from '../lib/element';
-import { formatClock, formatTimeHover } from '../lib/format';
-import { playerController } from '../player-controller';
-import { createSheet, sharedStyles } from '../shared-styles';
+import type { PlaybackSnapshot } from '../../audio-engine';
+import { navigateTo } from '../../dom';
+import { iconLink, iconMore, iconPause, iconPlay, iconRadio, iconScissors } from '../../icons';
+import { OtrElement } from '../../lib/element';
+import { formatClock, formatTimeHover } from '../../lib/format';
+import { playerController } from '../../player-controller';
+import { createSheet, sharedStyles } from '../../shared-styles';
 import dockCSS from './otr-player-dock.css?inline';
-import './otr-timeline';
-import type { OtrTimeline } from './otr-timeline';
-import './otr-trim-drawer';
+import '../listen/otr-timeline';
+import type { OtrTimeline } from '../listen/otr-timeline';
+import '../listen/otr-trim-drawer';
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 

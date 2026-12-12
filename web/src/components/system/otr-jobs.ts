@@ -1,16 +1,22 @@
-import { fetchJobs, type JobsResponse, retryFailedJobs, retryJob, type WorkerNode } from '../api';
-import { esc, navigateTo } from '../dom';
-import { iconPlay, iconRefresh } from '../icons';
-import { OtrElement } from '../lib/element';
+import {
+  fetchJobs,
+  type JobsResponse,
+  retryFailedJobs,
+  retryJob,
+  type WorkerNode,
+} from '../../api';
+import { esc, navigateTo } from '../../dom';
+import { iconPlay, iconRefresh } from '../../icons';
+import { OtrElement } from '../../lib/element';
 import {
   formatClock,
   formatDateISO,
   formatDateTimeShort,
   formatDuration,
   formatHumanDuration,
-} from '../lib/format';
-import { isAbortError } from '../lib/http';
-import { createSheet, sharedStyles } from '../shared-styles';
+} from '../../lib/format';
+import { isAbortError } from '../../lib/http';
+import { createSheet, sharedStyles } from '../../shared-styles';
 import jobsCSS from './otr-jobs.css?inline';
 
 const jobsSheet = createSheet(jobsCSS);

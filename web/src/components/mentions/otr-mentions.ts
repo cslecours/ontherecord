@@ -9,17 +9,17 @@ import {
   type StationView,
   type TranscriptEntity,
   type WatchlistHit,
-} from '../api';
-import { esc, navigateTo } from '../dom';
-import { iconBell, iconHelp, iconPlay, iconRefresh, iconSearch, iconUsers } from '../icons';
-import { OtrElement } from '../lib/element';
-import { formatClock, formatDateISO } from '../lib/format';
-import { bindHelpPopovers } from '../lib/help-popover';
-import { isAbortError } from '../lib/http';
-import { createSheet, sharedStyles } from '../shared-styles';
-import { highlightText } from '../transcript-layout';
+} from '../../api';
+import { esc, navigateTo } from '../../dom';
+import { iconBell, iconHelp, iconPlay, iconRefresh, iconSearch, iconUsers } from '../../icons';
+import { OtrElement } from '../../lib/element';
+import { formatClock, formatDateISO } from '../../lib/format';
+import { bindHelpPopovers } from '../../lib/help-popover';
+import { isAbortError } from '../../lib/http';
+import { createSheet, sharedStyles } from '../../shared-styles';
+import { highlightText } from '../../transcript-layout';
+import { sharedResultStyles } from '../shared/shared-result-styles';
 import mentionsCSS from './otr-mentions.css?inline';
-import { sharedResultStyles } from './shared-result-styles';
 
 const mentionsSheet = createSheet(mentionsCSS);
 

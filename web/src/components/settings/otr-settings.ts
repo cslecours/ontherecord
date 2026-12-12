@@ -8,8 +8,8 @@ import {
   saveStations,
   saveWatchlist,
   type WatchlistRule,
-} from '../api';
-import { esc } from '../dom';
+} from '../../api';
+import { esc } from '../../dom';
 import {
   iconBell,
   iconDownload,
@@ -20,12 +20,12 @@ import {
   iconTag,
   iconTrash,
   iconUpload,
-} from '../icons';
-import { OtrElement } from '../lib/element';
-import { bindHelpPopovers } from '../lib/help-popover';
-import { isAbortError } from '../lib/http';
-import { type SettingsTab, settingsTabForSearch } from '../lib/nav';
-import { createSheet, sharedStyles } from '../shared-styles';
+} from '../../icons';
+import { OtrElement } from '../../lib/element';
+import { bindHelpPopovers } from '../../lib/help-popover';
+import { isAbortError } from '../../lib/http';
+import { type SettingsTab, settingsTabForSearch } from '../../lib/nav';
+import { createSheet, sharedStyles } from '../../shared-styles';
 import settingsCSS from './otr-settings.css?inline';
 
 const settingsSheet = createSheet(settingsCSS);

@@ -1,10 +1,10 @@
-import { fetchStatus, type StatusResponse } from '../api';
-import { esc, navigateTo } from '../dom';
-import { iconHelp, iconPlay, iconRadio } from '../icons';
-import { OtrElement } from '../lib/element';
-import { formatBytes, formatDateTimeShort, formatHumanDuration } from '../lib/format';
-import { bindHelpPopovers } from '../lib/help-popover';
-import { isAbortError } from '../lib/http';
+import { fetchStatus, type StatusResponse } from '../../api';
+import { esc, navigateTo } from '../../dom';
+import { iconHelp, iconPlay, iconRadio } from '../../icons';
+import { OtrElement } from '../../lib/element';
+import { formatBytes, formatDateTimeShort, formatHumanDuration } from '../../lib/format';
+import { bindHelpPopovers } from '../../lib/help-popover';
+import { isAbortError } from '../../lib/http';
 
 export class OtrStatus extends OtrElement {
   protected renderShell(): void {

@@ -1,15 +1,15 @@
-import { fetchStatus } from '../api';
-import { esc, navigateTo } from '../dom';
-import { iconBook, iconCopy } from '../icons';
+import { fetchStatus } from '../../api';
+import { esc, navigateTo } from '../../dom';
+import { iconBook, iconCopy } from '../../icons';
 import {
   buildDeepLinkExamples,
   buildWorkerSnippets,
   type DeepLinkExample,
   renderShortcutRows,
-} from '../lib/docs';
-import { OtrElement } from '../lib/element';
-import { isAbortError } from '../lib/http';
-import { createSheet, sharedStyles } from '../shared-styles';
+} from '../../lib/docs';
+import { OtrElement } from '../../lib/element';
+import { isAbortError } from '../../lib/http';
+import { createSheet, sharedStyles } from '../../shared-styles';
 import helpCSS from './otr-help.css?inline';
 
 const helpSheet = createSheet(helpCSS);

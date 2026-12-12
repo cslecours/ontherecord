@@ -4,18 +4,18 @@ import {
   type SearchHit,
   type SearchTimelineBucket,
   type StationView,
-} from '../api';
-import { esc, navigateTo, sanitizeHeadline } from '../dom';
-import { iconHelp, iconPlay, iconQuote, iconSearch } from '../icons';
-import { computeDatePreset, type DatePreset, detectDatePreset } from '../lib/editorial';
-import { OtrElement } from '../lib/element';
-import { formatClock, formatDateISO } from '../lib/format';
-import { bindHelpPopovers } from '../lib/help-popover';
-import { isAbortError } from '../lib/http';
-import { playerController } from '../player-controller';
-import { createSheet, sharedStyles } from '../shared-styles';
+} from '../../api';
+import { esc, navigateTo, sanitizeHeadline } from '../../dom';
+import { iconHelp, iconPlay, iconQuote, iconSearch } from '../../icons';
+import { computeDatePreset, type DatePreset, detectDatePreset } from '../../lib/editorial';
+import { OtrElement } from '../../lib/element';
+import { formatClock, formatDateISO } from '../../lib/format';
+import { bindHelpPopovers } from '../../lib/help-popover';
+import { isAbortError } from '../../lib/http';
+import { playerController } from '../../player-controller';
+import { createSheet, sharedStyles } from '../../shared-styles';
+import { sharedResultStyles } from '../shared/shared-result-styles';
 import searchCSS from './otr-search.css?inline';
-import { sharedResultStyles } from './shared-result-styles';
 
 const PAGE_SIZE = 50;
 

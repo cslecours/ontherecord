@@ -1,18 +1,18 @@
-import { buildTranscriptExportURL } from '../api';
-import type { PlaybackSnapshot } from '../audio-engine';
-import { esc } from '../dom';
-import { iconCheck, iconDownload, iconLocate, iconQuote, iconTranscript } from '../icons';
-import { OtrElement } from '../lib/element';
-import { formatClock, formatHumanDuration } from '../lib/format';
-import { playerController } from '../player-controller';
-import { createSheet, sharedStyles } from '../shared-styles';
+import { buildTranscriptExportURL } from '../../api';
+import type { PlaybackSnapshot } from '../../audio-engine';
+import { esc } from '../../dom';
+import { iconCheck, iconDownload, iconLocate, iconQuote, iconTranscript } from '../../icons';
+import { OtrElement } from '../../lib/element';
+import { formatClock, formatHumanDuration } from '../../lib/format';
+import { playerController } from '../../player-controller';
+import { createSheet, sharedStyles } from '../../shared-styles';
 import {
   buildTranscriptBlocks,
   foldAccentLower,
   highlightText,
   type IndexedSegment,
   type TranscriptBlock,
-} from '../transcript-layout';
+} from '../../transcript-layout';
 import transcriptCSS from './otr-transcript.css?inline';
 
 const transcriptSheet = createSheet(transcriptCSS);
