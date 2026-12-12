@@ -121,6 +121,14 @@ textarea.glossary-box {
   .field.wide {
     grid-column: span 1;
   }
+  .field-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .station-card,
+  .station-head,
+  .shows-box {
+    min-width: 0;
+  }
 }
 .checks {
   display: flex;

@@ -1,0 +1,377 @@
+export interface StationState {
+  station_id: string;
+  status: string;
+  current_show_name?: string;
+  last_chunk_at_utc?: string;
+  downtime_started_at_utc?: string;
+  reconnect_count: number;
+  last_error?: string;
+  updated_at_utc: string;
+}
+
+export interface StationUsage {
+  station_id: string;
+  chunk_count: number;
+  total_bytes: number;
+}
+
+export interface StationShowRef {
+  id: string;
+  name: string;
+}
+
+export interface StationView {
+  ID: string;
+  Name: string;
+  RecordingMode: string;
+  BitrateKbps: number;
+  Channels: number;
+  State: StationState;
+  Usage: StationUsage;
+  Shows?: StationShowRef[];
+}
+
+export interface StorageStats {
+  total_bytes: number;
+  active_chunks: number;
+  deleted_chunks: number;
+  oldest_chunk_utc?: string;
+  newest_chunk_utc?: string;
+  bytes_last_24h: number;
+  by_station?: StationUsage[];
+}
+
+export interface TranscriptionStats {
+  pending: number;
+  processing: number;
+  done: number;
+  failed: number;
+  segments: number;
+  pending_audio_sec?: number;
+  done_audio_sec?: number;
+  avg_speed_rt?: number;
+  eta_sec?: number;
+  chunks_last_hour?: number;
+}
+
+export interface JobStationSummary {
+  id: string;
+  name: string;
+  transcribe: boolean;
+  priority: number;
+  pending: number;
+  processing: number;
+  done: number;
+  failed: number;
+  pending_audio_sec: number;
+  done_audio_sec: number;
+  segments: number;
+}
+
+export interface TranscriptionJob {
+  id: string;
+  station_id: string;
+  show_id?: string;
+  show_name?: string;
+  started_at_utc: string;
+  ended_at_utc: string;
+  duration_sec: number;
+  transcript_status: string;
+  claimed_by?: string;
+  claimed_at_utc?: string;
+  lease_expires_at_utc?: string;
+  transcribed_at_utc?: string;
+  transcribe_duration_sec: number;
+  speed_rt: number;
+  segments_count: number;
+  attempts: number;
+  progress_pct: number;
+  stage?: string;
+  error?: string;
+}
+
+export interface WorkerNode {
+  worker_id: string;
+  backend?: string;
+  model_id?: string;
+  device?: string;
+  state: string;
+  state_detail?: string;
+  current_chunk_id?: string;
+  host_load: number;
+  drain_only: boolean;
+  chunks_completed: number;
+  last_speed_rt: number;
+  started_at_utc: string;
+  last_seen_at_utc: string;
+  online: boolean;
+}
+
+export interface JobsResponse {
+  timezone: string;
+  now_utc: string;
+  summary: TranscriptionStats;
+  workers: WorkerNode[];
+  active: TranscriptionJob[];
+  by_station: JobStationSummary[];
+  jobs: TranscriptionJob[];
+}
+
+export interface StatusResponse {
+  Timezone: string;
+  NowLocal: string;
+  Stats: StorageStats;
+  Transcription?: TranscriptionStats;
+  QuotaBytes: number;
+  SoftCapBytes: number;
+  UsagePct: number;
+  EstDaysLeft: string;
+  Stations: StationView[];
+}
+
+export interface TimelineChunk {
+  id: string;
+  show_id?: string;
+  show_name?: string;
+  started_at_utc: string;
+  ended_at_utc: string;
+  duration_sec: number;
+  size_bytes: number;
+  is_partial: boolean;
+  audio_url: string;
+}
+
+export interface ShowBlock {
+  show_id?: string;
+  show_name: string;
+  started_at_utc: string;
+  ended_at_utc: string;
+}
+
+export interface TimelineResponse {
+  timezone: string;
+  date: string;
+  day_start_utc: string;
+  day_end_utc: string;
+  station: {
+    id: string;
+    name: string;
+    recording_mode: string;
+  };
+  available_dates: string[];
+  chunks: TimelineChunk[];
+  show_blocks: ShowBlock[];
+}
+
+export interface AudioChunkRow {
+  id: string;
+  station_id: string;
+  show_id?: string;
+  show_name?: string;
+  object_key: string;
+  started_at_utc: string;
+  ended_at_utc: string;
+  duration_sec: number;
+  size_bytes: number;
+  is_partial: boolean;
+  transcript_status?: string;
+}
+
+export interface TranscriptSegment {
+  id: number;
+  chunk_id: string;
+  station_id: string;
+  show_id?: string;
+  show_name?: string;
+  started_at_utc: string;
+  ended_at_utc: string;
+  text: string;
+  avg_logprob?: number;
+}
+
+export interface TranscriptResponse {
+  timezone: string;
+  station: string;
+  date: string;
+  segments: TranscriptSegment[];
+}
+
+export interface ContextSegment {
+  id: number;
+  started_at_utc: string;
+  ended_at_utc: string;
+  text: string;
+}
+
+export interface SearchHit extends TranscriptSegment {
+  headline: string;
+  rank: number;
+  prev_segment?: ContextSegment;
+  next_segment?: ContextSegment;
+}
+
+export interface SearchTimelineBucket {
+  start_utc: string;
+  end_utc: string;
+  count: number;
+}
+
+export interface SearchResponse {
+  query: string;
+  expanded_terms?: string[];
+  timezone: string;
+  count: number;
+  total: number;
+  bucket_interval?: 'hour' | 'day';
+  timeline?: SearchTimelineBucket[];
+  hits: SearchHit[];
+}
+
+export interface SavedClip {
+  id: string;
+  station_id: string;
+  station_name?: string;
+  show_id?: string;
+  show_name?: string;
+  started_at_utc: string;
+  ended_at_utc: string;
+  duration_sec: number;
+  title: string;
+  notes?: string;
+  tags: string[];
+  transcript_excerpt?: string;
+  created_at_utc: string;
+  updated_at_utc: string;
+}
+
+export interface ClipsListResponse {
+  timezone: string;
+  count: number;
+  clips: SavedClip[];
+  tags: string[];
+}
+
+export interface ClipDetailResponse {
+  timezone: string;
+  clip: SavedClip;
+  audio_available: boolean;
+}
+
+export interface SearchAlias {
+  canonical: string;
+  entity_type?: '' | 'PERSON' | 'ORG';
+  aliases: string[];
+}
+
+export interface WatchlistRule {
+  id: string;
+  name: string;
+  terms: string[];
+  station_ids?: string[];
+  enabled: boolean;
+  email_enabled: boolean;
+  cooldown_minutes: number;
+}
+
+export interface WatchlistHit {
+  id: number;
+  rule_id: string;
+  rule_name: string;
+  matched_term: string;
+  chunk_id: string;
+  segment_id?: number;
+  station_id: string;
+  show_id?: string;
+  show_name?: string;
+  started_at_utc: string;
+  ended_at_utc: string;
+  snippet: string;
+  notified: boolean;
+  created_at_utc: string;
+}
+
+export interface TranscriptEntity {
+  id: number;
+  chunk_id: string;
+  segment_id?: number;
+  station_id: string;
+  show_id?: string;
+  show_name?: string;
+  started_at_utc: string;
+  ended_at_utc: string;
+  entity_text: string;
+  entity_norm: string;
+  entity_type: 'PERSON' | 'ORG';
+  source: string;
+  snippet: string;
+}
+
+export interface EntitySummary {
+  entity_text: string;
+  entity_norm: string;
+  entity_type: 'PERSON' | 'ORG';
+  mention_count: number;
+  station_count: number;
+  stations: string[];
+  shows?: string[];
+  first_seen_utc: string;
+  last_seen_utc: string;
+  sample_snippet: string;
+}
+
+export interface MentionsSummaryStats {
+  total_mentions: number;
+  unique_entities: number;
+  person_count: number;
+  org_count: number;
+  watchlist_hits_count: number;
+}
+
+export interface MentionsResponse {
+  timezone: string;
+  date: string;
+  days: number;
+  window_from_utc: string;
+  window_to_utc: string;
+  summary: MentionsSummaryStats;
+  entities: EntitySummary[];
+  watchlist_hits: WatchlistHit[];
+}
+
+export interface OccurrencesResponse {
+  timezone: string;
+  entity_norm: string;
+  count: number;
+  occurrences: TranscriptEntity[];
+}
+
+export interface ShowConfig {
+  id: string;
+  name: string;
+  days: string[];
+  start: string;
+  end: string;
+  record?: boolean;
+}
+
+export interface StationConfig {
+  id: string;
+  name: string;
+  stream_url: string;
+  enabled?: boolean;
+  recording_mode: 'all' | 'scheduled_shows_only';
+  bitrate_kbps?: number;
+  channels?: number;
+  headers?: Record<string, string>;
+  shows?: ShowConfig[];
+  transcribe?: boolean;
+  transcribe_priority?: number;
+  language?: string;
+}
+
+export interface SettingsPayload {
+  stations: StationConfig[];
+  glossary: string[];
+  aliases?: SearchAlias[];
+  watchlist?: WatchlistRule[];
+}

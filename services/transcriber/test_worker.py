@@ -14,6 +14,7 @@ from worker import (
     host_load_too_high,
     in_blackout_window,
     normalize_lang_code,
+    openvino_language_token,
 )
 
 
@@ -35,6 +36,13 @@ class TestWorkerHelpers(unittest.TestCase):
         self.assertEqual(normalize_lang_code(" EN "), "en")
         self.assertIsNone(normalize_lang_code("auto"))
         self.assertIsNone(normalize_lang_code(""))
+
+    def test_openvino_language_token(self) -> None:
+        self.assertIsNone(openvino_language_token(""))
+        self.assertEqual(openvino_language_token("<|en|>"), "<|en|>")
+        self.assertEqual(openvino_language_token(" FR "), "<|fr|>")
+        self.assertIsNone(openvino_language_token("auto"))
+        self.assertIsNone(openvino_language_token("<|auto|>"))
 
     def test_in_blackout_window_same_day_daily_and_overnight(self) -> None:
         tz = ZoneInfo("America/Toronto")

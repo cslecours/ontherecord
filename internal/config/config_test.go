@@ -42,6 +42,23 @@ stations:
 	}
 }
 
+func TestParseUsesInternationalDefaults(t *testing.T) {
+	raw := `
+database:
+  host: "127.0.0.1"
+`
+	cfg, err := Parse([]byte(raw))
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	if cfg.Location.String() != "UTC" {
+		t.Errorf("expected UTC timezone default, got %v", cfg.Location)
+	}
+	if cfg.Worker.DefaultLanguage != "auto" {
+		t.Errorf("expected auto language default, got %q", cfg.Worker.DefaultLanguage)
+	}
+}
+
 func TestParseConfigValidationErrors(t *testing.T) {
 	cases := []struct {
 		name string

@@ -128,7 +128,7 @@ def main() -> int:
     parser.add_argument("--model", default="", help="Whisper model ID override")
     parser.add_argument("--device", default="", help="Device override (e.g. GPU, CPU, METAL)")
     parser.add_argument("--whisper-server-url", default="", help="whisper-server /inference URL")
-    parser.add_argument("--language", default="<|fr|>", help="Whisper language token (e.g. <|fr|>, <|en|>)")
+    parser.add_argument("--language", default="auto", help="Whisper language (e.g. auto, fr, en)")
     parser.add_argument("--prompt", default="", help="Optional initial_prompt glossary string")
     parser.add_argument("--cache-dir", default="", help="Directory for model weights & VAD/OV cache")
     parser.add_argument("--max-seconds", type=float, default=0, help="Cap audio duration in seconds (0 = full file)")

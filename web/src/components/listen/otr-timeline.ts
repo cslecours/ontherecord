@@ -1,8 +1,8 @@
-import type { ShowBlock, TimelineChunk } from '../api';
-import { emit } from '../dom';
-import { formatClock } from '../lib/format';
-import type { TimelineMarker } from '../player-controller';
-import { createSheet } from '../shared-styles';
+import type { ShowBlock, TimelineChunk } from '../../api';
+import { emit } from '../../dom';
+import { formatClock } from '../../lib/format';
+import type { TimelineMarker } from '../../player-controller';
+import { createSheet } from '../../shared-styles';
 import timelineCSS from './otr-timeline.css?inline';
 
 export interface TimelineState {

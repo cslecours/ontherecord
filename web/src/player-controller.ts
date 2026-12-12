@@ -75,6 +75,7 @@ export class PlayerController extends EventTarget {
   private transcriptAC: AbortController | null = null;
   private pendingLocateOnTranscriptLoad = false;
   private keysBound = false;
+  private keysSuspended = false;
 
   constructor() {
     super();
@@ -178,6 +179,11 @@ export class PlayerController extends EventTarget {
       (e) => listener((e as CustomEvent<PlayerEventMap[K]>).detail),
       signal ? { signal } : undefined,
     );
+  }
+
+  /** Temporarily disables Space / arrow playback shortcuts (e.g. while a modal is open). */
+  public setGlobalKeysSuspended(suspended: boolean): void {
+    this.keysSuspended = suspended;
   }
 
   public bindGlobalKeys(): void {
@@ -734,7 +740,7 @@ export class PlayerController extends EventTarget {
   }
 
   private onKeyDown(e: KeyboardEvent): void {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (this.keysSuspended || e.metaKey || e.ctrlKey || e.altKey) return;
     const origin = (e.composedPath()[0] ?? e.target) as HTMLElement | null;
     const tag = origin?.tagName;
     if (

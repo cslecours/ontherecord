@@ -65,30 +65,6 @@
 .hit-card:hover {
   border-color: var(--color-border-hover);
 }
-.hit-head {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--space-2);
-}
-.hit-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-}
-.hit-time {
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-soft);
-  font-weight: var(--font-weight-semibold);
-}
-.hit-show {
-  color: var(--color-accent-soft);
-  font-weight: var(--font-weight-medium);
-}
 .hit-text {
   font-size: var(--font-size-md);
   line-height: var(--font-line-height-relaxed);
@@ -188,10 +164,8 @@
   display: grid;
   gap: var(--space-1-5);
 }
-.empty {
-  text-align: center;
+.empty-state {
   padding: var(--space-6) var(--space-4);
-  color: var(--color-text-muted);
 }
 .empty-inline {
   display: flex;

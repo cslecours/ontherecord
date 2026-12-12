@@ -44,7 +44,7 @@ services:
     tmpfs:
       - /tmp:noexec,nosuid,nodev,size=64m
     environment:
-      TZ: ${TZ:-America/Toronto}
+      TZ: ${TZ:-UTC}
       DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
     volumes:
@@ -68,7 +68,7 @@ services:
     ports:
       - "${WEB_BIND:-127.0.0.1:8080}:8080"
     environment:
-      TZ: ${TZ:-America/Toronto}
+      TZ: ${TZ:-UTC}
       DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
       WORKER_TOKEN: ${WORKER_TOKEN:?set WORKER_TOKEN}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
@@ -88,7 +88,7 @@ services:
     group_add:
       - "${RENDER_GID:-107}"
     environment:
-      TZ: ${TZ:-America/Toronto}
+      TZ: ${TZ:-UTC}
       ONTHERECORD_API_URL: http://web:8080
       WORKER_TOKEN: ${WORKER_TOKEN:?set WORKER_TOKEN}
       WORKER_ID: ${WORKER_ID:-nas-openvino}
@@ -96,7 +96,7 @@ services:
       WHISPER_DEVICE: ${WHISPER_DEVICE:-GPU}
       WHISPER_MODEL: ${WHISPER_MODEL:-OpenVINO/whisper-large-v3-turbo-int8-ov}
       MAX_LOAD_AVG: ${MAX_LOAD_AVG:-2.5}
-      BLACKOUT_WINDOWS: ${BLACKOUT_WINDOWS:-sun 01:00-02:45}
+      BLACKOUT_WINDOWS: ${BLACKOUT_WINDOWS:-}
       PACK_VAD_WINDOWS: ${PACK_VAD_WINDOWS:-true}
     volumes:
       - ${AUDIO_HOST_DIR:-ontherecord_audio}:/audio:ro

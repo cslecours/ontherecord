@@ -1,8 +1,8 @@
-import { navigateTo } from '../dom';
-import { iconActivity, iconCpu, iconDatabase } from '../icons';
-import { OtrElement } from '../lib/element';
-import { type SystemTab, systemTabForPath } from '../lib/nav';
-import { createSheet, sharedStyles } from '../shared-styles';
+import { navigateTo } from '../../dom';
+import { iconActivity, iconCpu, iconDatabase } from '../../icons';
+import { OtrElement } from '../../lib/element';
+import { type SystemTab, systemTabForPath } from '../../lib/nav';
+import { createSheet, sharedStyles } from '../../shared-styles';
 import systemCSS from './otr-system.css?inline';
 
 const SYSTEM_TABS: Record<

@@ -1,7 +1,10 @@
+import { esc } from '../../dom';
 import {
   iconActivity,
+  iconBook,
   iconBookmark,
   iconClose,
+  iconHelp,
   iconMenu,
   iconMonitor,
   iconMoon,
@@ -12,8 +15,9 @@ import {
   iconSettings,
   iconSun,
   iconUsers,
-} from '../icons';
-import { OtrElement } from '../lib/element';
+} from '../../icons';
+import { POWER_TIPS, renderShortcutRows, SHORTCUT_SCOPES } from '../../lib/docs';
+import { OtrElement } from '../../lib/element';
 import {
   NAV_ITEMS,
   type NavSection,
@@ -22,7 +26,7 @@ import {
   sectionForPath,
   sectionLabel,
   writeSidebarCollapsed,
-} from '../lib/nav';
+} from '../../lib/nav';
 import {
   applyThemePreference,
   nextThemePreference,
@@ -32,19 +36,20 @@ import {
   THEME_STORAGE_KEY,
   type ThemePreference,
   themeLabel,
-} from '../lib/theme';
-import { playerController } from '../player-controller';
-import { createSheet } from '../shared-styles';
+} from '../../lib/theme';
+import { playerController } from '../../player-controller';
+import { createSheet, sharedStyles } from '../../shared-styles';
 import appCSS from './otr-app.css?inline';
 import './otr-player-dock';
 
 const ROUTES: Record<NavSection, { tag: string; load: () => Promise<unknown> }> = {
-  listen: { tag: 'otr-player', load: () => import('./otr-player') },
-  search: { tag: 'otr-search', load: () => import('./otr-search') },
-  clips: { tag: 'otr-clips', load: () => import('./otr-clips') },
-  mentions: { tag: 'otr-mentions', load: () => import('./otr-mentions') },
-  system: { tag: 'otr-system', load: () => import('./otr-system') },
-  settings: { tag: 'otr-settings', load: () => import('./otr-settings') },
+  listen: { tag: 'otr-player', load: () => import('../listen/otr-player') },
+  search: { tag: 'otr-search', load: () => import('../search/otr-search') },
+  clips: { tag: 'otr-clips', load: () => import('../clips/otr-clips') },
+  mentions: { tag: 'otr-mentions', load: () => import('../mentions/otr-mentions') },
+  system: { tag: 'otr-system', load: () => import('../system/otr-system') },
+  settings: { tag: 'otr-settings', load: () => import('../settings/otr-settings') },
+  help: { tag: 'otr-help', load: () => import('../help/otr-help') },
 };
 
 const SECTION_ICONS: Record<NavSection, string> = {
@@ -54,6 +59,7 @@ const SECTION_ICONS: Record<NavSection, string> = {
   mentions: iconUsers,
   system: iconActivity,
   settings: iconSettings,
+  help: iconBook,
 };
 
 const appSheet = createSheet(appCSS);
@@ -75,10 +81,13 @@ export class OtrApp extends OtrElement {
   private sidebarCollapseBtn!: HTMLButtonElement;
   private themeTopBtn!: HTMLButtonElement;
   private themeSideBtn!: HTMLButtonElement;
+  private helpTopBtn!: HTMLButtonElement;
+  private helpSideBtn!: HTMLButtonElement;
+  private helpDialog!: HTMLDialogElement;
   private themePref: ThemePreference = 'system';
 
   constructor() {
-    super([appSheet]);
+    super([sharedStyles, appSheet]);
   }
 
   protected renderShell(): void {
@@ -119,6 +128,7 @@ export class OtrApp extends OtrElement {
           </div>
         </div>
         <div class="sidebar-foot">
+          <button type="button" class="icon-btn help-open-btn" id="btn-help-side" aria-label="Shortcuts and tips (?)" title="Shortcuts and tips (?)">${iconHelp}</button>
           <button type="button" class="theme-btn" id="btn-theme-side" aria-label="Theme: Auto" title="Switch theme (Auto / Light / Dark)"></button>
         </div>
       </aside>
@@ -126,8 +136,9 @@ export class OtrApp extends OtrElement {
       <header class="topbar" id="topbar">
         <div class="topbar-inner">
           <div class="topbar-left">
+            <button type="button" class="icon-btn mobile-menu-btn" id="btn-mobile-menu" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Open navigation menu" title="Menu">${iconMenu}</button>
             <a class="brand" href="/" data-route="/">on<span>the</span>record</a>
-            <span class="mobile-route-label" id="mobile-route-label">Listen</span>
+            <button type="button" class="mobile-route-label" id="mobile-route-label" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Open navigation menu">Listen</button>
           </div>
 
           <nav class="topbar-nav" aria-label="Primary navigation">
@@ -140,9 +151,9 @@ export class OtrApp extends OtrElement {
           </nav>
 
           <div class="topbar-right">
+            <button type="button" class="icon-btn" id="btn-help-top" aria-label="Shortcuts and tips (?)" title="Shortcuts and tips (?)">${iconHelp}</button>
             <a class="icon-btn" id="topbar-settings" href="/settings" data-route="/settings" data-section="settings" aria-label="Settings" title="Settings">${iconSettings}</a>
             <button type="button" class="theme-btn" id="btn-theme-top" aria-label="Theme: Auto" title="Switch theme (Auto / Light / Dark)"></button>
-            <button type="button" class="icon-btn mobile-menu-btn" id="btn-mobile-menu" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Open navigation menu" title="Menu">${iconMenu}</button>
           </div>
         </div>
 
@@ -161,6 +172,55 @@ export class OtrApp extends OtrElement {
       <main>
         <div class="outlet" id="outlet"></div>
       </main>
+      <dialog class="otr-dialog" id="help-dialog" aria-labelledby="help-title">
+        <div class="dialog-head">
+          <h2 id="help-title">${iconHelp} Guide &amp; Shortcuts</h2>
+          <button type="button" class="icon-btn" id="btn-help-close" aria-label="Close shortcuts and tips">${iconClose}</button>
+        </div>
+        <div class="dialog-body help-dialog-body">
+          <section>
+            <h3>Keyboard Shortcuts</h3>
+            ${SHORTCUT_SCOPES.map(
+              (scope) => `
+                <div class="help-shortcut-group">
+                  <h4>${scope}</h4>
+                  <div class="help-shortcut-list">${renderShortcutRows(scope)}</div>
+                </div>
+              `,
+            ).join('')}
+          </section>
+          <section>
+            <h3>Power Tips</h3>
+            <div class="help-tip-groups">
+              ${(['Listen', 'Search', 'Clips', 'Mentions', 'System'] as const)
+                .map((area) => {
+                  const tips = POWER_TIPS.filter((tip) => tip.area === area);
+                  if (tips.length === 0) return '';
+                  return `
+                    <div class="help-tip-group">
+                      <h4>${area}</h4>
+                      ${tips
+                        .map(
+                          (tip) => `
+                            <div class="help-tip-entry">
+                              <strong>${esc(tip.title)}</strong>
+                              <span>${esc(tip.detail)}</span>
+                            </div>
+                          `,
+                        )
+                        .join('')}
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+          </section>
+        </div>
+        <div class="dialog-foot">
+          <span class="meta">Worker setup, deep links, and more live in the full guide.</span>
+          <a class="btn sm" href="/help" data-route="/help" id="help-guide-link">${iconBook} Open Guide</a>
+        </div>
+      </dialog>
       <otr-player-dock></otr-player-dock>
     `;
 
@@ -172,6 +232,9 @@ export class OtrApp extends OtrElement {
     this.sidebarCollapseBtn = this.$<HTMLButtonElement>('#btn-sidebar-collapse');
     this.themeTopBtn = this.$<HTMLButtonElement>('#btn-theme-top');
     this.themeSideBtn = this.$<HTMLButtonElement>('#btn-theme-side');
+    this.helpTopBtn = this.$<HTMLButtonElement>('#btn-help-top');
+    this.helpSideBtn = this.$<HTMLButtonElement>('#btn-help-side');
+    this.helpDialog = this.$<HTMLDialogElement>('#help-dialog');
     this.sectionLinks = this.$all<HTMLAnchorElement>('[data-section]');
   }
 
@@ -184,6 +247,17 @@ export class OtrApp extends OtrElement {
     this.themeTopBtn.addEventListener('click', onThemeClick);
     this.themeSideBtn.addEventListener('click', onThemeClick);
 
+    const openHelp = () => this.openHelpDialog();
+    this.helpTopBtn.addEventListener('click', openHelp);
+    this.helpSideBtn.addEventListener('click', openHelp);
+    this.$('#btn-help-close').addEventListener('click', () => this.helpDialog.close());
+    this.helpDialog.addEventListener('click', (e) => {
+      if (e.target === this.helpDialog) this.helpDialog.close();
+    });
+    this.$('#help-guide-link').addEventListener('click', () => this.helpDialog.close());
+    // Suspend global player shortcuts (Space / arrows) while the modal is open.
+    this.helpDialog.addEventListener('close', () => playerController.setGlobalKeysSuspended(false));
+
     this.sidebarCollapseBtn.addEventListener('click', () => {
       this.sidebarCollapsed = !this.sidebarCollapsed;
       writeSidebarCollapsed(this.sidebarCollapsed);
@@ -191,6 +265,9 @@ export class OtrApp extends OtrElement {
     });
 
     this.mobileMenuBtn.addEventListener('click', () => {
+      this.setMobileMenuOpen(!this.mobileMenuOpen);
+    });
+    this.mobileRouteLabelEl.addEventListener('click', () => {
       this.setMobileMenuOpen(!this.mobileMenuOpen);
     });
 
@@ -264,6 +341,20 @@ export class OtrApp extends OtrElement {
     window.addEventListener(
       'keydown',
       (e) => {
+        if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+          const origin = (e.composedPath()[0] ?? e.target) as HTMLElement | null;
+          if (
+            origin?.tagName !== 'INPUT' &&
+            origin?.tagName !== 'TEXTAREA' &&
+            origin?.tagName !== 'SELECT' &&
+            !origin?.isContentEditable
+          ) {
+            e.preventDefault();
+            if (this.helpDialog.open) this.helpDialog.close();
+            else this.openHelpDialog();
+            return;
+          }
+        }
         if (e.key === 'Escape' && this.mobileMenuOpen) {
           this.setMobileMenuOpen(false);
           this.mobileMenuBtn.focus();
@@ -284,6 +375,13 @@ export class OtrApp extends OtrElement {
     this.wideMql = null;
   }
 
+  private openHelpDialog(): void {
+    if (this.helpDialog.open) return;
+    this.setMobileMenuOpen(false);
+    playerController.setGlobalKeysSuspended(true);
+    this.helpDialog.showModal();
+  }
+
   private syncSidebarState(): void {
     this.toggleAttribute('sidebar-collapsed', this.sidebarCollapsed);
     this.sidebarCollapseBtn.innerHTML = this.sidebarCollapsed
@@ -299,6 +397,8 @@ export class OtrApp extends OtrElement {
     this.mobileDrawerEl.classList.toggle('open', open);
     this.mobileMenuBtn.classList.toggle('active', open);
     this.mobileMenuBtn.setAttribute('aria-expanded', String(open));
+    this.mobileRouteLabelEl.classList.toggle('active', open);
+    this.mobileRouteLabelEl.setAttribute('aria-expanded', String(open));
     this.mobileMenuBtn.innerHTML = open ? iconClose : iconMenu;
     this.mobileMenuBtn.setAttribute(
       'aria-label',

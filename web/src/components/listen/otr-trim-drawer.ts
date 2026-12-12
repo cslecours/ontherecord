@@ -1,11 +1,11 @@
-import { buildTranscriptExportURL, createClip } from '../api';
-import { navigateTo } from '../dom';
-import { iconBookmark, iconDownload, iconFileText, iconPlay } from '../icons';
-import { parseTagsInput } from '../lib/editorial';
-import { OtrElement } from '../lib/element';
-import { formatClock, formatDuration, formatTimeHover } from '../lib/format';
-import { playerController } from '../player-controller';
-import { createSheet, sharedStyles } from '../shared-styles';
+import { buildTranscriptExportURL, createClip } from '../../api';
+import { navigateTo } from '../../dom';
+import { iconBookmark, iconDownload, iconFileText, iconPlay } from '../../icons';
+import { parseTagsInput } from '../../lib/editorial';
+import { OtrElement } from '../../lib/element';
+import { formatClock, formatDuration, formatTimeHover } from '../../lib/format';
+import { playerController } from '../../player-controller';
+import { createSheet, sharedStyles } from '../../shared-styles';
 import trimDrawerCSS from './otr-trim-drawer.css?inline';
 
 const trimDrawerSheet = createSheet(trimDrawerCSS);

@@ -4,15 +4,17 @@ import {
   type SearchHit,
   type SearchTimelineBucket,
   type StationView,
-} from '../api';
-import { esc, navigateTo, sanitizeHeadline } from '../dom';
-import { iconPlay, iconQuote, iconSearch } from '../icons';
-import { computeDatePreset, type DatePreset, detectDatePreset } from '../lib/editorial';
-import { OtrElement } from '../lib/element';
-import { formatClock, formatDateISO } from '../lib/format';
-import { isAbortError } from '../lib/http';
-import { playerController } from '../player-controller';
-import { createSheet, sharedStyles } from '../shared-styles';
+} from '../../api';
+import { esc, navigateTo, sanitizeHeadline } from '../../dom';
+import { iconHelp, iconPlay, iconQuote, iconSearch } from '../../icons';
+import { computeDatePreset, type DatePreset, detectDatePreset } from '../../lib/editorial';
+import { OtrElement } from '../../lib/element';
+import { formatClock, formatDateISO } from '../../lib/format';
+import { bindHelpPopovers } from '../../lib/help-popover';
+import { isAbortError } from '../../lib/http';
+import { playerController } from '../../player-controller';
+import { createSheet, sharedStyles } from '../../shared-styles';
+import { sharedResultStyles } from '../shared/shared-result-styles';
 import searchCSS from './otr-search.css?inline';
 
 const PAGE_SIZE = 50;
@@ -47,14 +49,23 @@ export class OtrSearch extends OtrElement {
   private pagerEl!: HTMLElement;
 
   constructor() {
-    super([sharedStyles, searchSheet]);
+    super([sharedStyles, sharedResultStyles, searchSheet]);
   }
 
   protected renderShell(): void {
     this.root.innerHTML = `
       <div class="stack">
         <section class="card">
-          <h2>Search Transcripts</h2>
+          <div class="head-row">
+            <h2>Search Transcripts</h2>
+            <details class="help-tip help-tip-inline">
+              <summary aria-label="Search help" title="Search help">${iconHelp}</summary>
+              <div class="help-tip-body">
+                <p>Search ignores accents and casing. Trigram fuzzy matching helps catch close spellings and transcription variations.</p>
+                <p>Search Aliases automatically expand a query to configured canonical names and alternate spellings. Any added variants appear below the filters.</p>
+              </div>
+            </details>
+          </div>
           <form class="search-form" id="search-form">
             <input type="search" id="q" class="q-input" placeholder="Person name, quote, or keyword…" autocomplete="off" />
             <select id="station" title="Filter by station"><option value="">All stations</option></select>
@@ -193,6 +204,7 @@ export class OtrSearch extends OtrElement {
   }
 
   protected onConnect(): void {
+    bindHelpPopovers(this.root, this.signal);
     this.loadURLParams();
     void this.init();
   }
@@ -449,7 +461,7 @@ export class OtrSearch extends OtrElement {
       this.summaryEl.textContent = '';
       this.timelineEl.classList.add('hidden');
       this.resultsEl.innerHTML = `
-        <div class="empty">
+        <div class="empty-state">
           Search across transcribed broadcasts by person name, topic, or quote.<br>
           <span class="meta">Accent-insensitive full-text + fuzzy name matching with ±1 surrounding context.</span>
         </div>
@@ -467,7 +479,7 @@ export class OtrSearch extends OtrElement {
     this.renderTimelineStrip();
 
     if (this.hits.length === 0) {
-      this.resultsEl.innerHTML = `<div class="empty">No matching transcript segments found. Try broadening the date range or removing a filter.</div>`;
+      this.resultsEl.innerHTML = `<div class="empty-state">No matching transcript segments found. Try broadening the date range or removing a filter.</div>`;
       this.pagerEl.innerHTML = '';
       return;
     }

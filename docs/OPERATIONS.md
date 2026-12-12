@@ -83,7 +83,7 @@ The **Workers** card on `/jobs` shows every worker that has checked in via `POST
 
 ### Key Environment Variables (`services/transcriber/worker.py`)
 - `MAX_LOAD_AVG` (default `2.5` on OpenVINO, `0` on MLX/`whisper_server`): Pauses new claims when host 5-min load exceeds this threshold.
-- `BLACKOUT_WINDOWS` (default `sun 01:00-02:45` on OpenVINO): Comma-separated local windows (e.g. `sun 01:00-02:45, daily 23:30-00:15`) to avoid NAS scrub/backup contention.
+- `BLACKOUT_WINDOWS` (default empty): Comma-separated local windows (e.g. `sun 01:00-02:45, daily 23:30-00:15`) to avoid NAS scrub/backup contention. Configure explicitly for your local maintenance schedule.
 - `PACK_VAD_WINDOWS` (default `true`): Packs short Silero VAD speech spans into ~29s windows to cut Whisper encoder overhead on music/ad-heavy broadcasts.
 - `PING_INTERVAL_SEC` (default `60`): Frequency of idle/blackout/throttled presence pings.
 - `DRAIN_ONLY=true`: Runs a burst worker (e.g. Mac MLX or desktop GPU `whisper-server`) until the queue empties, then exits cleanly and marks itself `stopped`.

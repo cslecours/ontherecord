@@ -1,10 +1,10 @@
-import type { StationView, TimelineResponse } from '../api';
-import { esc } from '../dom';
-import { iconChevronDown, iconChevronUp, iconRadio } from '../icons';
-import { OtrElement } from '../lib/element';
-import { formatClock } from '../lib/format';
-import { playerController } from '../player-controller';
-import { createSheet, sharedStyles } from '../shared-styles';
+import type { StationView, TimelineResponse } from '../../api';
+import { esc } from '../../dom';
+import { iconChevronDown, iconChevronUp, iconRadio } from '../../icons';
+import { OtrElement } from '../../lib/element';
+import { formatClock } from '../../lib/format';
+import { playerController } from '../../player-controller';
+import { createSheet, sharedStyles } from '../../shared-styles';
 import playerViewCSS from './otr-player.css?inline';
 import './otr-transcript';
 

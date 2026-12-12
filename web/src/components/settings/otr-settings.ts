@@ -8,22 +8,24 @@ import {
   saveStations,
   saveWatchlist,
   type WatchlistRule,
-} from '../api';
-import { esc } from '../dom';
+} from '../../api';
+import { esc } from '../../dom';
 import {
   iconBell,
   iconDownload,
   iconFileText,
+  iconHelp,
   iconPlus,
   iconRadio,
   iconTag,
   iconTrash,
   iconUpload,
-} from '../icons';
-import { OtrElement } from '../lib/element';
-import { isAbortError } from '../lib/http';
-import { type SettingsTab, settingsTabForSearch } from '../lib/nav';
-import { createSheet, sharedStyles } from '../shared-styles';
+} from '../../icons';
+import { OtrElement } from '../../lib/element';
+import { bindHelpPopovers } from '../../lib/help-popover';
+import { isAbortError } from '../../lib/http';
+import { type SettingsTab, settingsTabForSearch } from '../../lib/nav';
+import { createSheet, sharedStyles } from '../../shared-styles';
 import settingsCSS from './otr-settings.css?inline';
 
 const settingsSheet = createSheet(settingsCSS);
@@ -71,7 +73,16 @@ export class OtrSettings extends OtrElement {
         <div class="tab-panel" data-settings-panel="stations">
           <section class="card">
             <div class="head-row">
-              <h2>Stations &amp; Show Schedules</h2>
+              <div class="group">
+                <h2>Stations &amp; Show Schedules</h2>
+                <details class="help-tip help-tip-inline">
+                  <summary aria-label="Settings concepts help" title="Settings concepts help">${iconHelp}</summary>
+                  <div class="help-tip-body">
+                    <p><strong>Whisper Glossary</strong> biases speech-to-text spelling for configured terms on new audio.</p>
+                    <p><strong>Search Aliases</strong> expands Search queries and unifies entity mentions. <strong>Watchlist Rules</strong> log matching hits and can send email alerts.</p>
+                  </div>
+                </details>
+              </div>
               <div class="group">
                 <button type="button" class="btn sm" id="btn-add-station">${iconPlus} Add Station</button>
                 <button type="button" class="btn sm primary" id="btn-save-stations">Save &amp; Reload Recorders</button>
@@ -85,7 +96,15 @@ export class OtrSettings extends OtrElement {
         <div class="tab-panel hidden" data-settings-panel="intel">
           <section class="card">
             <div class="head-row">
-              <h2>${iconBell} Watchlist Alerts (<span id="watchlist-count">0 rules</span>)</h2>
+              <div class="group">
+                <h2>${iconBell} Watchlist Alerts (<span id="watchlist-count">0 rules</span>)</h2>
+                <details class="help-tip help-tip-inline">
+                  <summary aria-label="Watchlist rules help" title="Watchlist rules help">${iconHelp}</summary>
+                  <div class="help-tip-body">
+                    <p>Rules log matching transcript hits to Mentions. When email is enabled, cooldowns suppress repeat alerts for the same rule and station while hits continue to be recorded.</p>
+                  </div>
+                </details>
+              </div>
               <div class="group">
                 <button type="button" class="btn sm" id="btn-add-watchlist">${iconPlus} Add Rule</button>
                 <button type="button" class="btn sm primary" id="btn-save-watchlist">Save Watchlist</button>
@@ -100,7 +119,15 @@ export class OtrSettings extends OtrElement {
 
           <section class="card">
             <div class="head-row">
-              <h2>${iconTag} Search Aliases (<span id="aliases-count">0 rules</span>)</h2>
+              <div class="group">
+                <h2>${iconTag} Search Aliases (<span id="aliases-count">0 rules</span>)</h2>
+                <details class="help-tip help-tip-inline">
+                  <summary aria-label="Search aliases help" title="Search aliases help">${iconHelp}</summary>
+                  <div class="help-tip-body">
+                    <p>Aliases expand matching Search queries and merge alternate spellings under one canonical entity in Mentions. They do not change the stored transcript text.</p>
+                  </div>
+                </details>
+              </div>
               <div class="group">
                 <button type="button" class="btn sm" id="btn-add-alias">${iconPlus} Add Alias</button>
                 <button type="button" class="btn sm primary" id="btn-save-aliases">Save Aliases</button>
@@ -117,7 +144,15 @@ export class OtrSettings extends OtrElement {
         <div class="tab-panel hidden" data-settings-panel="glossary">
           <section class="card">
             <div class="head-row">
-              <h2>Whisper Glossary (<span id="glossary-count">0 terms</span>)</h2>
+              <div class="group">
+                <h2>Whisper Glossary (<span id="glossary-count">0 terms</span>)</h2>
+                <details class="help-tip help-tip-inline">
+                  <summary aria-label="Whisper Glossary help" title="Whisper Glossary help">${iconHelp}</summary>
+                  <div class="help-tip-body">
+                    <p>Glossary terms bias Whisper’s spelling choices during speech-to-text for newly processed audio. They do not expand Search queries; use Search Aliases for that.</p>
+                  </div>
+                </details>
+              </div>
               <button type="button" class="btn sm primary" id="btn-save-glossary">Save Glossary</button>
             </div>
             <p class="meta" style="margin:0 0 0.6rem;">
@@ -280,6 +315,13 @@ export class OtrSettings extends OtrElement {
     this.watchlistListEl.addEventListener('input', onWatchEdit);
     this.watchlistListEl.addEventListener('change', onWatchEdit);
     this.watchlistListEl.addEventListener('click', (e) => {
+      const addExample = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(
+        '[data-add-example-watchlist]',
+      );
+      if (addExample) {
+        this.addExampleWatchlistRule();
+        return;
+      }
       const rm = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(
         '[data-remove-watchlist]',
       );
@@ -335,6 +377,17 @@ export class OtrSettings extends OtrElement {
       const target = e.target as HTMLElement | null;
       if (!target) return;
 
+      if (target.closest('[data-empty-add-station]')) {
+        this.$<HTMLButtonElement>('#btn-add-station').click();
+        return;
+      }
+
+      if (target.closest('[data-empty-import-yaml]')) {
+        this.setActiveTab('backup', true);
+        this.$<HTMLButtonElement>('#btn-import').click();
+        return;
+      }
+
       const rmStation = target.closest<HTMLButtonElement>('[data-remove-station]');
       if (rmStation) {
         const idx = Number(rmStation.dataset.removeStation);
@@ -379,6 +432,7 @@ export class OtrSettings extends OtrElement {
   }
 
   protected onConnect(): void {
+    bindHelpPopovers(this.root, this.signal);
     this.setActiveTab(settingsTabForSearch(window.location.search), false);
     window.addEventListener(
       'beforeunload',
@@ -389,7 +443,18 @@ export class OtrSettings extends OtrElement {
       },
       { signal: this.signal },
     );
-    void this.load();
+    const exampleRequested =
+      new URLSearchParams(window.location.search).get('example') === 'watchlist';
+    void this.load().then((loaded) => {
+      if (loaded && exampleRequested && this.watchlist.length === 0) {
+        this.addExampleWatchlistRule();
+      }
+      if (exampleRequested) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('example');
+        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      }
+    });
   }
 
   public syncRoute(): void {
@@ -623,11 +688,11 @@ export class OtrSettings extends OtrElement {
     }
   }
 
-  private async load(): Promise<void> {
+  private async load(): Promise<boolean> {
     const signal = this.nextRequestSignal('load');
     try {
       const data = await fetchSettings(signal);
-      if (signal.aborted) return;
+      if (signal.aborted) return false;
       this.stations = (data.stations || []).map((s) => ({
         ...s,
         enabled: s.enabled !== false,
@@ -659,14 +724,35 @@ export class OtrSettings extends OtrElement {
       this.renderAliases();
       this.renderWatchlist();
       this.renderStations();
+      return true;
     } catch (err) {
-      if (signal.aborted || isAbortError(err)) return;
+      if (signal.aborted || isAbortError(err)) return false;
       this.setFeedback(
         '#global-feedback',
         `Failed to load settings: ${(err as Error).message}`,
         true,
       );
+      return false;
     }
+  }
+
+  private addExampleWatchlistRule(): void {
+    this.watchlist.push({
+      id: '',
+      name: 'Example Authority',
+      terms: ['Example Authority', 'outage'],
+      station_ids: [],
+      enabled: true,
+      email_enabled: true,
+      cooldown_minutes: 30,
+    });
+    this.watchlistDirty = true;
+    this.syncDirtyUI();
+    this.renderWatchlist();
+    this.setFeedback(
+      '#watchlist-feedback',
+      'Example rule added as a draft. Review it and save to activate it.',
+    );
   }
 
   private setFeedback(selector: string, msg: string, isErr = false): void {
@@ -684,7 +770,7 @@ export class OtrSettings extends OtrElement {
   private renderAliases(): void {
     this.aliasesCountEl.textContent = `${this.aliases.length} rule${this.aliases.length === 1 ? '' : 's'}`;
     if (this.aliases.length === 0) {
-      this.aliasesListEl.innerHTML = `<p class="meta" style="margin:0;">No alias rules configured yet. Example: <code>Hydro-Québec</code> → <code>HQ, Hydro, Hydro Québec</code>.</p>`;
+      this.aliasesListEl.innerHTML = `<p class="meta" style="margin:0;">No alias rules configured yet. Example: <code>Example Authority</code> → <code>EA, Authority</code>.</p>`;
       return;
     }
 
@@ -703,7 +789,7 @@ export class OtrSettings extends OtrElement {
             .map(
               (a, idx) => `
             <tr data-alias-row="${idx}">
-              <td><input type="text" data-af="canonical" value="${esc(a.canonical)}" placeholder="Hydro-Québec" aria-label="Canonical name" /></td>
+              <td><input type="text" data-af="canonical" value="${esc(a.canonical)}" placeholder="Example Authority" aria-label="Canonical name" /></td>
               <td class="col-type">
                 <select data-af="entity_type" aria-label="Entity type">
                   <option value="" ${!a.entity_type ? 'selected' : ''}>Auto</option>
@@ -711,7 +797,7 @@ export class OtrSettings extends OtrElement {
                   <option value="ORG" ${a.entity_type === 'ORG' ? 'selected' : ''}>Org</option>
                 </select>
               </td>
-              <td><input type="text" data-af="aliases" value="${esc((a.aliases || []).join(', '))}" placeholder="HQ, Hydro, Hydro Québec" aria-label="Aliases" /></td>
+              <td><input type="text" data-af="aliases" value="${esc((a.aliases || []).join(', '))}" placeholder="EA, Authority" aria-label="Aliases" /></td>
               <td class="col-act"><button type="button" class="btn sm danger" data-remove-alias="${idx}" title="Remove alias" aria-label="Remove alias">${iconTrash}</button></td>
             </tr>
           `,
@@ -725,7 +811,13 @@ export class OtrSettings extends OtrElement {
   private renderWatchlist(): void {
     this.watchlistCountEl.textContent = `${this.watchlist.length} rule${this.watchlist.length === 1 ? '' : 's'}`;
     if (this.watchlist.length === 0) {
-      this.watchlistListEl.innerHTML = `<p class="meta" style="margin:0;">No watchlist rules yet. Add a rule to monitor tracked names or topics across broadcasts.</p>`;
+      this.watchlistListEl.innerHTML = `<div class="empty-guide">
+        <div class="empty-guide-copy">
+          <span class="empty-guide-title">No watchlist rules yet</span>
+          <span class="empty-guide-desc">Start with a rule named “Example Authority” and terms “Example Authority, outage”.</span>
+        </div>
+        <button type="button" class="btn sm" data-add-example-watchlist>${iconPlus} Add example rule</button>
+      </div>`;
       return;
     }
 
@@ -747,8 +839,8 @@ export class OtrSettings extends OtrElement {
             .map(
               (w, idx) => `
             <tr data-watch-row="${idx}">
-              <td><input type="text" data-wf="name" value="${esc(w.name)}" placeholder="Hydro-Québec" aria-label="Rule name" /></td>
-              <td><input type="text" data-wf="terms" value="${esc((w.terms || []).join(', '))}" placeholder="Hydro-Québec, panne" aria-label="Match terms" /></td>
+              <td><input type="text" data-wf="name" value="${esc(w.name)}" placeholder="Example Authority" aria-label="Rule name" /></td>
+              <td><input type="text" data-wf="terms" value="${esc((w.terms || []).join(', '))}" placeholder="Example Authority, outage" aria-label="Match terms" /></td>
               <td><input type="text" data-wf="station_ids" value="${esc((w.station_ids || []).join(', '))}" placeholder="All stations" aria-label="Station IDs" /></td>
               <td class="col-num"><input type="number" min="1" max="1440" data-wf="cooldown_minutes" value="${w.cooldown_minutes || 30}" aria-label="Cooldown minutes" /></td>
               <td class="col-check"><input type="checkbox" data-wf="enabled" ${w.enabled ? 'checked' : ''} aria-label="Rule enabled" /></td>
@@ -765,7 +857,16 @@ export class OtrSettings extends OtrElement {
 
   private renderStations(): void {
     if (this.stations.length === 0) {
-      this.stationListEl.innerHTML = `<p class="meta">No stations configured yet. Add a station below or import a YAML backup.</p>`;
+      this.stationListEl.innerHTML = `<div class="empty-guide">
+        <div class="empty-guide-copy">
+          <span class="empty-guide-title">No stations configured</span>
+          <span class="empty-guide-desc">Add your first station or import an existing YAML settings backup.</span>
+        </div>
+        <div class="group">
+          <button type="button" class="btn sm primary" data-empty-add-station>${iconPlus} Add a station</button>
+          <button type="button" class="btn sm" data-empty-import-yaml>${iconUpload} Import YAML</button>
+        </div>
+      </div>`;
       return;
     }
 
@@ -798,10 +899,18 @@ export class OtrSettings extends OtrElement {
                 <option value="all" ${st.recording_mode === 'all' ? 'selected' : ''}>24/7 (All)</option>
               </select>
             </label>
-            <label class="field">
-              Whisper Language
-              <input type="text" data-f="language" value="${esc(st.language || '')}" placeholder="default (<|fr|>)" />
-            </label>
+            <div class="field">
+              <div class="field-label-row">
+                <label for="language-${idx}">Whisper Language</label>
+                <details class="help-tip help-tip-inline">
+                  <summary aria-label="Whisper language syntax help" title="Whisper language syntax help">${iconHelp}</summary>
+                  <div class="help-tip-body">
+                    <p>Use a language code such as <code>fr</code>, <code>en</code>, or <code>es</code>, or use <code>&lt;|auto|&gt;</code> to let Whisper detect it. Leave blank to use the worker default.</p>
+                  </div>
+                </details>
+              </div>
+              <input id="language-${idx}" type="text" data-f="language" value="${esc(st.language || '')}" placeholder="default (auto)" />
+            </div>
             <label class="field">
               Transcribe Priority (1–10)
               <input type="number" min="1" max="10" data-f="transcribe_priority" value="${st.transcribe_priority ?? 5}" />
@@ -829,7 +938,16 @@ export class OtrSettings extends OtrElement {
 
           <div class="shows-box">
             <div class="head-row" style="margin-bottom:0.4rem;">
-              <span class="meta"><strong>Show Schedules</strong> (days: weekdays, weekends, daily, mon..sun)</span>
+              <div class="meta field-label-row">
+                <strong>Show Schedules</strong>
+                <span>(days: weekdays, weekends, daily, mon..sun)</span>
+                <details class="help-tip help-tip-inline">
+                  <summary aria-label="Show schedule days help" title="Show schedule days help">${iconHelp}</summary>
+                  <div class="help-tip-body">
+                    <p>Enter <code>daily</code>, <code>weekdays</code>, <code>weekends</code>, or individual days <code>mon</code> through <code>sun</code>. Separate multiple days with commas.</p>
+                  </div>
+                </details>
+              </div>
               <button type="button" class="btn sm" data-add-show="${idx}">${iconPlus} Add Show</button>
             </div>
             <table class="shows-table">

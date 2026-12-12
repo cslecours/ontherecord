@@ -1,10 +1,10 @@
-import { type AudioChunkRow, fetchChunks, fetchStatus, type StationView } from '../api';
-import { esc, navigateTo } from '../dom';
-import { iconPlay } from '../icons';
-import { OtrElement } from '../lib/element';
-import { formatBytes, formatDateTimeShort, formatDuration } from '../lib/format';
-import { isAbortError } from '../lib/http';
-import { createSheet, sharedStyles } from '../shared-styles';
+import { type AudioChunkRow, fetchChunks, fetchStatus, type StationView } from '../../api';
+import { esc, navigateTo } from '../../dom';
+import { iconPlay } from '../../icons';
+import { OtrElement } from '../../lib/element';
+import { formatBytes, formatDateTimeShort, formatDuration } from '../../lib/format';
+import { isAbortError } from '../../lib/http';
+import { createSheet, sharedStyles } from '../../shared-styles';
 import chunksCSS from './otr-chunks.css?inline';
 
 const chunksSheet = createSheet(chunksCSS);

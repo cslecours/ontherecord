@@ -1,16 +1,22 @@
-import { fetchJobs, type JobsResponse, retryFailedJobs, retryJob, type WorkerNode } from '../api';
-import { esc, navigateTo } from '../dom';
-import { iconPlay, iconRefresh } from '../icons';
-import { OtrElement } from '../lib/element';
+import {
+  fetchJobs,
+  type JobsResponse,
+  retryFailedJobs,
+  retryJob,
+  type WorkerNode,
+} from '../../api';
+import { esc, navigateTo } from '../../dom';
+import { iconPlay, iconRefresh } from '../../icons';
+import { OtrElement } from '../../lib/element';
 import {
   formatClock,
   formatDateISO,
   formatDateTimeShort,
   formatDuration,
   formatHumanDuration,
-} from '../lib/format';
-import { isAbortError } from '../lib/http';
-import { createSheet, sharedStyles } from '../shared-styles';
+} from '../../lib/format';
+import { isAbortError } from '../../lib/http';
+import { createSheet, sharedStyles } from '../../shared-styles';
 import jobsCSS from './otr-jobs.css?inline';
 
 const jobsSheet = createSheet(jobsCSS);
@@ -150,6 +156,16 @@ export class OtrJobs extends OtrElement {
 
       if (target.closest('#btn-retry-all')) {
         void this.handleRetryAll();
+        return;
+      }
+
+      const workerGuideLink = target.closest<HTMLAnchorElement>('a[data-nav="/help#workers"]');
+      if (workerGuideLink) {
+        const me = e as MouseEvent;
+        if (me.button === 0 && !me.metaKey && !me.ctrlKey && !me.shiftKey && !me.altKey) {
+          e.preventDefault();
+          navigateTo(this, '/help#workers');
+        }
         return;
       }
 
@@ -412,7 +428,7 @@ export class OtrJobs extends OtrElement {
     const onlineCount = workers.filter((w) => w.online).length;
     this.$('#workers-count').textContent =
       workers.length === 0 ? '0 seen' : `${onlineCount} online / ${workers.length}`;
-    this.$('#workers-body').innerHTML =
+    const workerCards =
       workers.length === 0
         ? `<p class="meta" style="margin:0;">No transcription workers have checked in yet.</p>`
         : `<div class="worker-grid">
@@ -446,6 +462,17 @@ export class OtrJobs extends OtrElement {
               })
               .join('')}
           </div>`;
+    const connectWorkerGuide =
+      total > 0 && onlineCount === 0
+        ? `<div class="empty-guide">
+            <div class="empty-guide-copy">
+              <span class="empty-guide-title">Chunks are waiting for a worker</span>
+              <span class="empty-guide-desc">Connect a transcriber to process recorded audio. Choose a worker setup and follow the copy-ready instructions.</span>
+            </div>
+            <a class="btn sm primary" href="/help#workers" data-nav="/help#workers">Connect Worker</a>
+          </div>`
+        : '';
+    this.$('#workers-body').innerHTML = `${workerCards}${connectWorkerGuide}`;
 
     this.$('#active-count').textContent = String(d.active.length);
     this.$('#active-body').innerHTML =

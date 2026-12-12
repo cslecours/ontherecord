@@ -35,7 +35,7 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     environment:
-      TZ: America/Toronto
+      
       DB_PASSWORD: ${DB_PASSWORD:-ontherecord}
       WORKER_TOKEN: ${WORKER_TOKEN:-dev-worker-token}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}

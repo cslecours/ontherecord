@@ -7,8 +7,8 @@ import {
   type SavedClip,
   type StationView,
   updateClip,
-} from '../api';
-import { esc, navigateTo } from '../dom';
+} from '../../api';
+import { esc, navigateTo } from '../../dom';
 import {
   iconBookmark,
   iconDownload,
@@ -19,13 +19,13 @@ import {
   iconQuote,
   iconSearch,
   iconTrash,
-} from '../icons';
-import { parseTagsInput } from '../lib/editorial';
-import { OtrElement } from '../lib/element';
-import { formatClock, formatDateISO, formatDuration } from '../lib/format';
-import { isAbortError } from '../lib/http';
-import { playerController } from '../player-controller';
-import { createSheet, sharedStyles } from '../shared-styles';
+} from '../../icons';
+import { parseTagsInput } from '../../lib/editorial';
+import { OtrElement } from '../../lib/element';
+import { formatClock, formatDateISO, formatDuration } from '../../lib/format';
+import { isAbortError } from '../../lib/http';
+import { playerController } from '../../player-controller';
+import { createSheet, sharedStyles } from '../../shared-styles';
 import clipsCSS from './otr-clips.css?inline';
 
 const clipsSheet = createSheet(clipsCSS);
