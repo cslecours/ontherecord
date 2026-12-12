@@ -17,6 +17,38 @@ interface IndexedChunk {
   endMs: number;
 }
 
+const MEDIA_ERR_ABORTED = 1;
+const MEDIA_ERR_NETWORK = 2;
+const MEDIA_ERR_DECODE = 3;
+const MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
+
+function supportsOggOpus(el: HTMLAudioElement): boolean {
+  return el.canPlayType('audio/ogg; codecs="opus"') !== '' || el.canPlayType('audio/ogg') !== '';
+}
+
+export function describeMediaError(
+  code: number | undefined,
+  canPlayOgg: boolean,
+  httpStatus?: number,
+): string | null {
+  if (code === MEDIA_ERR_ABORTED) return null;
+  if (httpStatus === 404) return 'Chunk file missing on server (404).';
+  if (httpStatus != null && httpStatus >= 500) return `Server error loading audio (${httpStatus}).`;
+  if (
+    code === MEDIA_ERR_SRC_NOT_SUPPORTED &&
+    (!canPlayOgg || (httpStatus != null && httpStatus >= 200 && httpStatus < 300))
+  ) {
+    return 'Audio playback unsupported in this browser.';
+  }
+  if (code === MEDIA_ERR_NETWORK) {
+    return 'Network error loading audio — check connection.';
+  }
+  if (code === MEDIA_ERR_DECODE) {
+    return 'Audio decode error — try skipping forward.';
+  }
+  return 'Chunk unavailable — skip forward.';
+}
+
 /**
  * Pure-TS continuous DVR audio engine using dual <audio> ping-pong pre-buffering.
  * Decouples all playback, wall-clock mapping, gap skipping, and clip preview logic
@@ -120,8 +152,8 @@ export class AudioDvrEngine extends EventTarget {
     if (this.chunks.length === 0) return;
     this.previewEndMs = null;
     if (this.active.paused) {
-      if (this.currentIdx < 0 && this.playheadMs != null) {
-        this.seek(this.playheadMs, true);
+      if (this.currentIdx < 0 || this.active.error != null) {
+        this.seek(this.playheadMs ?? this.chunks[0].startMs, true);
         return;
       }
       this.active.playbackRate = this.playbackRate;
@@ -229,9 +261,35 @@ export class AudioDvrEngine extends EventTarget {
       if (this.activeSlot === slot) this.advanceNext();
     });
     el.addEventListener('error', () => {
-      if (this.activeSlot === slot) {
-        this.setNotice('Playback error on current chunk — try skipping forward.');
+      if (this.activeSlot !== slot) return;
+      const code = el.error?.code;
+      if (code === MEDIA_ERR_ABORTED) return;
+      const src = el.currentSrc || el.getAttribute('src') || '';
+      const canPlay = supportsOggOpus(el);
+      console.warn('[ontherecord audio error]', {
+        code,
+        message: el.error?.message,
+        canPlayOgg: canPlay,
+        src,
+      });
+
+      if (code === MEDIA_ERR_SRC_NOT_SUPPORTED && canPlay && src) {
+        const expectedIdx = this.currentIdx;
+        void fetch(src, { method: 'HEAD' })
+          .then((res) => {
+            if (this.activeSlot !== slot || this.currentIdx !== expectedIdx) return;
+            const msg = describeMediaError(code, canPlay, res.status);
+            if (msg) this.setNotice(msg);
+          })
+          .catch(() => {
+            if (this.activeSlot !== slot || this.currentIdx !== expectedIdx) return;
+            this.setNotice('Network error loading audio — check connection.');
+          });
+        return;
       }
+
+      const msg = describeMediaError(code, canPlay);
+      if (msg) this.setNotice(msg);
     });
   }
 

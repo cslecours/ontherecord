@@ -94,7 +94,7 @@ nav a.active {
 main {
   max-width: var(--layout-content-max);
   margin: var(--space-5) auto 0;
-  padding: 0 var(--space-5) calc(var(--dock-height, 130px) + var(--space-6));
+  padding: 0 var(--space-5) calc(var(--dock-height, 64px) + var(--space-6));
 }
 .route-err {
   color: var(--color-status-danger);

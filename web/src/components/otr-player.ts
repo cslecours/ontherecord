@@ -1,5 +1,6 @@
 import type { StationView, TimelineResponse } from '../api';
 import { esc } from '../dom';
+import { iconChevronDown, iconChevronUp } from '../icons';
 import { OtrElement } from '../lib/element';
 import { formatClock } from '../lib/format';
 import { playerController } from '../player-controller';
@@ -13,9 +14,12 @@ export class OtrPlayer extends OtrElement {
   private lastStationsRef: readonly StationView[] | null = null;
   private lastSelectedStation = '';
   private lastTimelineRef: TimelineResponse | null = null;
+  private jumpOpen = false;
 
   private stationBarEl!: HTMLElement;
   private dateSelectEl!: HTMLSelectElement;
+  private jumpToggleBtn!: HTMLButtonElement;
+  private jumpDrawerEl!: HTMLElement;
   private showsBarEl!: HTMLElement;
   private jumpTimeInput!: HTMLInputElement;
 
@@ -30,14 +34,28 @@ export class OtrPlayer extends OtrElement {
           <div class="controls-top">
             <div class="station-bar" id="station-bar"></div>
             <div class="date-controls">
-              <button type="button" class="btn sm" id="btn-prev-day">← Prev</button>
+              <button type="button" class="btn sm" id="btn-prev-day" title="Previous day" aria-label="Previous day">←</button>
               <select id="date-select" title="Recorded date"></select>
-              <button type="button" class="btn sm" id="btn-next-day">Next →</button>
-              <input type="time" id="jump-time" title="Jump to local HH:MM" />
-              <button type="button" class="btn sm" id="btn-jump-time">Go</button>
+              <button type="button" class="btn sm" id="btn-next-day" title="Next day" aria-label="Next day">→</button>
+              <button
+                type="button"
+                class="btn sm"
+                id="btn-jump-toggle"
+                aria-expanded="false"
+                aria-controls="jump-drawer"
+                title="Jump to a show or local time"
+              >Jump ${iconChevronDown}</button>
             </div>
           </div>
-          <div class="shows-bar" id="shows-bar"></div>
+
+          <div class="jump-drawer" id="jump-drawer">
+            <div class="jump-time-row">
+              <span class="jump-label">Jump to time</span>
+              <input type="time" id="jump-time" title="Jump to local HH:MM" />
+              <button type="button" class="btn sm primary" id="btn-jump-time">Go</button>
+            </div>
+            <div class="shows-bar" id="shows-bar"></div>
+          </div>
         </section>
 
         <otr-transcript></otr-transcript>
@@ -46,6 +64,8 @@ export class OtrPlayer extends OtrElement {
 
     this.stationBarEl = this.$('#station-bar');
     this.dateSelectEl = this.$<HTMLSelectElement>('#date-select');
+    this.jumpToggleBtn = this.$<HTMLButtonElement>('#btn-jump-toggle');
+    this.jumpDrawerEl = this.$('#jump-drawer');
     this.showsBarEl = this.$('#shows-bar');
     this.jumpTimeInput = this.$<HTMLInputElement>('#jump-time');
   }
@@ -66,6 +86,8 @@ export class OtrPlayer extends OtrElement {
       const blk = playerController.timeline?.show_blocks[Number(btn.dataset.showIdx)];
       if (blk) {
         playerController.seek(Date.parse(blk.started_at_utc), true, { locate: true });
+        this.jumpOpen = false;
+        this.syncJumpDrawer();
       }
     });
 
@@ -74,17 +96,33 @@ export class OtrPlayer extends OtrElement {
     });
     this.$('#btn-prev-day').addEventListener('click', () => playerController.stepDate(-1));
     this.$('#btn-next-day').addEventListener('click', () => playerController.stepDate(1));
+    this.jumpToggleBtn.addEventListener('click', () => {
+      this.jumpOpen = !this.jumpOpen;
+      this.syncJumpDrawer();
+    });
     this.$('#btn-jump-time').addEventListener('click', () => {
       const raw = this.jumpTimeInput.value;
       if (!raw) return;
       const [hh, mm] = raw.split(':').map(Number);
       playerController.jumpToLocalTime(hh, mm);
+      this.jumpOpen = false;
+      this.syncJumpDrawer();
     });
   }
 
   protected onConnect(): void {
     playerController.on('state', () => this.syncControls(), this.signal);
     this.syncControls();
+    this.syncJumpDrawer();
+  }
+
+  private syncJumpDrawer(): void {
+    this.jumpDrawerEl.classList.toggle('open', this.jumpOpen);
+    this.jumpToggleBtn.classList.toggle('active', this.jumpOpen);
+    this.jumpToggleBtn.setAttribute('aria-expanded', String(this.jumpOpen));
+    const count = playerController.timeline?.show_blocks.length || 0;
+    const label = count > 0 ? `Shows (${count})` : 'Jump';
+    this.jumpToggleBtn.innerHTML = `${label} ${this.jumpOpen ? iconChevronUp : iconChevronDown}`;
   }
 
   private syncControls(): void {
@@ -101,6 +139,7 @@ export class OtrPlayer extends OtrElement {
       this.lastTimelineRef = playerController.timeline;
       this.renderDateControls();
       this.renderShowPills();
+      this.syncJumpDrawer();
     }
   }
 

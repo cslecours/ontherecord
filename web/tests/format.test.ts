@@ -7,6 +7,7 @@ import {
   formatDateTimeShort,
   formatDuration,
   formatHumanDuration,
+  formatTimeHover,
   resolveLocalTimeMs,
 } from '../src/lib/format';
 
@@ -73,6 +74,15 @@ describe('date/time formatters and DST-safe resolution', () => {
     const afternoon = resolveLocalTimeMs('2026-11-01', 14, 0, 'America/Toronto');
     assert.equal(afternoon, Date.parse('2026-11-01T19:00:00Z'));
     assert.equal(formatClock(afternoon!, 'America/Toronto', false), '14:00');
+  });
+
+  it('formats local and UTC hover timestamps', () => {
+    const ms = Date.parse('2026-01-15T19:30:05Z');
+    const info = formatTimeHover(ms, 'America/Toronto');
+    assert.equal(info.utc, '2026-01-15T19:30:05Z');
+    assert.match(info.local, /^2026-01-15 14:30:05 /);
+    assert.ok(info.text.includes('Local: 2026-01-15 14:30:05'));
+    assert.ok(info.text.includes('UTC: 2026-01-15T19:30:05Z'));
   });
 
   it('returns null for invalid inputs', () => {

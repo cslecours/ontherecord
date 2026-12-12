@@ -3,6 +3,7 @@
 const clockFormatterCache = new Map<string, Intl.DateTimeFormat>();
 const dateLongFormatterCache = new Map<string, Intl.DateTimeFormat>();
 const dateISOFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const tzShortFormatterCache = new Map<string, Intl.DateTimeFormat>();
 const partsFormatterCache = new Map<string, Intl.DateTimeFormat>();
 
 function getCachedFormatter(
@@ -72,6 +73,30 @@ export function formatDateTimeShort(iso: string | undefined, tz: string): string
   const ms = Date.parse(iso);
   if (Number.isNaN(ms)) return '—';
   return `${formatDateISO(ms, tz)} ${formatClock(ms, tz)}`;
+}
+
+export function formatTimeHover(
+  ms: number,
+  localTz?: string,
+): { local: string; utc: string; text: string } {
+  const tz = localTz || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const tzFmt = getCachedFormatter(
+    tzShortFormatterCache,
+    tz,
+    () =>
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: tz,
+        timeZoneName: 'short',
+      }),
+  );
+  const tzName =
+    tzFmt
+      .formatToParts(ms)
+      .find((p) => p.type === 'timeZoneName')
+      ?.value.trim() || tz;
+  const local = `${formatDateISO(ms, tz)} ${formatClock(ms, tz, true)} ${tzName}`;
+  const utc = new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  return { local, utc, text: `Local: ${local}\nUTC: ${utc}` };
 }
 
 function getWallMsInTimezone(utcMs: number, tz: string): number {

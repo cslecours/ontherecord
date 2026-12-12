@@ -1,6 +1,6 @@
 import { iconDownload, iconPlay } from '../icons';
 import { OtrElement } from '../lib/element';
-import { formatClock, formatDuration } from '../lib/format';
+import { formatClock, formatDuration, formatTimeHover } from '../lib/format';
 import { playerController } from '../player-controller';
 import { createSheet, sharedStyles } from '../shared-styles';
 import trimDrawerCSS from './otr-trim-drawer.css?inline';
@@ -112,7 +112,9 @@ export class OtrTrimDrawer extends OtrElement {
     ) {
       this.setAttribute('open', '');
       this.startValEl.textContent = formatClock(playerController.trimStartMs, tl.timezone, true);
+      this.startValEl.title = formatTimeHover(playerController.trimStartMs).text;
       this.endValEl.textContent = formatClock(playerController.trimEndMs, tl.timezone, true);
+      this.endValEl.title = formatTimeHover(playerController.trimEndMs).text;
       this.durValEl.textContent = formatDuration(
         (playerController.trimEndMs - playerController.trimStartMs) / 1000,
       );
