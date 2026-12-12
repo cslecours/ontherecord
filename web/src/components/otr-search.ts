@@ -6,10 +6,11 @@ import {
   type StationView,
 } from '../api';
 import { esc, navigateTo, sanitizeHeadline } from '../dom';
-import { iconPlay, iconQuote, iconSearch } from '../icons';
+import { iconHelp, iconPlay, iconQuote, iconSearch } from '../icons';
 import { computeDatePreset, type DatePreset, detectDatePreset } from '../lib/editorial';
 import { OtrElement } from '../lib/element';
 import { formatClock, formatDateISO } from '../lib/format';
+import { bindHelpPopovers } from '../lib/help-popover';
 import { isAbortError } from '../lib/http';
 import { playerController } from '../player-controller';
 import { createSheet, sharedStyles } from '../shared-styles';
@@ -54,7 +55,16 @@ export class OtrSearch extends OtrElement {
     this.root.innerHTML = `
       <div class="stack">
         <section class="card">
-          <h2>Search Transcripts</h2>
+          <div class="head-row">
+            <h2>Search Transcripts</h2>
+            <details class="help-tip help-tip-inline">
+              <summary aria-label="Search help" title="Search help">${iconHelp}</summary>
+              <div class="help-tip-body">
+                <p>Search ignores accents, so “Quebec” can match “Québec”. Trigram fuzzy matching helps catch close spellings and transcription variations.</p>
+                <p>Search Aliases automatically expand a query to configured canonical names and alternate spellings. Any added variants appear below the filters.</p>
+              </div>
+            </details>
+          </div>
           <form class="search-form" id="search-form">
             <input type="search" id="q" class="q-input" placeholder="Person name, quote, or keyword…" autocomplete="off" />
             <select id="station" title="Filter by station"><option value="">All stations</option></select>
@@ -193,6 +203,7 @@ export class OtrSearch extends OtrElement {
   }
 
   protected onConnect(): void {
+    bindHelpPopovers(this.root, this.signal);
     this.loadURLParams();
     void this.init();
   }

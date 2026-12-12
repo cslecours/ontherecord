@@ -237,6 +237,51 @@ main {
   color: var(--color-status-danger);
   font-size: var(--font-size-md);
 }
+.help-dialog-body h3 {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-strong);
+  font-size: var(--font-size-md);
+}
+.help-shortcut-group,
+.help-tip-group {
+  display: grid;
+  gap: var(--space-2);
+}
+.help-shortcut-group + .help-shortcut-group,
+.help-tip-group + .help-tip-group {
+  margin-top: var(--space-3);
+}
+.help-shortcut-group h4,
+.help-tip-group h4 {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: var(--font-letter-spacing-wider);
+}
+.help-tip-groups {
+  display: grid;
+  gap: var(--space-1-5);
+}
+.help-tip-entry {
+  display: grid;
+  gap: var(--space-0-5);
+  padding: var(--space-2) var(--space-2-5);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface-inner);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-snug);
+}
+.help-tip-entry strong {
+  color: var(--color-text-primary);
+}
+.sidebar-foot .help-open-btn {
+  flex: 0 0 32px;
+}
+:host([sidebar-collapsed]) .sidebar-foot .help-open-btn {
+  flex-basis: 100%;
+}
 
 :is(a, button):focus-visible {
   outline: 2px solid var(--color-accent-default);
@@ -383,9 +428,11 @@ main {
     border-top: 1px solid var(--color-border-subtle);
     display: flex;
     justify-content: stretch;
+    gap: var(--space-2);
   }
   .sidebar-foot .theme-btn {
-    width: 100%;
+    width: auto;
+    flex: 1;
     justify-content: center;
     border-radius: var(--radius-md);
     padding: var(--space-1-5) var(--space-2-5);

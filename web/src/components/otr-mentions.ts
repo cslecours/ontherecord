@@ -2,6 +2,7 @@ import {
   type EntitySummary,
   fetchMentionOccurrences,
   fetchMentions,
+  fetchSettings,
   fetchStatus,
   type MentionsResponse,
   reindexMentions,
@@ -10,9 +11,10 @@ import {
   type WatchlistHit,
 } from '../api';
 import { esc, navigateTo } from '../dom';
-import { iconBell, iconPlay, iconRefresh, iconSearch, iconUsers } from '../icons';
+import { iconBell, iconHelp, iconPlay, iconRefresh, iconSearch, iconUsers } from '../icons';
 import { OtrElement } from '../lib/element';
 import { formatClock, formatDateISO } from '../lib/format';
+import { bindHelpPopovers } from '../lib/help-popover';
 import { isAbortError } from '../lib/http';
 import { createSheet, sharedStyles } from '../shared-styles';
 import { highlightText } from '../transcript-layout';
@@ -31,6 +33,7 @@ export class OtrMentions extends OtrElement {
   private data: MentionsResponse | null = null;
   private loading = false;
   private reindexing = false;
+  private watchlistRuleCount: number | null = null;
 
   private expandedKey = '';
   private occurrences = new Map<string, TranscriptEntity[]>();
@@ -73,6 +76,12 @@ export class OtrMentions extends OtrElement {
             </div>
             <div class="group">
               <button type="button" class="btn sm" id="btn-reindex" title="Re-extract entities across recent transcripts using current glossary and aliases">${iconRefresh} Re-index</button>
+              <details class="help-tip help-tip-inline">
+                <summary aria-label="Re-index help" title="Re-index help">${iconHelp}</summary>
+                <div class="help-tip-body">
+                  <p>Re-index scans existing transcripts again with the current Search Aliases, Whisper Glossary, and FR/EN name heuristics. It does not re-run speech-to-text.</p>
+                </div>
+              </details>
             </div>
           </div>
           <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
@@ -89,7 +98,15 @@ export class OtrMentions extends OtrElement {
 
         <section class="card">
           <div class="head-row">
-            <h2 class="title-icon">${iconBell} Watchlist Hits (<span id="hits-count">0</span>)</h2>
+            <div class="group">
+              <h2 class="title-icon">${iconBell} Watchlist Hits (<span id="hits-count">0</span>)</h2>
+              <details class="help-tip help-tip-inline">
+                <summary aria-label="Watchlist cooldown help" title="Watchlist cooldown help">${iconHelp}</summary>
+                <div class="help-tip-body">
+                  <p>Every matching segment is logged. The cooldown suppresses repeat email alerts for the same rule and station; it does not hide Mentions or stop hit logging.</p>
+                </div>
+              </details>
+            </div>
             <a class="btn sm" href="/settings?tab=intel" data-nav="/settings?tab=intel">Manage Rules</a>
           </div>
           <div id="hits-list" class="hits-list"></div>
@@ -97,7 +114,15 @@ export class OtrMentions extends OtrElement {
 
         <section class="card">
           <div class="head-row">
-            <h2 class="title-icon">${iconUsers} <span id="entities-title">Mentioned Today</span></h2>
+            <div class="group">
+              <h2 class="title-icon">${iconUsers} <span id="entities-title">Mentioned Today</span></h2>
+              <details class="help-tip help-tip-inline">
+                <summary aria-label="Entity extraction help" title="Entity extraction help">${iconHelp}</summary>
+                <div class="help-tip-body">
+                  <p>Entities are matched in priority order: configured Search Aliases, Whisper Glossary terms, then FR/EN name and acronym heuristics. Overlapping matches prefer the configured terms.</p>
+                </div>
+              </details>
+            </div>
             <span class="meta">Click any person or organization to inspect timestamps &amp; jump to audio</span>
           </div>
           <div id="entities-list" class="entity-list"></div>
@@ -215,6 +240,7 @@ export class OtrMentions extends OtrElement {
   }
 
   protected onConnect(): void {
+    bindHelpPopovers(this.root, this.signal);
     this.syncFilterButtons();
     void this.init();
   }
@@ -235,14 +261,17 @@ export class OtrMentions extends OtrElement {
 
   private async init(): Promise<void> {
     const signal = this.nextRequestSignal('stations');
-    try {
-      const st = await fetchStatus(signal);
-      if (signal.aborted) return;
+    const [statusResult, settingsResult] = await Promise.allSettled([
+      fetchStatus(signal),
+      fetchSettings(signal),
+    ]);
+    if (signal.aborted) return;
+    if (statusResult.status === 'fulfilled') {
+      const st = statusResult.value;
       this.stations = st.Stations || [];
       this.timezone = st.Timezone || 'UTC';
       this.stationNames.clear();
       for (const s of this.stations) this.stationNames.set(s.ID, s.Name);
-
       this.stationSelect.innerHTML =
         `<option value="">All stations</option>` +
         this.stations
@@ -251,8 +280,9 @@ export class OtrMentions extends OtrElement {
               `<option value="${esc(s.ID)}" ${s.ID === this.stationFilter ? 'selected' : ''}>${esc(s.Name)}</option>`,
           )
           .join('');
-    } catch (err) {
-      if (signal.aborted || isAbortError(err)) return;
+    }
+    if (settingsResult.status === 'fulfilled') {
+      this.watchlistRuleCount = (settingsResult.value.watchlist || []).length;
     }
 
     await this.loadMentions();
@@ -374,12 +404,23 @@ export class OtrMentions extends OtrElement {
     }
 
     if (hits.length === 0) {
-      this.hitsEl.innerHTML = `
-        <div class="empty-inline">
-          <span>No watchlist hits in this window. Add tracked people, organizations, or topics in Settings to log hits and trigger SMTPS alerts.</span>
-          <a class="btn sm" href="/settings" data-nav="/settings">Configure Watchlist</a>
-        </div>
-      `;
+      this.hitsEl.innerHTML =
+        this.watchlistRuleCount === 0
+          ? `
+            <div class="empty-guide">
+              <div class="empty-guide-copy">
+                <span class="empty-guide-title">No watchlist rules yet</span>
+                <span class="empty-guide-desc">Example: track “Hydro-Québec” and “panne” with a 30-minute email cooldown. Add the example as a draft in Settings, then save it when ready.</span>
+              </div>
+              <a class="btn sm primary" href="/settings?tab=intel&example=watchlist" data-nav="/settings?tab=intel&example=watchlist">Add example rule</a>
+            </div>
+          `
+          : `
+            <div class="empty-inline">
+              <span>No watchlist hits in this window. Add tracked people, organizations, or topics in Settings to log hits and trigger SMTPS alerts.</span>
+              <a class="btn sm" href="/settings?tab=intel" data-nav="/settings?tab=intel">Configure Watchlist</a>
+            </div>
+          `;
       return;
     }
 

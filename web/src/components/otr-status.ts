@@ -1,8 +1,9 @@
 import { fetchStatus, type StatusResponse } from '../api';
 import { esc, navigateTo } from '../dom';
-import { iconPlay, iconRadio } from '../icons';
+import { iconHelp, iconPlay, iconRadio } from '../icons';
 import { OtrElement } from '../lib/element';
 import { formatBytes, formatDateTimeShort, formatHumanDuration } from '../lib/format';
+import { bindHelpPopovers } from '../lib/help-popover';
 import { isAbortError } from '../lib/http';
 
 export class OtrStatus extends OtrElement {
@@ -14,7 +15,16 @@ export class OtrStatus extends OtrElement {
         </section>
 
         <section class="card" id="storage-card" style="display:none;">
-          <h2 id="storage-title">Storage</h2>
+          <div class="head-row">
+            <h2 id="storage-title">Storage</h2>
+            <details class="help-tip help-tip-inline">
+              <summary aria-label="Storage retention help" title="Storage retention help">${iconHelp}</summary>
+              <div class="help-tip-body">
+                <p>FIFO retention starts when audio usage exceeds <code>soft_cap_gb</code>, then removes the oldest audio chunks until usage reaches <code>low_watermark_gb</code>.</p>
+                <p>Pruning deletes audio files and marks chunks as deleted; transcripts, search segments, and metadata are preserved.</p>
+              </div>
+            </details>
+          </div>
           <div class="stats-grid">
             <div>
               <div class="val" id="st-used">—</div>
@@ -113,6 +123,7 @@ export class OtrStatus extends OtrElement {
   }
 
   protected onConnect(): void {
+    bindHelpPopovers(this.root, this.signal);
     void this.refresh();
     this.startPolling(() => this.refresh(), 15_000);
   }

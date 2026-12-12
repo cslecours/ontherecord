@@ -1,4 +1,11 @@
-export type NavSection = 'listen' | 'search' | 'clips' | 'mentions' | 'system' | 'settings';
+export type NavSection =
+  | 'listen'
+  | 'search'
+  | 'clips'
+  | 'mentions'
+  | 'system'
+  | 'settings'
+  | 'help';
 export type NavGroup = 'editorial' | 'admin';
 export type SystemTab = 'status' | 'jobs' | 'chunks';
 export type SettingsTab = 'stations' | 'intel' | 'glossary' | 'backup';
@@ -19,6 +26,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { section: 'mentions', path: '/mentions', label: 'Mentions', group: 'editorial' },
   { section: 'system', path: '/status', label: 'System', group: 'admin' },
   { section: 'settings', path: '/settings', label: 'Settings', group: 'admin' },
+  { section: 'help', path: '/help', label: 'Guide', group: 'admin' },
 ] as const;
 
 export function sectionForPath(pathname: string): NavSection {
@@ -34,6 +42,7 @@ export function sectionForPath(pathname: string): NavSection {
     return 'system';
   }
   if (pathname.startsWith('/settings')) return 'settings';
+  if (pathname.startsWith('/help')) return 'help';
   return 'listen';
 }
 

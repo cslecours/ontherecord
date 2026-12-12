@@ -412,7 +412,7 @@ export class OtrJobs extends OtrElement {
     const onlineCount = workers.filter((w) => w.online).length;
     this.$('#workers-count').textContent =
       workers.length === 0 ? '0 seen' : `${onlineCount} online / ${workers.length}`;
-    this.$('#workers-body').innerHTML =
+    const workerCards =
       workers.length === 0
         ? `<p class="meta" style="margin:0;">No transcription workers have checked in yet.</p>`
         : `<div class="worker-grid">
@@ -446,6 +446,17 @@ export class OtrJobs extends OtrElement {
               })
               .join('')}
           </div>`;
+    const connectWorkerGuide =
+      total > 0 && onlineCount === 0
+        ? `<div class="empty-guide">
+            <div class="empty-guide-copy">
+              <span class="empty-guide-title">Chunks are waiting for a worker</span>
+              <span class="empty-guide-desc">Connect a transcriber to process recorded audio. Choose a worker setup and follow the copy-ready instructions.</span>
+            </div>
+            <a class="btn sm primary" href="/help#workers" data-route="/help#workers">Connect Worker</a>
+          </div>`
+        : '';
+    this.$('#workers-body').innerHTML = `${workerCards}${connectWorkerGuide}`;
 
     this.$('#active-count').textContent = String(d.active.length);
     this.$('#active-body').innerHTML =
