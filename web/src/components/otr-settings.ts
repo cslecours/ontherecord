@@ -736,8 +736,8 @@ export class OtrSettings extends OtrElement {
   private addExampleWatchlistRule(): void {
     this.watchlist.push({
       id: '',
-      name: 'Hydro-Québec',
-      terms: ['Hydro-Québec', 'panne'],
+      name: 'Example Authority',
+      terms: ['Example Authority', 'outage'],
       station_ids: [],
       enabled: true,
       email_enabled: true,
@@ -767,7 +767,7 @@ export class OtrSettings extends OtrElement {
   private renderAliases(): void {
     this.aliasesCountEl.textContent = `${this.aliases.length} rule${this.aliases.length === 1 ? '' : 's'}`;
     if (this.aliases.length === 0) {
-      this.aliasesListEl.innerHTML = `<p class="meta" style="margin:0;">No alias rules configured yet. Example: <code>Hydro-Québec</code> → <code>HQ, Hydro, Hydro Québec</code>.</p>`;
+      this.aliasesListEl.innerHTML = `<p class="meta" style="margin:0;">No alias rules configured yet. Example: <code>Example Authority</code> → <code>EA, Authority</code>.</p>`;
       return;
     }
 
@@ -786,7 +786,7 @@ export class OtrSettings extends OtrElement {
             .map(
               (a, idx) => `
             <tr data-alias-row="${idx}">
-              <td><input type="text" data-af="canonical" value="${esc(a.canonical)}" placeholder="Hydro-Québec" aria-label="Canonical name" /></td>
+              <td><input type="text" data-af="canonical" value="${esc(a.canonical)}" placeholder="Example Authority" aria-label="Canonical name" /></td>
               <td class="col-type">
                 <select data-af="entity_type" aria-label="Entity type">
                   <option value="" ${!a.entity_type ? 'selected' : ''}>Auto</option>
@@ -794,7 +794,7 @@ export class OtrSettings extends OtrElement {
                   <option value="ORG" ${a.entity_type === 'ORG' ? 'selected' : ''}>Org</option>
                 </select>
               </td>
-              <td><input type="text" data-af="aliases" value="${esc((a.aliases || []).join(', '))}" placeholder="HQ, Hydro, Hydro Québec" aria-label="Aliases" /></td>
+              <td><input type="text" data-af="aliases" value="${esc((a.aliases || []).join(', '))}" placeholder="EA, Authority" aria-label="Aliases" /></td>
               <td class="col-act"><button type="button" class="btn sm danger" data-remove-alias="${idx}" title="Remove alias" aria-label="Remove alias">${iconTrash}</button></td>
             </tr>
           `,
@@ -811,7 +811,7 @@ export class OtrSettings extends OtrElement {
       this.watchlistListEl.innerHTML = `<div class="empty-guide">
         <div class="empty-guide-copy">
           <span class="empty-guide-title">No watchlist rules yet</span>
-          <span class="empty-guide-desc">Start with a rule named “Hydro-Québec” and terms “Hydro-Québec, panne”.</span>
+          <span class="empty-guide-desc">Start with a rule named “Example Authority” and terms “Example Authority, outage”.</span>
         </div>
         <button type="button" class="btn sm" data-add-example-watchlist>${iconPlus} Add example rule</button>
       </div>`;
@@ -836,8 +836,8 @@ export class OtrSettings extends OtrElement {
             .map(
               (w, idx) => `
             <tr data-watch-row="${idx}">
-              <td><input type="text" data-wf="name" value="${esc(w.name)}" placeholder="Hydro-Québec" aria-label="Rule name" /></td>
-              <td><input type="text" data-wf="terms" value="${esc((w.terms || []).join(', '))}" placeholder="Hydro-Québec, panne" aria-label="Match terms" /></td>
+              <td><input type="text" data-wf="name" value="${esc(w.name)}" placeholder="Example Authority" aria-label="Rule name" /></td>
+              <td><input type="text" data-wf="terms" value="${esc((w.terms || []).join(', '))}" placeholder="Example Authority, outage" aria-label="Match terms" /></td>
               <td><input type="text" data-wf="station_ids" value="${esc((w.station_ids || []).join(', '))}" placeholder="All stations" aria-label="Station IDs" /></td>
               <td class="col-num"><input type="number" min="1" max="1440" data-wf="cooldown_minutes" value="${w.cooldown_minutes || 30}" aria-label="Cooldown minutes" /></td>
               <td class="col-check"><input type="checkbox" data-wf="enabled" ${w.enabled ? 'checked' : ''} aria-label="Rule enabled" /></td>
@@ -901,10 +901,10 @@ export class OtrSettings extends OtrElement {
               <details class="help-tip help-tip-inline">
                 <summary aria-label="Whisper language syntax help" title="Whisper language syntax help">${iconHelp}</summary>
                 <div class="help-tip-body">
-                  <p>Use <code>&lt;|fr|&gt;</code> or <code>&lt;|en|&gt;</code> to force a language, or <code>auto</code> to let Whisper detect it. Leave blank to use the worker default.</p>
+                  <p>Use a language code such as <code>fr</code>, <code>en</code>, or <code>es</code>, or use <code>&lt;|auto|&gt;</code> to let Whisper detect it. Leave blank to use the worker default.</p>
                 </div>
               </details>
-              <input type="text" data-f="language" value="${esc(st.language || '')}" placeholder="default (<|fr|>)" />
+              <input type="text" data-f="language" value="${esc(st.language || '')}" placeholder="default (auto)" />
             </label>
             <label class="field">
               Transcribe Priority (1–10)

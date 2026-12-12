@@ -60,7 +60,7 @@ export class OtrSearch extends OtrElement {
             <details class="help-tip help-tip-inline">
               <summary aria-label="Search help" title="Search help">${iconHelp}</summary>
               <div class="help-tip-body">
-                <p>Search ignores accents, so “Quebec” can match “Québec”. Trigram fuzzy matching helps catch close spellings and transcription variations.</p>
+                <p>Search ignores accents and casing. Trigram fuzzy matching helps catch close spellings and transcription variations.</p>
                 <p>Search Aliases automatically expand a query to configured canonical names and alternate spellings. Any added variants appear below the filters.</p>
               </div>
             </details>

@@ -410,7 +410,7 @@ export class OtrMentions extends OtrElement {
             <div class="empty-guide">
               <div class="empty-guide-copy">
                 <span class="empty-guide-title">No watchlist rules yet</span>
-                <span class="empty-guide-desc">Example: track “Hydro-Québec” and “panne” with a 30-minute email cooldown. Add the example as a draft in Settings, then save it when ready.</span>
+                <span class="empty-guide-desc">Example: track “Example Authority” and “outage” with a 30-minute email cooldown. Add the example as a draft in Settings, then save it when ready.</span>
               </div>
               <a class="btn sm primary" href="/settings?tab=intel&example=watchlist" data-nav="/settings?tab=intel&example=watchlist">Add example rule</a>
             </div>
