@@ -446,11 +446,14 @@ export class OtrSettings extends OtrElement {
     const exampleRequested =
       new URLSearchParams(window.location.search).get('example') === 'watchlist';
     void this.load().then((loaded) => {
-      if (!loaded || !exampleRequested) return;
-      if (this.watchlist.length === 0) this.addExampleWatchlistRule();
-      const url = new URL(window.location.href);
-      url.searchParams.delete('example');
-      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      if (loaded && exampleRequested && this.watchlist.length === 0) {
+        this.addExampleWatchlistRule();
+      }
+      if (exampleRequested) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('example');
+        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      }
     });
   }
 
@@ -896,16 +899,18 @@ export class OtrSettings extends OtrElement {
                 <option value="all" ${st.recording_mode === 'all' ? 'selected' : ''}>24/7 (All)</option>
               </select>
             </label>
-            <label class="field">
-              Whisper Language
-              <details class="help-tip help-tip-inline">
-                <summary aria-label="Whisper language syntax help" title="Whisper language syntax help">${iconHelp}</summary>
-                <div class="help-tip-body">
-                  <p>Use a language code such as <code>fr</code>, <code>en</code>, or <code>es</code>, or use <code>&lt;|auto|&gt;</code> to let Whisper detect it. Leave blank to use the worker default.</p>
-                </div>
-              </details>
-              <input type="text" data-f="language" value="${esc(st.language || '')}" placeholder="default (auto)" />
-            </label>
+            <div class="field">
+              <div class="field-label-row">
+                <label for="language-${idx}">Whisper Language</label>
+                <details class="help-tip help-tip-inline">
+                  <summary aria-label="Whisper language syntax help" title="Whisper language syntax help">${iconHelp}</summary>
+                  <div class="help-tip-body">
+                    <p>Use a language code such as <code>fr</code>, <code>en</code>, or <code>es</code>, or use <code>&lt;|auto|&gt;</code> to let Whisper detect it. Leave blank to use the worker default.</p>
+                  </div>
+                </details>
+              </div>
+              <input id="language-${idx}" type="text" data-f="language" value="${esc(st.language || '')}" placeholder="default (auto)" />
+            </div>
             <label class="field">
               Transcribe Priority (1–10)
               <input type="number" min="1" max="10" data-f="transcribe_priority" value="${st.transcribe_priority ?? 5}" />
@@ -933,14 +938,16 @@ export class OtrSettings extends OtrElement {
 
           <div class="shows-box">
             <div class="head-row" style="margin-bottom:0.4rem;">
-              <span class="meta"><strong>Show Schedules</strong> (days: weekdays, weekends, daily, mon..sun)
+              <div class="meta field-label-row">
+                <strong>Show Schedules</strong>
+                <span>(days: weekdays, weekends, daily, mon..sun)</span>
                 <details class="help-tip help-tip-inline">
                   <summary aria-label="Show schedule days help" title="Show schedule days help">${iconHelp}</summary>
                   <div class="help-tip-body">
                     <p>Enter <code>daily</code>, <code>weekdays</code>, <code>weekends</code>, or individual days <code>mon</code> through <code>sun</code>. Separate multiple days with commas.</p>
                   </div>
                 </details>
-              </span>
+              </div>
               <button type="button" class="btn sm" data-add-show="${idx}">${iconPlus} Add Show</button>
             </div>
             <table class="shows-table">

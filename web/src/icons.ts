@@ -76,6 +76,4 @@ export const iconHelp = `<svg width="16" height="16" viewBox="0 0 16 16" fill="n
 
 export const iconBook = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.4A1.4 1.4 0 0 1 3.9 2h3.3A1.8 1.8 0 0 1 9 3.8v9.7a1.3 1.3 0 0 0-1.3-1.2H3.9a1.4 1.4 0 0 1-1.4-1.4V3.4Z"/><path d="M13.5 3.4A1.4 1.4 0 0 0 12.1 2H8.8A1.8 1.8 0 0 0 7 3.8v9.7a1.3 1.3 0 0 1 1.3-1.2h3.8a1.4 1.4 0 0 0 1.4-1.4V3.4Z"/></svg>`;
 
-export const iconTerminal = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1.6"/><path d="m4.8 6.2 2.2 1.8-2.2 1.8M8.5 10h2.7"/></svg>`;
-
 export const iconCopy = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.2"/><path d="M10.5 5.5V3.7a1.2 1.2 0 0 0-1.2-1.2H3.7a1.2 1.2 0 0 0-1.2 1.2v5.6a1.2 1.2 0 0 0 1.2 1.2h1.8"/></svg>`;

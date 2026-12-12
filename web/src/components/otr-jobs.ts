@@ -153,6 +153,16 @@ export class OtrJobs extends OtrElement {
         return;
       }
 
+      const workerGuideLink = target.closest<HTMLAnchorElement>('a[data-nav="/help#workers"]');
+      if (workerGuideLink) {
+        const me = e as MouseEvent;
+        if (me.button === 0 && !me.metaKey && !me.ctrlKey && !me.shiftKey && !me.altKey) {
+          e.preventDefault();
+          navigateTo(this, '/help#workers');
+        }
+        return;
+      }
+
       const statusBtn = target.closest<HTMLButtonElement>('[data-status]');
       if (statusBtn) {
         this.statusFilter = statusBtn.dataset.status!;
@@ -453,7 +463,7 @@ export class OtrJobs extends OtrElement {
               <span class="empty-guide-title">Chunks are waiting for a worker</span>
               <span class="empty-guide-desc">Connect a transcriber to process recorded audio. Choose a worker setup and follow the copy-ready instructions.</span>
             </div>
-            <a class="btn sm primary" href="/help#workers" data-route="/help#workers">Connect Worker</a>
+            <a class="btn sm primary" href="/help#workers" data-nav="/help#workers">Connect Worker</a>
           </div>`
         : '';
     this.$('#workers-body').innerHTML = `${workerCards}${connectWorkerGuide}`;

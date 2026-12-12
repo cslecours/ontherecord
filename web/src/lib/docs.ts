@@ -41,7 +41,7 @@ export const KEYBOARD_SHORTCUTS: readonly ShortcutItem[] = [
   { keys: ['→'], description: 'Skip forward 10 seconds', scope: 'Playback' },
   { keys: ['Shift', '←'], description: 'Skip backward 60 seconds', scope: 'Playback' },
   { keys: ['Shift', '→'], description: 'Skip forward 60 seconds', scope: 'Playback' },
-  { keys: ['?'], description: 'Open or close the Shortcuts & Tips dialog', scope: 'Navigation' },
+  { keys: ['?'], description: 'Open or close the Guide & Shortcuts dialog', scope: 'Navigation' },
   {
     keys: ['Esc'],
     description: 'Close open dialogs, help popovers, menus, or the mobile drawer',

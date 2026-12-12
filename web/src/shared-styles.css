@@ -294,7 +294,7 @@ kbd {
   line-height: 1.3;
   box-shadow: inset 0 -1px 0 var(--color-border-default);
 }
-code {
+:where(p, .meta, .feedback, .empty-guide-desc) code {
   font-family: var(--font-family-mono);
   font-size: 0.9em;
   background: var(--color-bg-surface-deep);
@@ -302,6 +302,12 @@ code {
   border-radius: var(--radius-xs);
   padding: 1px var(--space-1);
   color: var(--color-text-emphasis);
+}
+.field-label-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 28px;
 }
 .help-tip {
   margin-top: var(--space-2-5);

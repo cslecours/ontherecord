@@ -22,19 +22,46 @@ export function bindHelpPopovers(root: ShadowRoot, signal: AbortSignal): void {
     }
   };
 
+  const closeAll = (except?: HTMLDetailsElement) => {
+    for (const details of root.querySelectorAll<HTMLDetailsElement>('.help-tip-inline[open]')) {
+      if (details !== except) details.open = false;
+    }
+  };
+
+  root.addEventListener(
+    'toggle',
+    (event) => {
+      const details = event.target;
+      if (!(details instanceof HTMLDetailsElement) || !details.matches('.help-tip-inline')) return;
+      if (details.open) {
+        closeAll(details);
+        positionOpenPopovers();
+        return;
+      }
+      const body = details.querySelector<HTMLElement>('.help-tip-body');
+      if (body) body.removeAttribute('style');
+    },
+    { signal },
+  );
+
   root.addEventListener(
     'click',
     (event) => {
       const target = event.target;
-      if (!(target instanceof Element) || !target.closest('details.help-tip-inline > summary')) {
-        return;
-      }
-      requestAnimationFrame(() => {
-        if (!signal.aborted) positionOpenPopovers();
-      });
+      if (!(target instanceof Element)) return;
+      if (!target.closest('details.help-tip-inline')) closeAll();
     },
     { signal },
   );
+
+  root.addEventListener(
+    'keydown',
+    (event) => {
+      if ((event as KeyboardEvent).key === 'Escape') closeAll();
+    },
+    { signal },
+  );
+
   window.addEventListener('resize', positionOpenPopovers, { signal });
   window.addEventListener('scroll', positionOpenPopovers, {
     capture: true,

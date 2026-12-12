@@ -174,7 +174,7 @@ export class OtrApp extends OtrElement {
       </main>
       <dialog class="otr-dialog" id="help-dialog" aria-labelledby="help-title">
         <div class="dialog-head">
-          <h2 id="help-title">${iconHelp} Shortcuts &amp; Tips</h2>
+          <h2 id="help-title">${iconHelp} Guide &amp; Shortcuts</h2>
           <button type="button" class="icon-btn" id="btn-help-close" aria-label="Close shortcuts and tips">${iconClose}</button>
         </div>
         <div class="dialog-body help-dialog-body">
