@@ -1,12 +1,14 @@
 import {
   buildClipURL,
+  buildLiveStreamURL,
   fetchStatus,
   fetchTimeline,
   fetchTranscript,
   type StationView,
   type TimelineResponse,
 } from './api';
-import { AudioDvrEngine, type PlaybackSnapshot } from './audio-engine';
+import { AudioDvrEngine, type PlaybackMode, type PlaybackSnapshot } from './audio-engine';
+import { formatQuoteCitation } from './lib/editorial';
 import { formatClock, formatDateISO, resolveLocalTimeMs } from './lib/format';
 import { isAbortError } from './lib/http';
 import { findSegmentAtMs, foldAccentLower, type IndexedSegment } from './transcript-layout';
@@ -15,6 +17,11 @@ export interface RoutePlayerParams {
   station?: string;
   date?: string;
   atMs?: number;
+}
+
+export interface TimelineMarker {
+  ms: number;
+  label: string;
 }
 
 export interface LocateSegmentDetail {
@@ -30,6 +37,7 @@ export interface PlayerEventMap {
   transcript: undefined;
   playback: PlaybackSnapshot;
   'locate-segment': LocateSegmentDetail;
+  'external-pause': undefined;
 }
 
 /**
@@ -56,8 +64,10 @@ export class PlayerController extends EventTarget {
   private _transcriptError = '';
   private _autoFollow = true;
   private _transcriptFilter = '';
+  private _searchHighlightQuery = '';
   private _activeSegment: IndexedSegment | null = null;
   private _activeSegmentId: number | null = null;
+  private _wasPlaying = false;
 
   private initialized = false;
   private initPromise: Promise<void> | null = null;
@@ -70,7 +80,11 @@ export class PlayerController extends EventTarget {
     super();
     this.engine.addEventListener('change', (e) => {
       const snap = (e as CustomEvent<PlaybackSnapshot>).detail;
-      this.updateActiveSegment(snap.playheadMs);
+      if (snap.playing && !this._wasPlaying) {
+        this.dispatchEvent(new CustomEvent('external-pause'));
+      }
+      this._wasPlaying = snap.playing;
+      this.updateActiveSegment(snap.mode === 'live' ? null : snap.playheadMs);
       this.dispatchEvent(new CustomEvent<PlaybackSnapshot>('playback', { detail: snap }));
     });
     this.engine.startTicker();
@@ -118,11 +132,39 @@ export class PlayerController extends EventTarget {
   public get transcriptFilter(): string {
     return this._transcriptFilter;
   }
+  public get searchHighlightQuery(): string {
+    return this._searchHighlightQuery;
+  }
+  public get mode(): PlaybackMode {
+    return this.engine.getSnapshot().mode;
+  }
   public get activeSegment(): IndexedSegment | null {
     return this._activeSegment;
   }
   public get activeSegmentId(): number | null {
     return this._activeSegmentId;
+  }
+
+  public getSelectedStationView(): StationView | null {
+    return this._stations.find((s) => s.ID === this._selectedStation) ?? null;
+  }
+
+  /** Computes timeline hit markers from the active transcript filter or search highlight query. */
+  public getTimelineMarkers(): TimelineMarker[] {
+    const raw = (this._transcriptFilter.trim() || this._searchHighlightQuery.trim()).trim();
+    if (!raw || this._segments.length === 0) return [];
+    const tokens = foldAccentLower(raw).split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) return [];
+
+    const markers: TimelineMarker[] = [];
+    for (const item of this._segments) {
+      const matched = tokens.every((tok) => item.normText.includes(tok));
+      if (!matched) continue;
+      const snippet =
+        item.seg.text.length > 72 ? `${item.seg.text.slice(0, 71).trimEnd()}…` : item.seg.text;
+      markers.push({ ms: item.startMs, label: snippet });
+    }
+    return markers;
   }
 
   /** Subscribes to a strongly-typed controller event; pass an AbortSignal for automatic cleanup. */
@@ -190,14 +232,22 @@ export class PlayerController extends EventTarget {
     const station = q.get('station') || undefined;
     const date = q.get('date') || undefined;
     const atRaw = q.get('at');
+    const queryHighlight = (q.get('q') || '').trim();
+    const wantLive = q.get('live') === '1' || q.get('live') === 'true';
     let atMs: number | undefined;
     if (atRaw) {
       const parsed = Date.parse(atRaw);
       if (!Number.isNaN(parsed)) atMs = parsed;
     }
 
+    if (queryHighlight !== this._searchHighlightQuery) {
+      this._searchHighlightQuery = queryHighlight;
+      this.emitTranscript();
+      this.emitState();
+    }
+
     // No explicit query params: keep existing playback/state completely untouched.
-    if (!station && !date && atMs == null) {
+    if (!station && !date && atMs == null && !wantLive) {
       await this.ensureInitialized();
       return;
     }
@@ -216,6 +266,11 @@ export class PlayerController extends EventTarget {
 
     const targetStation = station || this._selectedStation || this._stations[0]?.ID || '';
     if (!targetStation) return;
+
+    if (wantLive) {
+      this.startLive(targetStation);
+      return;
+    }
 
     const targetDate =
       date ||
@@ -243,15 +298,23 @@ export class PlayerController extends EventTarget {
   public async loadTimeline(
     station: string,
     date?: string,
-    opts: { initialAtMs?: number; autoPlay?: boolean; locateAfterLoad?: boolean } = {},
+    opts: {
+      initialAtMs?: number;
+      autoPlay?: boolean;
+      locateAfterLoad?: boolean;
+      preserveLive?: boolean;
+    } = {},
   ): Promise<void> {
     if (!station) return;
     this.timelineAC?.abort();
     const ac = new AbortController();
     this.timelineAC = ac;
 
-    this.engine.loadChunks([], 'UTC');
-    this.engine.setNotice('Loading timeline…');
+    const preserveLive = Boolean(opts.preserveLive);
+    this.engine.loadChunks([], 'UTC', { preserveLive });
+    if (!preserveLive) {
+      this.engine.setNotice('Loading timeline…');
+    }
 
     try {
       const tl = await fetchTimeline(station, date, ac.signal);
@@ -272,31 +335,35 @@ export class PlayerController extends EventTarget {
       this._trimStartMs = null;
       this._trimEndMs = null;
 
-      this.engine.loadChunks(tl.chunks, tl.timezone);
+      this.engine.loadChunks(tl.chunks, tl.timezone, { preserveLive });
       this.pendingLocateOnTranscriptLoad = Boolean(opts.locateAfterLoad);
       this.emitState();
       this.emitTrim();
 
       void this.loadTranscript(tl.station.id, tl.date);
 
-      if (tl.chunks.length > 0) {
-        let targetMs: number;
-        let autoPlay = false;
-        if (opts.initialAtMs != null) {
-          targetMs = opts.initialAtMs;
-          autoPlay = opts.autoPlay ?? true;
+      if (!preserveLive) {
+        if (tl.chunks.length > 0) {
+          let targetMs: number;
+          let autoPlay = false;
+          if (opts.initialAtMs != null) {
+            targetMs = opts.initialAtMs;
+            autoPlay = opts.autoPlay ?? true;
+          } else {
+            const lastEnd = Date.parse(tl.chunks[tl.chunks.length - 1].ended_at_utc);
+            const firstStart = Date.parse(tl.chunks[0].started_at_utc);
+            targetMs = Math.max(firstStart, lastEnd - 5 * 60_000);
+          }
+          this.engine.seek(targetMs, autoPlay);
         } else {
-          const lastEnd = Date.parse(tl.chunks[tl.chunks.length - 1].ended_at_utc);
-          const firstStart = Date.parse(tl.chunks[0].started_at_utc);
-          targetMs = Math.max(firstStart, lastEnd - 5 * 60_000);
+          this.engine.setNotice('No recordings available for this station on this date.');
         }
-        this.engine.seek(targetMs, autoPlay);
-      } else {
-        this.engine.setNotice('No recordings available for this station on this date.');
       }
     } catch (err) {
       if (ac.signal.aborted || isAbortError(err)) return;
-      this.engine.setNotice(`Error loading timeline: ${(err as Error).message}`);
+      if (!preserveLive) {
+        this.engine.setNotice(`Error loading timeline: ${(err as Error).message}`);
+      }
     }
   }
 
@@ -326,6 +393,7 @@ export class PlayerController extends EventTarget {
       this._transcriptStatus = 'ready';
       this.updateActiveSegment(this.engine.getSnapshot().playheadMs);
       this.emitTranscript();
+      this.emitState();
 
       if (this.pendingLocateOnTranscriptLoad) {
         this.pendingLocateOnTranscriptLoad = false;
@@ -350,12 +418,63 @@ export class PlayerController extends EventTarget {
     this.engine.togglePlay();
   }
 
+  public pauseForExternalPlayback(): void {
+    this.engine.pause();
+  }
+
+  public startLive(stationId?: string): void {
+    const target = stationId || this._selectedStation || this._stations[0]?.ID || '';
+    if (!target) return;
+    const stationChanged = target !== this._selectedStation;
+    this._selectedStation = target;
+    if (this._trimEnabled) {
+      this._trimEnabled = false;
+      this.emitTrim();
+    }
+    const stView = this.getSelectedStationView();
+    const label = stView ? stView.Name : target;
+    this.engine.startLive(buildLiveStreamURL(target), `Connecting live: ${label}…`);
+    this.emitState();
+    if (stationChanged || !this._timeline || this._timeline.station.id !== target) {
+      void this.loadTimeline(target, undefined, { preserveLive: true });
+    }
+  }
+
+  public stopLive(): void {
+    if (this.mode !== 'live') return;
+    this.engine.stopLive(true);
+    this.emitState();
+    if (this._timeline && this._timeline.chunks.length > 0) {
+      const lastEnd = Date.parse(
+        this._timeline.chunks[this._timeline.chunks.length - 1].ended_at_utc,
+      );
+      const firstStart = Date.parse(this._timeline.chunks[0].started_at_utc);
+      this.engine.seek(Math.max(firstStart, lastEnd - 60_000), false);
+    }
+  }
+
+  public toggleLive(): void {
+    if (this.mode === 'live') {
+      this.stopLive();
+    } else {
+      this.startLive();
+    }
+  }
+
+  public setNotice(msg: string): void {
+    this.engine.setNotice(msg);
+  }
+
   public skipBy(deltaSec: number): void {
     this.engine.skipBy(deltaSec);
   }
 
   public seek(targetMs: number, autoplay: boolean, opts: { locate?: boolean } = {}): void {
+    const wasLive = this.mode === 'live';
     this.engine.seek(targetMs, autoplay);
+    if (wasLive) {
+      this.emitState();
+    }
     if (opts.locate) {
       this.emitLocate(this._activeSegmentId, true);
     }
@@ -379,6 +498,83 @@ export class PlayerController extends EventTarget {
   public setTranscriptFilter(filter: string): void {
     this._transcriptFilter = filter;
     this.emitTranscript();
+    this.emitState();
+  }
+
+  public setSearchHighlightQuery(query: string): void {
+    this._searchHighlightQuery = query.trim();
+    this.emitTranscript();
+    this.emitState();
+  }
+
+  public getTrimTranscriptExcerpt(): string {
+    if (this._trimStartMs == null || this._trimEndMs == null || this._segments.length === 0) {
+      return '';
+    }
+    const start = this._trimStartMs;
+    const end = this._trimEndMs;
+    const parts: string[] = [];
+    for (const item of this._segments) {
+      if (item.startMs > end) break;
+      if (item.endMs >= start) {
+        const txt = item.seg.text.trim();
+        if (txt) parts.push(txt);
+      }
+    }
+    return parts.join(' ');
+  }
+
+  public getTrimShowMeta(): { showId: string; showName: string } {
+    if (!this._timeline || this._trimStartMs == null || this._trimEndMs == null) {
+      return { showId: '', showName: '' };
+    }
+    const mid = (this._trimStartMs + this._trimEndMs) / 2;
+    for (const blk of this._timeline.show_blocks) {
+      const s = Date.parse(blk.started_at_utc);
+      const e = Date.parse(blk.ended_at_utc);
+      if (mid >= s && mid <= e) {
+        return { showId: blk.show_id || '', showName: blk.show_name || '' };
+      }
+    }
+    for (const ch of this._timeline.chunks) {
+      const s = Date.parse(ch.started_at_utc);
+      const e = Date.parse(ch.ended_at_utc);
+      if (e >= this._trimStartMs && s <= this._trimEndMs && ch.show_name) {
+        return { showId: ch.show_id || '', showName: ch.show_name };
+      }
+    }
+    return { showId: '', showName: '' };
+  }
+
+  public async copyQuoteText(opts: {
+    quote: string;
+    stationId: string;
+    stationName: string;
+    showName?: string;
+    timestampMs: number;
+    timezone?: string;
+  }): Promise<boolean> {
+    if (!navigator.clipboard) {
+      this.engine.setNotice('Clipboard unavailable in this context.');
+      return false;
+    }
+    const text = formatQuoteCitation({
+      quote: opts.quote,
+      stationId: opts.stationId,
+      stationName: opts.stationName,
+      showName: opts.showName,
+      timestampMs: opts.timestampMs,
+      timezone: opts.timezone || this._timezone,
+      origin: window.location.origin,
+    });
+    try {
+      await navigator.clipboard.writeText(text);
+      this.engine.setNotice('Copied quote + deep link to clipboard');
+      return true;
+    } catch {
+      this.engine.setNotice('Failed to copy quote to clipboard.');
+      return false;
+    }
   }
 
   public locatePlayhead(): void {

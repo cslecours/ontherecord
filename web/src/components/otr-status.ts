@@ -1,6 +1,6 @@
 import { fetchStatus, type StatusResponse } from '../api';
 import { esc, navigateTo } from '../dom';
-import { iconPlay } from '../icons';
+import { iconPlay, iconRadio } from '../icons';
 import { OtrElement } from '../lib/element';
 import { formatBytes, formatDateTimeShort, formatHumanDuration } from '../lib/format';
 import { isAbortError } from '../lib/http';
@@ -96,6 +96,12 @@ export class OtrStatus extends OtrElement {
 
       if (target.closest('#btn-open-jobs')) {
         navigateTo(this, '/jobs');
+        return;
+      }
+
+      const liveBtn = target.closest<HTMLButtonElement>('[data-live]');
+      if (liveBtn) {
+        navigateTo(this, `/listen?station=${encodeURIComponent(liveBtn.dataset.live!)}&live=1`);
         return;
       }
 
@@ -197,7 +203,12 @@ export class OtrStatus extends OtrElement {
         <td class="meta">${esc(formatDateTimeShort(st.State.last_chunk_at_utc, d.Timezone))}</td>
         <td>${st.State.reconnect_count}</td>
         <td class="err">${st.State.last_error ? esc(st.State.last_error) : '<span class="meta">—</span>'}</td>
-        <td><button type="button" class="btn sm primary" data-listen="${esc(st.ID)}">${iconPlay} Listen</button></td>
+        <td>
+          <div class="group">
+            <button type="button" class="btn sm danger" data-live="${esc(st.ID)}" title="Listen live in real time">${iconRadio} Live</button>
+            <button type="button" class="btn sm primary" data-listen="${esc(st.ID)}">${iconPlay} DVR</button>
+          </div>
+        </td>
       </tr>
     `,
     ).join('');

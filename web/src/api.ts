@@ -17,6 +17,11 @@ export interface StationUsage {
   total_bytes: number;
 }
 
+export interface StationShowRef {
+  id: string;
+  name: string;
+}
+
 export interface StationView {
   ID: string;
   Name: string;
@@ -25,6 +30,7 @@ export interface StationView {
   Channels: number;
   State: StationState;
   Usage: StationUsage;
+  Shows?: StationShowRef[];
 }
 
 export interface StorageStats {
@@ -192,9 +198,24 @@ export interface TranscriptResponse {
   segments: TranscriptSegment[];
 }
 
+export interface ContextSegment {
+  id: number;
+  started_at_utc: string;
+  ended_at_utc: string;
+  text: string;
+}
+
 export interface SearchHit extends TranscriptSegment {
   headline: string;
   rank: number;
+  prev_segment?: ContextSegment;
+  next_segment?: ContextSegment;
+}
+
+export interface SearchTimelineBucket {
+  start_utc: string;
+  end_utc: string;
+  count: number;
 }
 
 export interface SearchResponse {
@@ -202,7 +223,40 @@ export interface SearchResponse {
   expanded_terms?: string[];
   timezone: string;
   count: number;
+  total: number;
+  bucket_interval?: 'hour' | 'day';
+  timeline?: SearchTimelineBucket[];
   hits: SearchHit[];
+}
+
+export interface SavedClip {
+  id: string;
+  station_id: string;
+  station_name?: string;
+  show_id?: string;
+  show_name?: string;
+  started_at_utc: string;
+  ended_at_utc: string;
+  duration_sec: number;
+  title: string;
+  notes?: string;
+  tags: string[];
+  transcript_excerpt?: string;
+  created_at_utc: string;
+  updated_at_utc: string;
+}
+
+export interface ClipsListResponse {
+  timezone: string;
+  count: number;
+  clips: SavedClip[];
+  tags: string[];
+}
+
+export interface ClipDetailResponse {
+  timezone: string;
+  clip: SavedClip;
+  audio_available: boolean;
 }
 
 export interface SearchAlias {
@@ -546,4 +600,100 @@ export function buildClipURL(
     format,
   });
   return `/api/clip?${params.toString()}`;
+}
+
+export function fetchClips(
+  opts: { q?: string; station?: string; tag?: string; limit?: number; offset?: number } = {},
+  signal?: AbortSignal,
+): Promise<ClipsListResponse> {
+  const params = new URLSearchParams();
+  if (opts.q) params.set('q', opts.q);
+  if (opts.station) params.set('station', opts.station);
+  if (opts.tag) params.set('tag', opts.tag);
+  if (opts.limit) params.set('limit', String(opts.limit));
+  if (opts.offset) params.set('offset', String(opts.offset));
+  const qs = params.toString();
+  return requestJSON<ClipsListResponse>(qs ? `/api/clips?${qs}` : '/api/clips', {
+    signal,
+    fallbackError: 'Saved clips error',
+  });
+}
+
+export function fetchClipById(id: string, signal?: AbortSignal): Promise<ClipDetailResponse> {
+  return requestJSON<ClipDetailResponse>(`/api/clips/${encodeURIComponent(id)}`, {
+    signal,
+    fallbackError: 'Clip not found',
+  });
+}
+
+export function createClip(payload: {
+  station_id: string;
+  show_id?: string;
+  show_name?: string;
+  started_at_utc: string;
+  ended_at_utc: string;
+  title: string;
+  notes?: string;
+  tags?: string[];
+  transcript_excerpt?: string;
+}): Promise<ClipDetailResponse> {
+  return requestJSON<ClipDetailResponse>('/api/clips', {
+    method: 'POST',
+    json: payload,
+    fallbackError: 'Failed to save clip',
+  });
+}
+
+export function updateClip(
+  id: string,
+  payload: { title: string; notes: string; tags: string[]; transcript_excerpt?: string },
+): Promise<ClipDetailResponse> {
+  return requestJSON<ClipDetailResponse>(`/api/clips/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    json: payload,
+    fallbackError: 'Failed to update clip',
+  });
+}
+
+export function deleteClip(id: string): Promise<void> {
+  return requestVoid(`/api/clips/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    fallbackError: 'Failed to delete clip',
+  });
+}
+
+export function buildSavedClipAudioURL(
+  id: string,
+  format: 'ogg' | 'mp3' = 'ogg',
+  download = false,
+): string {
+  const params = new URLSearchParams({ format });
+  if (download) params.set('download', '1');
+  return `/api/clips/${encodeURIComponent(id)}/audio?${params.toString()}`;
+}
+
+export function buildTranscriptExportURL(opts: {
+  station: string;
+  format: 'txt' | 'md' | 'srt' | 'vtt';
+  date?: string;
+  show?: string;
+  startMs?: number;
+  endMs?: number;
+}): string {
+  const params = new URLSearchParams({
+    station: opts.station,
+    format: opts.format,
+  });
+  if (opts.startMs != null && opts.endMs != null) {
+    params.set('start', new Date(opts.startMs).toISOString());
+    params.set('end', new Date(opts.endMs).toISOString());
+  } else if (opts.date) {
+    params.set('date', opts.date);
+  }
+  if (opts.show) params.set('show', opts.show);
+  return `/api/transcript/export?${params.toString()}`;
+}
+
+export function buildLiveStreamURL(station: string): string {
+  return `/api/live/${encodeURIComponent(station)}`;
 }

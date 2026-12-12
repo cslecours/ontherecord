@@ -175,6 +175,42 @@
   background: var(--color-status-warning);
   box-shadow: var(--shadow-dot-warning);
 }
+.state-dot.live {
+  background: var(--color-status-danger);
+  box-shadow: var(--shadow-dot-danger);
+  animation: dock-live-pulse 1.5s ease-in-out infinite;
+}
+@keyframes dock-live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.live-pill {
+  display: none;
+  padding: var(--space-0-5) var(--space-1-5);
+  border-radius: var(--radius-full);
+  background: var(--color-status-danger-bg);
+  border: 1px solid var(--color-status-danger-border);
+  color: var(--color-status-danger-soft);
+  font-size: var(--font-size-2xs);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--font-letter-spacing-wider);
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+.live-pill.visible {
+  display: inline-block;
+}
+.dock-live-btn.is-live {
+  background: var(--color-status-danger-bg);
+  border-color: var(--color-status-danger-border);
+  color: var(--color-status-danger-soft);
+  font-weight: var(--font-weight-bold);
+}
 .now-clock-wrap {
   position: relative;
   display: inline-flex;

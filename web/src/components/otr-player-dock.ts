@@ -1,6 +1,6 @@
 import type { PlaybackSnapshot } from '../audio-engine';
 import { navigateTo } from '../dom';
-import { iconLink, iconMore, iconPause, iconPlay, iconScissors } from '../icons';
+import { iconLink, iconMore, iconPause, iconPlay, iconRadio, iconScissors } from '../icons';
 import { OtrElement } from '../lib/element';
 import { formatClock, formatTimeHover } from '../lib/format';
 import { playerController } from '../player-controller';
@@ -16,7 +16,7 @@ const dockSheet = createSheet(dockCSS);
 
 export class OtrPlayerDock extends OtrElement {
   private lastPlaying: boolean | null = null;
-  private lastDotState: 'preview' | 'playing' | 'paused' | null = null;
+  private lastDotState: 'preview' | 'playing' | 'live' | 'paused' | null = null;
   private lastNoticeText = '';
   private noticeDismissed = false;
   private noticeTimer: number | null = null;
@@ -24,6 +24,7 @@ export class OtrPlayerDock extends OtrElement {
   private speedMenuOpen = false;
 
   private dotEl!: HTMLElement;
+  private livePillEl!: HTMLElement;
   private clockEl!: HTMLElement;
   private clockLocalEl!: HTMLElement;
   private clockUtcEl!: HTMLElement;
@@ -31,6 +32,8 @@ export class OtrPlayerDock extends OtrElement {
   private showEl!: HTMLElement;
   private openListenBtn!: HTMLButtonElement;
   private playBtn!: HTMLButtonElement;
+  private skipBtns: HTMLButtonElement[] = [];
+  private liveToggleBtn!: HTMLButtonElement;
   private toastEl!: HTMLElement;
   private toastTextEl!: HTMLElement;
   private toolsRowEl!: HTMLElement;
@@ -81,6 +84,7 @@ export class OtrPlayerDock extends OtrElement {
           <div class="now-playing">
             <button type="button" class="now-link" id="btn-open-listen" title="Open Listen view">
               <span class="state-dot" id="state-dot"></span>
+              <span class="live-pill" id="dock-live-pill">LIVE</span>
               <span class="now-clock-wrap" id="dock-clock-wrap">
                 <span class="now-clock" id="dock-clock">--:--:--</span>
                 <span class="clock-tip" role="tooltip">
@@ -99,6 +103,13 @@ export class OtrPlayerDock extends OtrElement {
           </div>
 
           <div class="utilities">
+            <button
+              type="button"
+              class="btn sm dock-live-btn"
+              id="btn-dock-live"
+              aria-pressed="false"
+              title="Listen to current station live in real time"
+            >${iconRadio} Live</button>
             <div class="speed-popover">
               <button
                 type="button"
@@ -134,6 +145,7 @@ export class OtrPlayerDock extends OtrElement {
     `;
 
     this.dotEl = this.$('#state-dot');
+    this.livePillEl = this.$('#dock-live-pill');
     this.clockEl = this.$('#dock-clock');
     this.clockWrapEl = this.$('#dock-clock-wrap');
     this.clockLocalEl = this.$('#dock-clock-local');
@@ -141,6 +153,8 @@ export class OtrPlayerDock extends OtrElement {
     this.showEl = this.$('#dock-show');
     this.openListenBtn = this.$<HTMLButtonElement>('#btn-open-listen');
     this.playBtn = this.$<HTMLButtonElement>('#btn-play');
+    this.skipBtns = this.$all<HTMLButtonElement>('[data-skip]');
+    this.liveToggleBtn = this.$<HTMLButtonElement>('#btn-dock-live');
     this.toastEl = this.$('#dock-toast');
     this.toastTextEl = this.$('#dock-toast-text');
     this.toolsRowEl = this.$('#drawer-tools');
@@ -184,6 +198,11 @@ export class OtrPlayerDock extends OtrElement {
 
       if (target.closest('#btn-play')) {
         playerController.togglePlay();
+        return;
+      }
+
+      if (target.closest('#btn-dock-live')) {
+        playerController.toggleLive();
         return;
       }
 
@@ -422,6 +441,7 @@ export class OtrPlayerDock extends OtrElement {
         dayEndMs: Date.parse(tl.day_end_utc),
         chunks: tl.chunks,
         showBlocks: tl.show_blocks,
+        markers: playerController.getTimelineMarkers(),
         zoomed: playerController.zoomed,
       });
     }
@@ -445,7 +465,41 @@ export class OtrPlayerDock extends OtrElement {
 
   private syncPlayback(snap: PlaybackSnapshot): void {
     const tl = playerController.timeline;
-    if (tl && snap.playheadMs != null) {
+    const isLive = snap.mode === 'live';
+
+    this.livePillEl.classList.toggle('visible', isLive);
+    this.liveToggleBtn.classList.toggle('is-live', isLive);
+    this.liveToggleBtn.setAttribute('aria-pressed', String(isLive));
+    this.speedBtnEl.disabled = isLive;
+    this.trimToggleBtn.disabled = isLive;
+    for (const btn of this.skipBtns) {
+      btn.disabled = isLive;
+    }
+
+    if (isLive) {
+      const tz = tl?.timezone || playerController.timezone;
+      const nowMs = snap.playheadMs ?? Date.now();
+      this.clockEl.textContent = formatClock(nowMs, tz, true);
+      const hover = formatTimeHover(nowMs);
+      this.clockLocalEl.textContent = hover.local;
+      this.clockUtcEl.textContent = hover.utc;
+      this.clockWrapEl.classList.add('has-time');
+
+      const stView = playerController.getSelectedStationView();
+      const stName =
+        stView?.Name || tl?.station.name || playerController.selectedStation || 'Radio';
+      const liveShow = stView?.State?.current_show_name || 'Live Radio';
+      const stateSuffix =
+        snap.liveState === 'connecting'
+          ? ' · Connecting…'
+          : snap.liveState === 'reconnecting'
+            ? ' · Reconnecting…'
+            : '';
+      const label = `${stName} · ${liveShow}${stateSuffix}`;
+      this.showEl.textContent = label;
+      this.drawerMetaEl.textContent = 'LIVE';
+      this.openListenBtn.title = `${label} (Live)`;
+    } else if (tl && snap.playheadMs != null) {
       this.clockEl.textContent = formatClock(snap.playheadMs, tl.timezone, true);
       const hover = formatTimeHover(snap.playheadMs);
       this.clockLocalEl.textContent = hover.local;
@@ -479,7 +533,15 @@ export class OtrPlayerDock extends OtrElement {
       this.playBtn.innerHTML = snap.playing ? `${iconPause} Pause` : `${iconPlay} Play`;
     }
 
-    const nextDot = snap.previewing ? 'preview' : snap.playing ? 'playing' : 'paused';
+    const nextDot: 'preview' | 'playing' | 'live' | 'paused' = isLive
+      ? snap.playing
+        ? 'live'
+        : 'paused'
+      : snap.previewing
+        ? 'preview'
+        : snap.playing
+          ? 'playing'
+          : 'paused';
     if (this.lastDotState !== nextDot) {
       this.lastDotState = nextDot;
       this.dotEl.className = `state-dot ${nextDot === 'paused' ? '' : nextDot}`;
@@ -488,7 +550,7 @@ export class OtrPlayerDock extends OtrElement {
     this.syncNotice(snap.notice);
 
     if (tl) {
-      this.timelineEl.setState({ playheadMs: snap.playheadMs });
+      this.timelineEl.setState({ playheadMs: isLive ? null : snap.playheadMs });
     }
   }
 }

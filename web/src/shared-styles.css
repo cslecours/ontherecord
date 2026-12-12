@@ -23,6 +23,12 @@ h2 {
   text-transform: uppercase;
   letter-spacing: var(--font-letter-spacing-wider);
 }
+h2 svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  vertical-align: -2px;
+}
 .head-row {
   display: flex;
   flex-wrap: wrap;
@@ -157,6 +163,39 @@ textarea {
   font: inherit;
   font-size: var(--font-size-md);
   color: var(--color-text-primary);
+}
+select {
+  cursor: pointer;
+}
+@supports (appearance: base-select) {
+  select,
+  ::picker(select) {
+    appearance: base-select;
+  }
+  select {
+    align-items: center;
+    gap: var(--space-2);
+  }
+  select::picker-icon {
+    color: var(--color-text-muted);
+    margin-inline-start: auto;
+  }
+  ::picker(select) {
+    background: var(--color-bg-surface);
+    border: 1px solid var(--color-border-default);
+    border-radius: var(--radius-md);
+    color: var(--color-text-primary);
+    padding: var(--space-1);
+    margin-top: var(--space-1);
+    box-shadow: var(--shadow-dock);
+  }
+  select option {
+    padding: var(--space-1-5) var(--space-2-5);
+    border-radius: var(--radius-sm);
+  }
+  select option:hover {
+    background: var(--color-bg-surface-hover);
+  }
 }
 select:focus,
 input:focus,

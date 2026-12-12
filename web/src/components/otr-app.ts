@@ -15,11 +15,12 @@ import { createSheet } from '../shared-styles';
 import appCSS from './otr-app.css?inline';
 import './otr-player-dock';
 
-type Route = 'listen' | 'search' | 'mentions' | 'jobs' | 'status' | 'settings' | 'chunks';
+type Route = 'listen' | 'search' | 'clips' | 'mentions' | 'jobs' | 'status' | 'settings' | 'chunks';
 
 const ROUTES: Record<Route, { tag: string; load: () => Promise<unknown> }> = {
   listen: { tag: 'otr-player', load: () => import('./otr-player') },
   search: { tag: 'otr-search', load: () => import('./otr-search') },
+  clips: { tag: 'otr-clips', load: () => import('./otr-clips') },
   mentions: { tag: 'otr-mentions', load: () => import('./otr-mentions') },
   jobs: { tag: 'otr-jobs', load: () => import('./otr-jobs') },
   status: { tag: 'otr-status', load: () => import('./otr-status') },
@@ -50,6 +51,7 @@ export class OtrApp extends OtrElement {
           <nav>
             <a href="/listen" data-route="/listen">Listen</a>
             <a href="/search" data-route="/search">Search</a>
+            <a href="/clips" data-route="/clips">Clips</a>
             <a href="/mentions" data-route="/mentions">Mentions</a>
             <a href="/jobs" data-route="/jobs">Jobs</a>
             <a href="/status" data-route="/status">Status</a>
@@ -171,6 +173,7 @@ export class OtrApp extends OtrElement {
 
   private routeForPath(path: string): Route {
     if (path.startsWith('/search')) return 'search';
+    if (path.startsWith('/clips')) return 'clips';
     if (path.startsWith('/mentions')) return 'mentions';
     if (path.startsWith('/jobs')) return 'jobs';
     if (path.startsWith('/status')) return 'status';
@@ -235,6 +238,12 @@ export class OtrApp extends OtrElement {
       }
       void playerController.openFromRouteSearch(window.location.search);
     } else {
+      if (route === 'clips' && alreadyMounted) {
+        const el = this.outletEl.firstElementChild as
+          | (HTMLElement & { syncRoute?: () => void })
+          | null;
+        el?.syncRoute?.();
+      }
       void playerController.ensureInitialized();
     }
   }

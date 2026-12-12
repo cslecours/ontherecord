@@ -51,6 +51,35 @@
   box-shadow: var(--shadow-dot-success);
 }
 
+.live-btn {
+  font-weight: var(--font-weight-bold);
+}
+.live-btn .live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  background: var(--color-status-danger);
+  flex-shrink: 0;
+}
+.live-btn.is-live {
+  background: var(--color-status-danger-bg);
+  border-color: var(--color-status-danger-border);
+  color: var(--color-status-danger-soft);
+}
+.live-btn.is-live .live-dot {
+  box-shadow: var(--shadow-dot-danger);
+  animation: live-pulse 1.5s ease-in-out infinite;
+}
+@keyframes live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
 .date-controls {
   display: flex;
   flex-wrap: wrap;

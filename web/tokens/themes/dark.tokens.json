@@ -376,6 +376,16 @@
         "spread": { "value": 0, "unit": "px" }
       },
       "$description": "Glow around clip preview status dot."
+    },
+    "dotDanger": {
+      "$value": {
+        "color": { "colorSpace": "srgb", "components": [0.9373, 0.2667, 0.2667], "alpha": 0.8 },
+        "offsetX": { "value": 0, "unit": "px" },
+        "offsetY": { "value": 0, "unit": "px" },
+        "blur": { "value": 8, "unit": "px" },
+        "spread": { "value": 0, "unit": "px" }
+      },
+      "$description": "Glow around active live radio status dot."
     }
   }
 }

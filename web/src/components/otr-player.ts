@@ -1,6 +1,6 @@
 import type { StationView, TimelineResponse } from '../api';
 import { esc } from '../dom';
-import { iconChevronDown, iconChevronUp } from '../icons';
+import { iconChevronDown, iconChevronUp, iconRadio } from '../icons';
 import { OtrElement } from '../lib/element';
 import { formatClock } from '../lib/format';
 import { playerController } from '../player-controller';
@@ -17,6 +17,7 @@ export class OtrPlayer extends OtrElement {
   private jumpOpen = false;
 
   private stationBarEl!: HTMLElement;
+  private liveBtn!: HTMLButtonElement;
   private dateSelectEl!: HTMLSelectElement;
   private jumpToggleBtn!: HTMLButtonElement;
   private jumpDrawerEl!: HTMLElement;
@@ -34,6 +35,13 @@ export class OtrPlayer extends OtrElement {
           <div class="controls-top">
             <div class="station-bar" id="station-bar"></div>
             <div class="date-controls">
+              <button
+                type="button"
+                class="btn sm live-btn"
+                id="btn-live"
+                aria-pressed="false"
+                title="Listen to this station live in real time"
+              ><span class="live-dot" aria-hidden="true"></span>${iconRadio} Live</button>
               <button type="button" class="btn sm" id="btn-prev-day" title="Previous day" aria-label="Previous day">←</button>
               <select id="date-select" title="Recorded date"></select>
               <button type="button" class="btn sm" id="btn-next-day" title="Next day" aria-label="Next day">→</button>
@@ -63,6 +71,7 @@ export class OtrPlayer extends OtrElement {
     `;
 
     this.stationBarEl = this.$('#station-bar');
+    this.liveBtn = this.$<HTMLButtonElement>('#btn-live');
     this.dateSelectEl = this.$<HTMLSelectElement>('#date-select');
     this.jumpToggleBtn = this.$<HTMLButtonElement>('#btn-jump-toggle');
     this.jumpDrawerEl = this.$('#jump-drawer');
@@ -76,8 +85,16 @@ export class OtrPlayer extends OtrElement {
       if (!btn) return;
       const id = btn.dataset.station!;
       if (id !== playerController.selectedStation) {
-        void playerController.loadTimeline(id, playerController.selectedDate || undefined);
+        if (playerController.mode === 'live') {
+          playerController.startLive(id);
+        } else {
+          void playerController.loadTimeline(id, playerController.selectedDate || undefined);
+        }
       }
+    });
+
+    this.liveBtn.addEventListener('click', () => {
+      playerController.toggleLive();
     });
 
     this.showsBarEl.addEventListener('click', (e) => {
@@ -112,8 +129,19 @@ export class OtrPlayer extends OtrElement {
 
   protected onConnect(): void {
     playerController.on('state', () => this.syncControls(), this.signal);
+    playerController.on('playback', () => this.syncLiveBtn(), this.signal);
     this.syncControls();
+    this.syncLiveBtn();
     this.syncJumpDrawer();
+  }
+
+  private syncLiveBtn(): void {
+    const isLive = playerController.mode === 'live';
+    this.liveBtn.classList.toggle('is-live', isLive);
+    this.liveBtn.setAttribute('aria-pressed', String(isLive));
+    this.liveBtn.title = isLive
+      ? 'Listening live — click to return to DVR playback'
+      : 'Listen to this station live in real time';
   }
 
   private syncJumpDrawer(): void {
@@ -141,6 +169,8 @@ export class OtrPlayer extends OtrElement {
       this.renderShowPills();
       this.syncJumpDrawer();
     }
+
+    this.syncLiveBtn();
   }
 
   private renderStations(): void {

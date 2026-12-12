@@ -1,6 +1,7 @@
+import { buildTranscriptExportURL } from '../api';
 import type { PlaybackSnapshot } from '../audio-engine';
 import { esc } from '../dom';
-import { iconLocate, iconTranscript } from '../icons';
+import { iconCheck, iconDownload, iconLocate, iconQuote, iconTranscript } from '../icons';
 import { OtrElement } from '../lib/element';
 import { formatClock, formatHumanDuration } from '../lib/format';
 import { playerController } from '../player-controller';
@@ -20,6 +21,8 @@ export class OtrTranscript extends OtrElement {
   private segmentById = new Map<number, IndexedSegment>();
   private segElById = new Map<number, HTMLElement>();
   private visibleSegments: readonly IndexedSegment[] = [];
+  private searchMatchedSegs: IndexedSegment[] = [];
+  private searchHitCursor = -1;
   private maxSegDurationMs = 0;
   private inTrimSegIds = new Set<number>();
   private turnBlocks = new Map<number, Extract<TranscriptBlock, { kind: 'turn' }>>();
@@ -28,12 +31,18 @@ export class OtrTranscript extends OtrElement {
   private lastTrimKey = '';
   private filterTimer: number | null = null;
   private trimRafId: number | null = null;
+  private exportMenuOpen = false;
 
   private toolbarEl!: HTMLElement;
   private followBtn!: HTMLButtonElement;
   private filterInput!: HTMLInputElement;
   private activeClipPill!: HTMLElement;
   private activeClipTs!: HTMLElement;
+  private exportBtn!: HTMLButtonElement;
+  private exportMenuEl!: HTMLElement;
+  private exportScopeSelect!: HTMLSelectElement;
+  private searchBannerEl!: HTMLElement;
+  private searchBannerTextEl!: HTMLElement;
   private streamEl!: HTMLElement;
   private countsEl!: HTMLElement;
 
@@ -50,19 +59,44 @@ export class OtrTranscript extends OtrElement {
             <span class="tx-counts" id="tx-counts"></span>
           </div>
           <div class="group">
-            <input type="search" id="tx-filter" placeholder="Filter transcript…" style="min-width: 190px;" />
-            <div class="tx-clip-pill hidden" id="tx-active-clip" title="Snap clip range to current phrase">
+            <input type="search" id="tx-filter" placeholder="Filter transcript…" style="min-width: 170px;" />
+            <div class="tx-clip-pill hidden" id="tx-active-clip" title="Clip or copy current phrase">
               <span id="tx-active-ts">--:--:--</span>
               <button type="button" class="tx-chip" id="btn-active-in">In</button>
               <button type="button" class="tx-chip" id="btn-active-out">Out</button>
+              <button type="button" class="tx-chip quote" id="btn-active-quote" title="Copy current phrase as quote">${iconQuote}</button>
+            </div>
+            <div class="export-popover">
+              <button type="button" class="btn sm" id="btn-export-toggle" aria-haspopup="true" aria-expanded="false" title="Export transcript as .txt, .md, .srt, or .vtt">${iconDownload} Export</button>
+              <div class="export-menu" id="export-menu">
+                <span class="export-menu-lbl">Scope</span>
+                <select id="export-scope" title="Transcript export scope">
+                  <option value="day">Full day</option>
+                </select>
+                <span class="export-menu-lbl">Download format</span>
+                <div class="export-formats">
+                  <button type="button" class="btn sm" data-export-fmt="txt">.txt</button>
+                  <button type="button" class="btn sm" data-export-fmt="md">.md</button>
+                  <button type="button" class="btn sm" data-export-fmt="srt">.srt</button>
+                  <button type="button" class="btn sm" data-export-fmt="vtt">.vtt</button>
+                </div>
+              </div>
             </div>
             <button type="button" class="btn sm" id="btn-locate" title="Scroll to current playhead">${iconLocate} Locate</button>
             <button type="button" class="btn sm" id="btn-tx-follow">Auto-follow: On</button>
           </div>
         </div>
+        <div class="tx-search-banner hidden" id="tx-search-banner">
+          <span id="tx-search-banner-text"></span>
+          <div class="group">
+            <button type="button" class="btn sm" id="btn-hit-prev" title="Previous match">↑ Prev</button>
+            <button type="button" class="btn sm" id="btn-hit-next" title="Next match">↓ Next</button>
+            <button type="button" class="btn sm" id="btn-hit-clear" title="Clear search highlight">Clear</button>
+          </div>
+        </div>
         <div class="tx-legend">
           <span class="legend-item"><span class="legend-swatch a"></span><span class="legend-swatch b"></span> Alternating colors mark pauses &amp; turn shifts</span>
-          <span>Click any phrase to play · Hover a turn for quick In/Out clip marks</span>
+          <span>Click any phrase to play · Hover a turn for In/Out marks or 1-click Quote copy</span>
         </div>
         <div class="tx-stream" id="tx-stream"></div>
       </section>
@@ -73,6 +107,11 @@ export class OtrTranscript extends OtrElement {
     this.filterInput = this.$<HTMLInputElement>('#tx-filter');
     this.activeClipPill = this.$('#tx-active-clip');
     this.activeClipTs = this.$('#tx-active-ts');
+    this.exportBtn = this.$<HTMLButtonElement>('#btn-export-toggle');
+    this.exportMenuEl = this.$('#export-menu');
+    this.exportScopeSelect = this.$<HTMLSelectElement>('#export-scope');
+    this.searchBannerEl = this.$('#tx-search-banner');
+    this.searchBannerTextEl = this.$('#tx-search-banner-text');
     this.streamEl = this.$('#tx-stream');
     this.countsEl = this.$('#tx-counts');
   }
@@ -106,10 +145,79 @@ export class OtrTranscript extends OtrElement {
       const seg = playerController.getActiveSegment();
       if (seg) playerController.snapTrimToRange('end', seg.startMs, seg.endMs);
     });
+    this.$('#btn-active-quote').addEventListener('click', () => {
+      const seg = playerController.getActiveSegment();
+      const tl = playerController.timeline;
+      if (!seg || !tl) return;
+      void playerController.copyQuoteText({
+        quote: seg.seg.text,
+        stationId: tl.station.id,
+        stationName: tl.station.name,
+        showName: seg.seg.show_name,
+        timestampMs: seg.startMs,
+        timezone: tl.timezone,
+      });
+    });
+
+    this.exportBtn.addEventListener('click', () => {
+      this.exportMenuOpen = !this.exportMenuOpen;
+      if (this.exportMenuOpen) {
+        this.populateExportScopes();
+      }
+      this.syncExportMenu();
+    });
+
+    this.exportMenuEl.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-export-fmt]');
+      if (!btn) return;
+      this.triggerExport(btn.dataset.exportFmt as 'txt' | 'md' | 'srt' | 'vtt');
+      this.exportMenuOpen = false;
+      this.syncExportMenu();
+    });
+
+    this.$('#btn-hit-prev').addEventListener('click', () => this.stepSearchHit(-1));
+    this.$('#btn-hit-next').addEventListener('click', () => this.stepSearchHit(1));
+    this.$('#btn-hit-clear').addEventListener('click', () => {
+      playerController.setSearchHighlightQuery('');
+    });
+
+    window.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (!this.exportMenuOpen) return;
+        const path = e.composedPath();
+        if (!path.includes(this.exportBtn) && !path.includes(this.exportMenuEl)) {
+          this.exportMenuOpen = false;
+          this.syncExportMenu();
+        }
+      },
+      { signal: this.signal },
+    );
+
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Escape' && this.exportMenuOpen) {
+          this.exportMenuOpen = false;
+          this.syncExportMenu();
+          this.exportBtn.focus();
+        }
+      },
+      { signal: this.signal },
+    );
 
     this.streamEl.addEventListener('click', (e) => {
       const target = e.target as HTMLElement | null;
       if (!target) return;
+
+      const quoteBtn = target.closest<HTMLButtonElement>('[data-turn-quote]');
+      if (quoteBtn) {
+        const blk = this.turnBlocks.get(Number(quoteBtn.dataset.turnQuote));
+        if (blk) {
+          void this.copyTurnQuote(blk, quoteBtn);
+        }
+        return;
+      }
 
       const inBtn = target.closest<HTMLButtonElement>('[data-turn-in]');
       if (inBtn) {
@@ -134,6 +242,9 @@ export class OtrTranscript extends OtrElement {
 
       const segEl = target.closest<HTMLElement>('.tx-seg');
       if (segEl) {
+        // Don't hijack drag-selection when the user is selecting quote text.
+        const sel = window.getSelection?.()?.toString().trim() || '';
+        if (sel.length > 0) return;
         const item = this.segmentById.get(Number(segEl.dataset.segId));
         if (item) this.seekWithoutAutoScroll(item.startMs);
       }
@@ -167,6 +278,164 @@ export class OtrTranscript extends OtrElement {
       window.cancelAnimationFrame(this.trimRafId);
       this.trimRafId = null;
     }
+  }
+
+  private syncExportMenu(): void {
+    this.exportMenuEl.classList.toggle('open', this.exportMenuOpen);
+    this.exportBtn.classList.toggle('active', this.exportMenuOpen);
+    this.exportBtn.setAttribute('aria-expanded', String(this.exportMenuOpen));
+  }
+
+  private populateExportScopes(): void {
+    const tl = playerController.timeline;
+    const prevVal = this.exportScopeSelect.value;
+    const opts: { value: string; label: string }[] = [{ value: 'day', label: 'Full day' }];
+
+    if (
+      playerController.trimEnabled &&
+      playerController.trimStartMs != null &&
+      playerController.trimEndMs != null &&
+      tl
+    ) {
+      const s = formatClock(playerController.trimStartMs, tl.timezone, true);
+      const e = formatClock(playerController.trimEndMs, tl.timezone, true);
+      opts.push({ value: 'trim', label: `Trim window (${s}–${e})` });
+    }
+
+    if (tl && tl.show_blocks.length > 0) {
+      tl.show_blocks.forEach((b, idx) => {
+        const s = formatClock(Date.parse(b.started_at_utc), tl.timezone, false);
+        const e = formatClock(Date.parse(b.ended_at_utc), tl.timezone, false);
+        opts.push({ value: `show:${idx}`, label: `Show: ${b.show_name} (${s}–${e})` });
+      });
+    }
+
+    this.exportScopeSelect.innerHTML = opts
+      .map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`)
+      .join('');
+    if (opts.some((o) => o.value === prevVal)) {
+      this.exportScopeSelect.value = prevVal;
+    } else if (playerController.trimEnabled) {
+      this.exportScopeSelect.value = 'trim';
+    }
+  }
+
+  private triggerExport(format: 'txt' | 'md' | 'srt' | 'vtt'): void {
+    const tl = playerController.timeline;
+    if (!tl) return;
+    const scope = this.exportScopeSelect.value || 'day';
+
+    let url: string;
+    if (
+      scope === 'trim' &&
+      playerController.trimStartMs != null &&
+      playerController.trimEndMs != null
+    ) {
+      url = buildTranscriptExportURL({
+        station: tl.station.id,
+        format,
+        startMs: playerController.trimStartMs,
+        endMs: playerController.trimEndMs,
+      });
+    } else if (scope.startsWith('show:')) {
+      const idx = Number(scope.slice(5));
+      const blk = tl.show_blocks[idx];
+      if (!blk) return;
+      url = buildTranscriptExportURL({
+        station: tl.station.id,
+        format,
+        startMs: Date.parse(blk.started_at_utc),
+        endMs: Date.parse(blk.ended_at_utc),
+      });
+    } else {
+      url = buildTranscriptExportURL({
+        station: tl.station.id,
+        format,
+        date: tl.date,
+      });
+    }
+
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = '';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    playerController.setNotice(`Exporting transcript (.${format})…`);
+  }
+
+  private async copyTurnQuote(
+    blk: Extract<TranscriptBlock, { kind: 'turn' }>,
+    btn: HTMLButtonElement,
+  ): Promise<void> {
+    const tl = playerController.timeline;
+    if (!tl) return;
+
+    // Prefer highlighted text inside this turn if the user selected a specific phrase.
+    let quoteText = '';
+    const turnEl = btn.closest('.tx-turn');
+    const shadowSel = (
+      this.root as ShadowRoot & { getSelection?: () => Selection | null }
+    ).getSelection?.();
+    const sel = shadowSel || window.getSelection?.();
+    if (sel && sel.rangeCount > 0 && turnEl) {
+      const raw = sel.toString().trim();
+      if (raw && turnEl.contains(sel.anchorNode) && turnEl.contains(sel.focusNode)) {
+        quoteText = raw;
+      }
+    }
+    if (!quoteText) {
+      quoteText = blk.segments.map((s) => s.displayText).join(' ');
+    }
+
+    const showName = blk.segments.find((s) => s.item.seg.show_name)?.item.seg.show_name || '';
+    const ok = await playerController.copyQuoteText({
+      quote: quoteText,
+      stationId: tl.station.id,
+      stationName: tl.station.name,
+      showName,
+      timestampMs: blk.startMs,
+      timezone: tl.timezone,
+    });
+    if (ok) {
+      btn.classList.add('copied');
+      btn.innerHTML = iconCheck;
+      window.setTimeout(() => {
+        btn.classList.remove('copied');
+        btn.innerHTML = iconQuote;
+      }, 1400);
+    }
+  }
+
+  private stepSearchHit(delta: number): void {
+    if (this.searchMatchedSegs.length === 0) return;
+    if (this.searchHitCursor < 0) {
+      this.searchHitCursor = delta > 0 ? 0 : this.searchMatchedSegs.length - 1;
+    } else {
+      this.searchHitCursor =
+        (this.searchHitCursor + delta + this.searchMatchedSegs.length) %
+        this.searchMatchedSegs.length;
+    }
+    const target = this.searchMatchedSegs[this.searchHitCursor];
+    if (target) {
+      playerController.seek(target.startMs, true, { locate: true });
+      this.syncSearchBanner();
+    }
+  }
+
+  private syncSearchBanner(): void {
+    const q = playerController.searchHighlightQuery.trim();
+    if (!q || playerController.transcriptFilter.trim()) {
+      this.searchBannerEl.classList.add('hidden');
+      return;
+    }
+    this.searchBannerEl.classList.remove('hidden');
+    const count = this.searchMatchedSegs.length;
+    const pos = this.searchHitCursor >= 0 ? ` (${this.searchHitCursor + 1}/${count})` : '';
+    this.searchBannerTextEl.textContent =
+      count > 0
+        ? `${count} match${count === 1 ? '' : 'es'} on this day for "${q}"${pos} — markers shown on timeline`
+        : `No matches on this day for "${q}"`;
   }
 
   private seekWithoutAutoScroll(ms: number): void {
@@ -217,6 +486,8 @@ export class OtrTranscript extends OtrElement {
     this.segElById.clear();
     this.inTrimSegIds.clear();
     this.visibleSegments = [];
+    this.searchMatchedSegs = [];
+    this.searchHitCursor = -1;
     this.maxSegDurationMs = 0;
     this.turnBlocks.clear();
     this.highlightedSegId = null;
@@ -226,12 +497,14 @@ export class OtrTranscript extends OtrElement {
       playerController.transcriptStatus === 'idle'
     ) {
       this.countsEl.textContent = '';
+      this.searchBannerEl.classList.add('hidden');
       this.streamEl.innerHTML = `<div class="tx-empty">Loading transcript…</div>`;
       return;
     }
 
     if (playerController.transcriptStatus === 'error') {
       this.countsEl.textContent = '';
+      this.searchBannerEl.classList.add('hidden');
       this.streamEl.innerHTML = `<div class="tx-empty">Transcript unavailable: ${esc(playerController.transcriptError)}</div>`;
       return;
     }
@@ -239,15 +512,27 @@ export class OtrTranscript extends OtrElement {
     const allSegments = playerController.segments;
     if (allSegments.length === 0) {
       this.countsEl.textContent = '0 segments';
+      this.searchBannerEl.classList.add('hidden');
       this.streamEl.innerHTML = `<div class="tx-empty">No transcript available for this day yet. Pending chunks are transcribed automatically in the background.</div>`;
       return;
     }
 
     const rawFilter = playerController.transcriptFilter.trim();
     const filterNorm = foldAccentLower(rawFilter);
+    const searchHighlight = rawFilter ? '' : playerController.searchHighlightQuery.trim();
     const visible = filterNorm
       ? allSegments.filter((s) => s.normText.includes(filterNorm))
       : allSegments;
+
+    if (searchHighlight) {
+      const tokens = foldAccentLower(searchHighlight).split(/\s+/).filter(Boolean);
+      if (tokens.length > 0) {
+        this.searchMatchedSegs = allSegments.filter((s) =>
+          tokens.every((tok) => s.normText.includes(tok)),
+        );
+      }
+    }
+    this.syncSearchBanner();
 
     if (visible.length === 0) {
       this.countsEl.textContent = `0 / ${allSegments.length} segments`;
@@ -277,6 +562,7 @@ export class OtrTranscript extends OtrElement {
     const trimStart = playerController.trimStartMs ?? 0;
     const trimEnd = playerController.trimEndMs ?? 0;
     this.lastTrimKey = trimActive ? `${trimStart}:${trimEnd}` : 'off';
+    const highlightQuery = rawFilter || searchHighlight;
 
     const htmlParts: string[] = [];
     for (const blk of blocks) {
@@ -329,7 +615,9 @@ export class OtrTranscript extends OtrElement {
             i === 0 && blk.hasDialogueDash
               ? `<span class="tx-dash" aria-hidden="true">—</span>`
               : '';
-          const body = rawFilter ? highlightText(seg.displayText, rawFilter) : esc(seg.displayText);
+          const body = highlightQuery
+            ? highlightText(seg.displayText, highlightQuery)
+            : esc(seg.displayText);
           return `${dashPrefix}<span class="${cls}" data-seg-id="${seg.item.seg.id}" title="${esc(tsLabel)} — Click to play">${body}</span>`;
         })
         .join(' ');
@@ -345,6 +633,7 @@ export class OtrTranscript extends OtrElement {
             <span class="tx-turn-actions">
               <button type="button" class="tx-chip" data-turn-in="${blk.turnIdx}" title="Set clip start to this turn">In</button>
               <button type="button" class="tx-chip" data-turn-out="${blk.turnIdx}" title="Set clip end to this turn">Out</button>
+              <button type="button" class="tx-chip quote" data-turn-quote="${blk.turnIdx}" title="Copy quote + deep link" aria-label="Copy quote">${iconQuote}</button>
             </span>
           </div>
           <p class="tx-prose">${proseHtml}</p>
@@ -445,7 +734,6 @@ export class OtrTranscript extends OtrElement {
       return;
     }
 
-    // Binary search for the earliest segment whose endMs can overlap trimStart.
     const minCandidateStart = trimStart - this.maxSegDurationMs;
     let lo = 0;
     let hi = this.visibleSegments.length;

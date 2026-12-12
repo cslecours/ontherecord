@@ -43,6 +43,29 @@
   border-radius: var(--radius-lg);
   overflow: hidden;
 }
+.markers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: var(--z-hover);
+}
+.hit-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  transform: translateX(-50%);
+  background: var(--color-status-warning);
+  border-radius: var(--radius-2xs);
+  pointer-events: auto;
+  cursor: pointer;
+  opacity: 0.9;
+  transition: transform var(--duration-fast);
+}
+.hit-marker:hover {
+  transform: translateX(-50%) scaleX(1.6);
+  opacity: 1;
+}
 .seg {
   position: absolute;
   top: 8px;

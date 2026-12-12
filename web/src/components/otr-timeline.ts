@@ -1,6 +1,7 @@
 import type { ShowBlock, TimelineChunk } from '../api';
 import { emit } from '../dom';
 import { formatClock } from '../lib/format';
+import type { TimelineMarker } from '../player-controller';
 import { createSheet } from '../shared-styles';
 import timelineCSS from './otr-timeline.css?inline';
 
@@ -10,6 +11,7 @@ export interface TimelineState {
   dayEndMs: number;
   chunks: TimelineChunk[];
   showBlocks: ShowBlock[];
+  markers: TimelineMarker[];
   playheadMs: number | null;
   zoomed: boolean;
   trimEnabled: boolean;
@@ -51,6 +53,7 @@ export class OtrTimeline extends HTMLElement {
     dayEndMs: 86_400_000,
     chunks: [],
     showBlocks: [],
+    markers: [],
     playheadMs: null,
     zoomed: true,
     trimEnabled: false,
@@ -64,6 +67,7 @@ export class OtrTimeline extends HTMLElement {
 
   private trackEl!: HTMLDivElement;
   private segmentsEl!: HTMLDivElement;
+  private markersEl!: HTMLDivElement;
   private ticksEl!: HTMLDivElement;
   private playheadEl!: HTMLDivElement;
   private hoverLineEl!: HTMLDivElement;
@@ -94,6 +98,7 @@ export class OtrTimeline extends HTMLElement {
           aria-valuetext="No time selected"
         >
           <div class="segments"></div>
+          <div class="markers"></div>
           <div class="hover-line"></div>
           <div class="trim-box">
             <div class="trim-handle trim-left" role="slider" tabindex="0" aria-label="Clip start" title="Drag clip start"></div>
@@ -107,6 +112,7 @@ export class OtrTimeline extends HTMLElement {
 
     this.trackEl = this.root.querySelector('.track')!;
     this.segmentsEl = this.root.querySelector('.segments')!;
+    this.markersEl = this.root.querySelector('.markers')!;
     this.ticksEl = this.root.querySelector('.ticks')!;
     this.playheadEl = this.root.querySelector('.playhead')!;
     this.hoverLineEl = this.root.querySelector('.hover-line')!;
@@ -121,6 +127,7 @@ export class OtrTimeline extends HTMLElement {
   public setState(next: Partial<TimelineState>): void {
     const prevChunks = this.state.chunks;
     const prevShowBlocks = this.state.showBlocks;
+    const prevMarkers = this.state.markers;
     const prevZoomed = this.state.zoomed;
     const prevStart = this.state.dayStartMs;
     const prevEnd = this.state.dayEndMs;
@@ -164,6 +171,10 @@ export class OtrTimeline extends HTMLElement {
 
     if (windowChanged || showsChanged || this.state.timezone !== prevTz) {
       this.renderTrack();
+    }
+
+    if (windowChanged || this.state.markers !== prevMarkers || this.state.timezone !== prevTz) {
+      this.renderMarkers();
     }
 
     if (windowChanged || this.state.playheadMs !== prevPlayhead) {
@@ -291,6 +302,37 @@ export class OtrTimeline extends HTMLElement {
     this.trackEl.setAttribute('aria-valuemax', String(Math.round(end)));
   }
 
+  private renderMarkers(): void {
+    const markers = this.state.markers;
+    if (!markers || markers.length === 0) {
+      this.markersEl.replaceChildren();
+      return;
+    }
+    const { start, end } = this.cachedWindow;
+    const spanMs = end - start;
+    if (spanMs <= 0) {
+      this.markersEl.replaceChildren();
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    let lastPct = -10;
+    for (const m of markers) {
+      if (m.ms < start || m.ms > end) continue;
+      const pct = ((m.ms - start) / spanMs) * 100;
+      if (pct - lastPct < 0.35) continue;
+      lastPct = pct;
+      const pin = document.createElement('div');
+      pin.className = 'hit-marker';
+      pin.style.left = `${pct}%`;
+      pin.dataset.markerMs = String(m.ms);
+      const clk = formatClock(m.ms, this.state.timezone, true);
+      pin.title = m.label ? `${clk} · ${m.label}` : clk;
+      frag.appendChild(pin);
+    }
+    this.markersEl.replaceChildren(frag);
+  }
+
   private renderPlayhead(): void {
     if (this.state.playheadMs == null) {
       this.playheadEl.style.display = 'none';
@@ -351,6 +393,13 @@ export class OtrTimeline extends HTMLElement {
     this.trimRightEl.addEventListener('pointerdown', (e) => startDrag('trim-end', e));
     this.trimBoxEl.addEventListener('pointerdown', (e) => {
       if (e.target === this.trimBoxEl) startDrag('trim-move', e);
+    });
+    this.markersEl.addEventListener('pointerdown', (e) => {
+      const pin = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-marker-ms]');
+      if (!pin) return;
+      e.stopPropagation();
+      e.preventDefault();
+      this.emitSeek(Number(pin.dataset.markerMs));
     });
     this.trackEl.addEventListener('pointerdown', (e) => startDrag('seek', e));
 

@@ -1,9 +1,17 @@
-import { fetchSearch, fetchStatus, type SearchHit, type StationView } from '../api';
+import {
+  fetchSearch,
+  fetchStatus,
+  type SearchHit,
+  type SearchTimelineBucket,
+  type StationView,
+} from '../api';
 import { esc, navigateTo, sanitizeHeadline } from '../dom';
-import { iconPlay, iconSearch } from '../icons';
+import { iconPlay, iconQuote, iconSearch } from '../icons';
+import { computeDatePreset, type DatePreset, detectDatePreset } from '../lib/editorial';
 import { OtrElement } from '../lib/element';
 import { formatClock, formatDateISO } from '../lib/format';
 import { isAbortError } from '../lib/http';
+import { playerController } from '../player-controller';
 import { createSheet, sharedStyles } from '../shared-styles';
 import searchCSS from './otr-search.css?inline';
 
@@ -16,6 +24,9 @@ export class OtrSearch extends OtrElement {
   private stationNames = new Map<string, string>();
   private timezone = 'UTC';
   private hits: SearchHit[] = [];
+  private totalMatches = 0;
+  private timelineBuckets: SearchTimelineBucket[] = [];
+  private bucketInterval: 'hour' | 'day' = 'day';
   private expandedTerms: string[] = [];
   private lastQuery = '';
   private offset = 0;
@@ -24,11 +35,14 @@ export class OtrSearch extends OtrElement {
 
   private qInput!: HTMLInputElement;
   private stationSelect!: HTMLSelectElement;
+  private showSelect!: HTMLSelectElement;
   private fromInput!: HTMLInputElement;
   private toInput!: HTMLInputElement;
+  private presetBtns: HTMLButtonElement[] = [];
   private aliasBarEl!: HTMLElement;
   private errEl!: HTMLElement;
   private summaryEl!: HTMLElement;
+  private timelineEl!: HTMLElement;
   private resultsEl!: HTMLElement;
   private pagerEl!: HTMLElement;
 
@@ -44,16 +58,27 @@ export class OtrSearch extends OtrElement {
           <form class="search-form" id="search-form">
             <input type="search" id="q" class="q-input" placeholder="Person name, quote, or keyword…" autocomplete="off" />
             <select id="station" title="Filter by station"><option value="">All stations</option></select>
+            <select id="show" title="Filter by show"><option value="">All shows</option></select>
             <input type="date" id="from" title="From date" />
             <input type="date" id="to" title="To date" />
             <button type="submit" class="btn primary">${iconSearch} Search</button>
           </form>
+          <div class="preset-row">
+            <div class="preset-group" role="group" aria-label="Quick date presets">
+              <button type="button" class="preset-btn" data-preset="today">Today</button>
+              <button type="button" class="preset-btn" data-preset="7d">7d</button>
+              <button type="button" class="preset-btn" data-preset="30d">30d</button>
+              <button type="button" class="preset-btn active" data-preset="all">All</button>
+            </div>
+            <span class="meta" id="tz-hint"></span>
+          </div>
           <div id="alias-bar" class="alias-bar hidden" aria-live="polite"></div>
           <div id="search-error" class="err" style="margin-top:0.5rem;" role="status" aria-live="polite"></div>
         </section>
 
         <section class="card">
           <div id="summary" class="summary"></div>
+          <div id="hit-timeline" class="hit-timeline hidden"></div>
           <div id="results" class="hits"></div>
           <div id="pager" class="pager"></div>
         </section>
@@ -62,11 +87,14 @@ export class OtrSearch extends OtrElement {
 
     this.qInput = this.$<HTMLInputElement>('#q');
     this.stationSelect = this.$<HTMLSelectElement>('#station');
+    this.showSelect = this.$<HTMLSelectElement>('#show');
     this.fromInput = this.$<HTMLInputElement>('#from');
     this.toInput = this.$<HTMLInputElement>('#to');
+    this.presetBtns = this.$all<HTMLButtonElement>('[data-preset]');
     this.aliasBarEl = this.$('#alias-bar');
     this.errEl = this.$('#search-error');
     this.summaryEl = this.$('#summary');
+    this.timelineEl = this.$('#hit-timeline');
     this.resultsEl = this.$('#results');
     this.pagerEl = this.$('#pager');
   }
@@ -77,9 +105,49 @@ export class OtrSearch extends OtrElement {
       void this.runSearch(false);
     });
 
+    this.stationSelect.addEventListener('change', () => {
+      this.populateShowOptions('');
+      if (this.qInput.value.trim()) {
+        void this.runSearch(false);
+      }
+    });
+
+    this.showSelect.addEventListener('change', () => {
+      if (this.qInput.value.trim()) {
+        void this.runSearch(false);
+      }
+    });
+
+    const onDateManual = () => this.syncPresetHighlight();
+    this.fromInput.addEventListener('change', onDateManual);
+    this.toInput.addEventListener('change', onDateManual);
+
     this.root.addEventListener('click', (e) => {
       const target = e.target as HTMLElement | null;
       if (!target) return;
+
+      const presetBtn = target.closest<HTMLButtonElement>('[data-preset]');
+      if (presetBtn) {
+        const preset = presetBtn.dataset.preset as DatePreset;
+        const { from, to } = computeDatePreset(preset, this.timezone);
+        this.fromInput.value = from;
+        this.toInput.value = to;
+        this.syncPresetHighlight();
+        if (this.qInput.value.trim()) {
+          void this.runSearch(false);
+        }
+        return;
+      }
+
+      const barBtn = target.closest<HTMLButtonElement>('[data-bucket-date]');
+      if (barBtn) {
+        const day = barBtn.dataset.bucketDate!;
+        this.fromInput.value = day;
+        this.toInput.value = day;
+        this.syncPresetHighlight();
+        void this.runSearch(false);
+        return;
+      }
 
       const playBtn = target.closest<HTMLButtonElement>('[data-play-idx]');
       if (playBtn) {
@@ -93,7 +161,26 @@ export class OtrSearch extends OtrElement {
           date: dateStr,
           at: new Date(jumpMs).toISOString(),
         });
+        if (this.lastQuery) {
+          params.set('q', this.lastQuery);
+        }
         navigateTo(this, `/listen?${params.toString()}`);
+        return;
+      }
+
+      const quoteBtn = target.closest<HTMLButtonElement>('[data-quote-idx]');
+      if (quoteBtn) {
+        const hit = this.hits[Number(quoteBtn.dataset.quoteIdx)];
+        if (!hit) return;
+        const stName = this.stationNames.get(hit.station_id) || hit.station_id;
+        void playerController.copyQuoteText({
+          quote: hit.text,
+          stationId: hit.station_id,
+          stationName: stName,
+          showName: hit.show_name,
+          timestampMs: Date.parse(hit.started_at_utc),
+          timezone: this.timezone,
+        });
         return;
       }
 
@@ -116,6 +203,7 @@ export class OtrSearch extends OtrElement {
     this.fromInput.value = p.get('from') || '';
     this.toInput.value = p.get('to') || '';
     this.stationSelect.dataset.pending = p.get('station') || '';
+    this.showSelect.dataset.pending = p.get('show') || '';
   }
 
   private async init(): Promise<void> {
@@ -128,18 +216,21 @@ export class OtrSearch extends OtrElement {
       this.stationNames.clear();
       for (const s of this.stations) this.stationNames.set(s.ID, s.Name);
 
-      const pending = this.stationSelect.dataset.pending || '';
+      const pendingStation = this.stationSelect.dataset.pending || '';
+      const pendingShow = this.showSelect.dataset.pending || '';
       this.stationSelect.innerHTML =
         `<option value="">All stations</option>` +
         this.stations
           .map(
             (s) =>
-              `<option value="${esc(s.ID)}" ${s.ID === pending ? 'selected' : ''}>${esc(s.Name)}</option>`,
+              `<option value="${esc(s.ID)}" ${s.ID === pendingStation ? 'selected' : ''}>${esc(s.Name)}</option>`,
           )
           .join('');
+      this.populateShowOptions(pendingShow);
+      this.$('#tz-hint').textContent = this.timezone;
+      this.syncPresetHighlight();
     } catch (err) {
       if (signal.aborted || isAbortError(err)) return;
-      // Station filter remains usable with "All stations" even if /api/status fails briefly.
     }
 
     if (this.qInput.value.trim()) {
@@ -147,14 +238,61 @@ export class OtrSearch extends OtrElement {
     }
   }
 
+  private populateShowOptions(selectedShow: string): void {
+    const selectedStation = this.stationSelect.value;
+    if (selectedStation) {
+      const st = this.stations.find((s) => s.ID === selectedStation);
+      const shows = st?.Shows || [];
+      this.showSelect.innerHTML =
+        `<option value="">All shows</option>` +
+        shows
+          .map(
+            (sh) =>
+              `<option value="${esc(sh.id)}" ${sh.id === selectedShow ? 'selected' : ''}>${esc(sh.name)}</option>`,
+          )
+          .join('');
+      return;
+    }
+
+    // All stations selected: group shows by station, preserving unique show IDs.
+    const seen = new Set<string>();
+    const groups: string[] = [];
+    for (const st of this.stations) {
+      const shows = (st.Shows || []).filter((sh) => {
+        if (seen.has(sh.id)) return false;
+        seen.add(sh.id);
+        return true;
+      });
+      if (shows.length === 0) continue;
+      groups.push(
+        `<optgroup label="${esc(st.Name)}">${shows
+          .map(
+            (sh) =>
+              `<option value="${esc(sh.id)}" ${sh.id === selectedShow ? 'selected' : ''}>${esc(sh.name)}</option>`,
+          )
+          .join('')}</optgroup>`,
+      );
+    }
+    this.showSelect.innerHTML = `<option value="">All shows</option>${groups.join('')}`;
+  }
+
+  private syncPresetHighlight(): void {
+    const active = detectDatePreset(this.fromInput.value, this.toInput.value, this.timezone);
+    for (const btn of this.presetBtns) {
+      btn.classList.toggle('active', btn.dataset.preset === active);
+    }
+  }
+
   private syncURL(): void {
     const q = this.qInput.value.trim();
     const station = this.stationSelect.value;
+    const show = this.showSelect.value;
     const from = this.fromInput.value;
     const to = this.toInput.value;
     const params = new URLSearchParams();
     if (q) params.set('q', q);
     if (station) params.set('station', station);
+    if (show) params.set('show', show);
     if (from) params.set('from', from);
     if (to) params.set('to', to);
     const qs = params.toString();
@@ -164,12 +302,15 @@ export class OtrSearch extends OtrElement {
   private async runSearch(append: boolean): Promise<void> {
     const q = this.qInput.value.trim();
     const station = this.stationSelect.value;
+    const show = this.showSelect.value;
     const from = this.fromInput.value;
     const to = this.toInput.value;
     this.errEl.textContent = '';
 
     if (!q) {
       this.hits = [];
+      this.totalMatches = 0;
+      this.timelineBuckets = [];
       this.expandedTerms = [];
       this.lastQuery = '';
       this.hasMore = false;
@@ -181,6 +322,8 @@ export class OtrSearch extends OtrElement {
     if (!append) {
       this.offset = 0;
       this.hits = [];
+      this.totalMatches = 0;
+      this.timelineBuckets = [];
       this.expandedTerms = [];
       this.syncURL();
     }
@@ -195,6 +338,7 @@ export class OtrSearch extends OtrElement {
         {
           q,
           station: station || undefined,
+          show: show || undefined,
           from: from || undefined,
           to: to || undefined,
           limit: PAGE_SIZE,
@@ -206,8 +350,13 @@ export class OtrSearch extends OtrElement {
       this.timezone = res.timezone || this.timezone;
       this.expandedTerms = res.expanded_terms || [];
       this.hits = append ? [...this.hits, ...res.hits] : res.hits;
-      this.hasMore = res.hits.length === PAGE_SIZE;
+      this.totalMatches = typeof res.total === 'number' ? res.total : this.hits.length;
+      if (!append) {
+        this.timelineBuckets = res.timeline || [];
+        this.bucketInterval = res.bucket_interval || 'day';
+      }
       this.offset += res.hits.length;
+      this.hasMore = this.hits.length < this.totalMatches && res.hits.length > 0;
     } catch (err) {
       if (signal.aborted || isAbortError(err)) return;
       this.errEl.textContent = `Search error: ${(err as Error).message}`;
@@ -217,6 +366,54 @@ export class OtrSearch extends OtrElement {
         this.renderResults();
       }
     }
+  }
+
+  private renderTimelineStrip(): void {
+    if (!this.lastQuery || this.timelineBuckets.length === 0) {
+      this.timelineEl.classList.add('hidden');
+      this.timelineEl.innerHTML = '';
+      return;
+    }
+
+    const maxCount = Math.max(1, ...this.timelineBuckets.map((b) => b.count));
+    const isHourly = this.bucketInterval === 'hour';
+    const firstMs = Date.parse(this.timelineBuckets[0].start_utc);
+    const lastMs = Date.parse(this.timelineBuckets[this.timelineBuckets.length - 1].start_utc);
+
+    const firstLabel = isHourly
+      ? formatClock(firstMs, this.timezone, false)
+      : formatDateISO(firstMs, this.timezone);
+    const lastLabel = isHourly
+      ? formatClock(lastMs, this.timezone, false)
+      : formatDateISO(lastMs, this.timezone);
+
+    const barsHtml = this.timelineBuckets
+      .map((b) => {
+        const ms = Date.parse(b.start_utc);
+        const dayISO = formatDateISO(ms, this.timezone);
+        const label = isHourly ? `${dayISO} ${formatClock(ms, this.timezone, false)}` : dayISO;
+        const pct = Math.max(10, Math.round((b.count / maxCount) * 100));
+        const tip = `${label} — ${b.count} match${b.count === 1 ? '' : 'es'}${isHourly ? '' : ' (click to filter day)'}`;
+        return `
+          <button type="button" class="hit-bar-btn" data-bucket-date="${esc(dayISO)}" title="${esc(tip)}" aria-label="${esc(tip)}">
+            <span class="hit-bar-fill" style="height:${pct}%"></span>
+          </button>
+        `;
+      })
+      .join('');
+
+    this.timelineEl.classList.remove('hidden');
+    this.timelineEl.innerHTML = `
+      <div class="hit-timeline-head">
+        <span>Timeline hit distribution (${isHourly ? 'hourly' : 'daily'})</span>
+        <span>Peak: ${maxCount} match${maxCount === 1 ? '' : 'es'}</span>
+      </div>
+      <div class="hit-bars">${barsHtml}</div>
+      <div class="hit-timeline-axis">
+        <span>${esc(firstLabel)}</span>
+        <span>${esc(lastLabel)}</span>
+      </div>
+    `;
   }
 
   private renderResults(): void {
@@ -232,6 +429,7 @@ export class OtrSearch extends OtrElement {
 
     if (this.loading && this.hits.length === 0) {
       this.summaryEl.textContent = `Searching for "${this.lastQuery}"…`;
+      this.timelineEl.classList.add('hidden');
       this.resultsEl.innerHTML = '';
       this.pagerEl.innerHTML = '';
       return;
@@ -239,17 +437,24 @@ export class OtrSearch extends OtrElement {
 
     if (!this.lastQuery) {
       this.summaryEl.textContent = '';
+      this.timelineEl.classList.add('hidden');
       this.resultsEl.innerHTML = `
         <div class="empty">
           Search across transcribed broadcasts by person name, topic, or quote.<br>
-          <span class="meta">Accent-insensitive full-text + fuzzy name matching (handles slight spelling variations).</span>
+          <span class="meta">Accent-insensitive full-text + fuzzy name matching with ±1 surrounding context.</span>
         </div>
       `;
       this.pagerEl.innerHTML = '';
       return;
     }
 
-    this.summaryEl.textContent = `${this.hits.length}${this.hasMore ? '+' : ''} match${this.hits.length === 1 ? '' : 'es'} for "${this.lastQuery}" (${this.timezone})`;
+    const total = this.totalMatches;
+    const countText =
+      total > this.hits.length
+        ? `Showing ${this.hits.length.toLocaleString()} of ${total.toLocaleString()} matches`
+        : `${total.toLocaleString()} match${total === 1 ? '' : 'es'}`;
+    this.summaryEl.textContent = `${countText} for "${this.lastQuery}" (${this.timezone})`;
+    this.renderTimelineStrip();
 
     if (this.hits.length === 0) {
       this.resultsEl.innerHTML = `<div class="empty">No matching transcript segments found. Try broadening the date range or removing a filter.</div>`;
@@ -263,6 +468,12 @@ export class OtrSearch extends OtrElement {
         const dateStr = formatDateISO(startMs, this.timezone);
         const clockStr = formatClock(startMs, this.timezone, true);
         const stName = this.stationNames.get(h.station_id) || h.station_id;
+        const prevHtml = h.prev_segment
+          ? `<div class="hit-ctx">… ${esc(h.prev_segment.text)}</div>`
+          : '';
+        const nextHtml = h.next_segment
+          ? `<div class="hit-ctx">${esc(h.next_segment.text)} …</div>`
+          : '';
         return `
           <article class="hit">
             <div class="hit-head">
@@ -271,16 +482,23 @@ export class OtrSearch extends OtrElement {
                 ${h.show_name ? `<span class="hit-show">${esc(h.show_name)}</span>` : ''}
                 <span class="hit-time">${esc(dateStr)} ${esc(clockStr)}</span>
               </div>
-              <button type="button" class="btn sm primary" data-play-idx="${idx}">${iconPlay} Play here</button>
+              <div class="group">
+                <button type="button" class="btn sm" data-quote-idx="${idx}" title="Copy quote + deep link">${iconQuote} Quote</button>
+                <button type="button" class="btn sm primary" data-play-idx="${idx}">${iconPlay} Play here</button>
+              </div>
             </div>
-            <div class="hit-text">${h.headline ? sanitizeHeadline(h.headline) : esc(h.text)}</div>
+            <div class="hit-body">
+              ${prevHtml}
+              <div class="hit-text">${h.headline ? sanitizeHeadline(h.headline) : esc(h.text)}</div>
+              ${nextHtml}
+            </div>
           </article>
         `;
       })
       .join('');
 
     this.pagerEl.innerHTML = this.hasMore
-      ? `<button type="button" class="btn" id="btn-more" ${this.loading ? 'disabled' : ''}>${this.loading ? 'Loading…' : 'Load more results'}</button>`
+      ? `<button type="button" class="btn" id="btn-more" ${this.loading ? 'disabled' : ''}>${this.loading ? 'Loading…' : `Load more (${(total - this.hits.length).toLocaleString()} remaining)`}</button>`
       : '';
   }
 }

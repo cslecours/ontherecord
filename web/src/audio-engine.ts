@@ -1,7 +1,12 @@
 import type { TimelineChunk } from './api';
 import { formatClock } from './lib/format';
 
+export type PlaybackMode = 'dvr' | 'live';
+export type LiveState = 'idle' | 'connecting' | 'playing' | 'reconnecting' | 'error';
+
 export interface PlaybackSnapshot {
+  mode: PlaybackMode;
+  liveState: LiveState;
   playing: boolean;
   previewing: boolean;
   playheadMs: number | null;
@@ -57,7 +62,15 @@ export function describeMediaError(
 export class AudioDvrEngine extends EventTarget {
   private audioA = new Audio();
   private audioB = new Audio();
+  private liveAudio = new Audio();
   private activeSlot: 'A' | 'B' = 'A';
+
+  private mode: PlaybackMode = 'dvr';
+  private liveState: LiveState = 'idle';
+  private liveStreamURL = '';
+  private liveReconnectAttempts = 0;
+  private liveReconnectTimer: number | null = null;
+  private lastLiveClockTickSec = 0;
 
   private chunks: IndexedChunk[] = [];
   private timezone = 'UTC';
@@ -74,8 +87,10 @@ export class AudioDvrEngine extends EventTarget {
     super();
     this.audioA.preload = 'auto';
     this.audioB.preload = 'auto';
+    this.liveAudio.preload = 'none';
     this.bindSlot(this.audioA, 'A');
     this.bindSlot(this.audioB, 'B');
+    this.bindLiveAudio();
   }
 
   public startTicker(): void {
@@ -86,12 +101,14 @@ export class AudioDvrEngine extends EventTarget {
 
   public destroy(): void {
     this.cancelPendingSeek();
+    this.clearLiveReconnect();
     if (this.tickTimer != null) {
       window.clearInterval(this.tickTimer);
       this.tickTimer = null;
     }
     this.audioA.pause();
     this.audioB.pause();
+    this.disconnectLiveAudio();
   }
 
   private cancelPendingSeek(): void {
@@ -108,21 +125,164 @@ export class AudioDvrEngine extends EventTarget {
   }
 
   public getSnapshot(): PlaybackSnapshot {
+    const isLive = this.mode === 'live';
     return {
-      playing: !this.active.paused,
-      previewing: this.previewEndMs != null && !this.active.paused,
-      playheadMs: this.playheadMs,
-      chunkIdx: this.currentIdx,
-      currentChunk: this.currentIdx >= 0 ? (this.chunks[this.currentIdx]?.chunk ?? null) : null,
+      mode: this.mode,
+      liveState: this.liveState,
+      playing: isLive
+        ? this.liveState === 'playing' ||
+          this.liveState === 'connecting' ||
+          this.liveState === 'reconnecting'
+        : !this.active.paused,
+      previewing: !isLive && this.previewEndMs != null && !this.active.paused,
+      playheadMs: isLive ? Date.now() : this.playheadMs,
+      chunkIdx: isLive ? -1 : this.currentIdx,
+      currentChunk:
+        !isLive && this.currentIdx >= 0 ? (this.chunks[this.currentIdx]?.chunk ?? null) : null,
       playbackRate: this.playbackRate,
       notice: this.notice,
     };
   }
 
-  public loadChunks(chunks: TimelineChunk[], timezone: string): void {
+  public startLive(streamURL: string, noticeMsg = ''): void {
+    this.cancelPendingSeek();
+    this.clearLiveReconnect();
+    this.active.pause();
+    this.standby.pause();
+    this.previewEndMs = null;
+
+    this.mode = 'live';
+    this.liveStreamURL = streamURL;
+    this.liveReconnectAttempts = 0;
+    this.liveState = 'connecting';
+    this.notice = noticeMsg;
+    this.openLiveConnection(streamURL);
+    this.emitChange();
+  }
+
+  public stopLive(returnToDvr = true): void {
+    this.clearLiveReconnect();
+    this.disconnectLiveAudio();
+    this.liveState = 'idle';
+    if (returnToDvr) {
+      this.mode = 'dvr';
+      this.liveStreamURL = '';
+    }
+    this.emitChange();
+  }
+
+  public pause(): void {
+    if (this.mode === 'live') {
+      this.clearLiveReconnect();
+      this.disconnectLiveAudio();
+      this.liveState = 'idle';
+      this.emitChange();
+      return;
+    }
+    this.previewEndMs = null;
+    this.active.pause();
+    this.emitChange();
+  }
+
+  private openLiveConnection(baseURL: string): void {
+    this.disconnectLiveAudio();
+    const sep = baseURL.includes('?') ? '&' : '?';
+    this.liveAudio.src = `${baseURL}${sep}t=${Date.now()}`;
+    this.liveAudio.load();
+    void this.liveAudio.play().catch((err) => {
+      if (this.mode !== 'live' || this.liveStreamURL !== baseURL) return;
+      if ((err as DOMException)?.name === 'AbortError') return;
+      if ((err as DOMException)?.name === 'NotAllowedError') {
+        this.liveState = 'idle';
+        this.notice = 'Click Play to start live radio audio.';
+        this.emitChange();
+      }
+    });
+  }
+
+  private disconnectLiveAudio(): void {
+    this.liveAudio.pause();
+    this.liveAudio.removeAttribute('src');
+    this.liveAudio.load();
+  }
+
+  private clearLiveReconnect(): void {
+    if (this.liveReconnectTimer != null) {
+      window.clearTimeout(this.liveReconnectTimer);
+      this.liveReconnectTimer = null;
+    }
+  }
+
+  private bindLiveAudio(): void {
+    this.liveAudio.addEventListener('playing', () => {
+      if (this.mode !== 'live') return;
+      this.liveReconnectAttempts = 0;
+      this.liveState = 'playing';
+      if (this.notice.startsWith('Connecting') || this.notice.startsWith('Reconnecting')) {
+        this.notice = '';
+      }
+      this.emitChange();
+    });
+
+    this.liveAudio.addEventListener('waiting', () => {
+      if (this.mode !== 'live' || this.liveState === 'idle') return;
+      if (this.liveState === 'playing') {
+        this.liveState = 'connecting';
+        this.emitChange();
+      }
+    });
+
+    const handleDrop = () => {
+      if (this.mode !== 'live' || !this.liveStreamURL || this.liveState === 'idle') return;
+      if (this.liveReconnectAttempts >= 3) {
+        this.disconnectLiveAudio();
+        this.liveState = 'error';
+        this.notice = 'Live stream disconnected — click Play to reconnect.';
+        this.emitChange();
+        return;
+      }
+      this.liveReconnectAttempts++;
+      const delayMs = 2000 * 2 ** (this.liveReconnectAttempts - 1);
+      this.liveState = 'reconnecting';
+      this.notice = `Reconnecting live stream (${this.liveReconnectAttempts}/3)…`;
+      this.emitChange();
+      this.clearLiveReconnect();
+      const targetURL = this.liveStreamURL;
+      this.liveReconnectTimer = window.setTimeout(() => {
+        this.liveReconnectTimer = null;
+        if (this.mode === 'live' && this.liveStreamURL === targetURL) {
+          this.openLiveConnection(targetURL);
+        }
+      }, delayMs);
+    };
+
+    this.liveAudio.addEventListener('error', () => {
+      if (this.mode !== 'live' || !this.liveAudio.getAttribute('src')) return;
+      if (this.liveAudio.error?.code === MEDIA_ERR_ABORTED) return;
+      handleDrop();
+    });
+
+    this.liveAudio.addEventListener('ended', () => {
+      if (this.mode !== 'live' || !this.liveAudio.getAttribute('src')) return;
+      handleDrop();
+    });
+  }
+
+  public loadChunks(
+    chunks: TimelineChunk[],
+    timezone: string,
+    opts: { preserveLive?: boolean } = {},
+  ): void {
     this.cancelPendingSeek();
     this.active.pause();
     this.standby.pause();
+    if (!opts.preserveLive && this.mode === 'live') {
+      this.clearLiveReconnect();
+      this.disconnectLiveAudio();
+      this.mode = 'dvr';
+      this.liveState = 'idle';
+      this.liveStreamURL = '';
+    }
     this.chunks = chunks.map((chunk) => ({
       chunk,
       startMs: Date.parse(chunk.started_at_utc),
@@ -133,7 +293,9 @@ export class AudioDvrEngine extends EventTarget {
     this.preloadedIdx = -1;
     this.playheadMs = null;
     this.previewEndMs = null;
-    this.notice = '';
+    if (!opts.preserveLive) {
+      this.notice = '';
+    }
     this.emitChange();
   }
 
@@ -149,6 +311,16 @@ export class AudioDvrEngine extends EventTarget {
   }
 
   public togglePlay(): void {
+    if (this.mode === 'live') {
+      if (this.liveState === 'idle' || this.liveState === 'error') {
+        if (this.liveStreamURL) {
+          this.startLive(this.liveStreamURL, 'Connecting to live stream…');
+        }
+      } else {
+        this.pause();
+      }
+      return;
+    }
     if (this.chunks.length === 0) return;
     this.previewEndMs = null;
     if (this.active.paused) {
@@ -165,18 +337,28 @@ export class AudioDvrEngine extends EventTarget {
   }
 
   public skipBy(deltaSec: number): void {
-    if (this.playheadMs == null) return;
+    if (this.mode === 'live' || this.playheadMs == null) return;
     this.previewEndMs = null;
     this.seek(this.playheadMs + deltaSec * 1000, !this.active.paused);
   }
 
   public previewRange(startMs: number, endMs: number): void {
+    if (this.mode === 'live') {
+      this.stopLive(true);
+    }
     this.previewEndMs = endMs;
     this.seek(startMs, true);
     this.setNotice('Previewing clip selection…');
   }
 
   public seek(targetMs: number, autoplay: boolean): void {
+    if (this.mode === 'live') {
+      this.clearLiveReconnect();
+      this.disconnectLiveAudio();
+      this.mode = 'dvr';
+      this.liveState = 'idle';
+      this.liveStreamURL = '';
+    }
     if (this.chunks.length === 0) return;
     const { idx, clampedMs, jumpedGap } = this.findChunkForMs(targetMs);
     if (idx < 0) return;
@@ -326,6 +508,14 @@ export class AudioDvrEngine extends EventTarget {
   }
 
   private onTick(): void {
+    if (this.mode === 'live') {
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (nowSec !== this.lastLiveClockTickSec) {
+        this.lastLiveClockTickSec = nowSec;
+        this.emitChange();
+      }
+      return;
+    }
     if (this.currentIdx < 0 || this.active.paused) return;
     const entry = this.chunks[this.currentIdx];
     if (!entry || Number.isNaN(this.active.currentTime)) return;

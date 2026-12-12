@@ -29,6 +29,11 @@
   align-items: center;
   gap: var(--space-1-5);
 }
+.tx-chip svg {
+  width: 11px;
+  height: 11px;
+  vertical-align: -1px;
+}
 .tx-toolbar h2 svg {
   width: 15px;
   height: 15px;
@@ -73,6 +78,72 @@
 .tx-chip:hover {
   background: var(--color-status-warning-bg-strong);
   border-color: var(--color-status-warning);
+}
+.tx-chip.quote {
+  color: var(--color-accent-soft);
+}
+.tx-chip.quote:hover {
+  background: var(--color-accent-tint);
+  border-color: var(--color-accent-default);
+}
+.tx-chip.copied {
+  background: var(--color-status-success-bg);
+  border-color: var(--color-status-success);
+  color: var(--color-status-success);
+}
+
+.export-popover {
+  position: relative;
+  display: inline-flex;
+}
+.export-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--space-1-5));
+  display: none;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 240px;
+  padding: var(--space-3);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-dock);
+  z-index: var(--z-sticky);
+}
+.export-menu.open {
+  display: flex;
+}
+.export-menu-lbl {
+  font-size: var(--font-size-2xs);
+  text-transform: uppercase;
+  letter-spacing: var(--font-letter-spacing-wider);
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-bold);
+}
+.export-formats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-1);
+}
+.export-formats .btn {
+  justify-content: center;
+}
+
+.tx-search-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-5);
+  background: var(--color-accent-tint-subtle);
+  border-bottom: 1px solid var(--color-border-subtle);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-soft);
+}
+.tx-search-banner.hidden {
+  display: none;
 }
 
 .tx-stream {
@@ -130,7 +201,7 @@
 
 .tx-turn {
   display: grid;
-  grid-template-columns: 84px minmax(0, 1fr);
+  grid-template-columns: 106px minmax(0, 1fr);
   gap: var(--space-3-5);
   padding: var(--space-2-5) var(--space-4) var(--space-2-5) var(--space-3-5);
   border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
