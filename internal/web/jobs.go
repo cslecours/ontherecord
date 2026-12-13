@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	otrembed "github.com/cslecours/ontherecord/internal/embed"
 	"github.com/cslecours/ontherecord/internal/store"
 )
 
@@ -26,13 +27,14 @@ type jobStationSummary struct {
 }
 
 type jobsResponse struct {
-	Timezone  string                   `json:"timezone"`
-	NowUTC    time.Time                `json:"now_utc"`
-	Summary   store.TranscriptionStats `json:"summary"`
-	Workers   []store.WorkerNode       `json:"workers"`
-	Active    []store.TranscriptionJob `json:"active"`
-	ByStation []jobStationSummary      `json:"by_station"`
-	Jobs      []store.TranscriptionJob `json:"jobs"`
+	Timezone   string                   `json:"timezone"`
+	NowUTC     time.Time                `json:"now_utc"`
+	Summary    store.TranscriptionStats `json:"summary"`
+	Embeddings *otrembed.Status         `json:"embeddings,omitempty"`
+	Workers    []store.WorkerNode       `json:"workers"`
+	Active     []store.TranscriptionJob `json:"active"`
+	ByStation  []jobStationSummary      `json:"by_station"`
+	Jobs       []store.TranscriptionJob `json:"jobs"`
 }
 
 func (s *Server) handleAPIJobs(w http.ResponseWriter, r *http.Request) {
@@ -140,15 +142,22 @@ func (s *Server) handleAPIJobs(w http.ResponseWriter, r *http.Request) {
 		jobs = []store.TranscriptionJob{}
 	}
 
+	var embStatus *otrembed.Status
+	if s.embedder != nil {
+		st := s.embedder.Status(ctx)
+		embStatus = &st
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(jobsResponse{
-		Timezone:  s.cfg.Timezone,
-		NowUTC:    time.Now().UTC(),
-		Summary:   summary,
-		Workers:   workers,
-		Active:    active,
-		ByStation: byStation,
-		Jobs:      jobs,
+		Timezone:   s.cfg.Timezone,
+		NowUTC:     time.Now().UTC(),
+		Summary:    summary,
+		Embeddings: embStatus,
+		Workers:    workers,
+		Active:     active,
+		ByStation:  byStation,
+		Jobs:       jobs,
 	})
 }
 

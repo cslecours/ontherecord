@@ -126,7 +126,7 @@ func (s *Server) Close() {
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
 	s.mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
-		NewMetricsHandler(s.cfg, s.store, s.buildInfo)(w, r)
+		newMetricsHandler(s.cfg, s.store, s.embedder, s.buildInfo)(w, r)
 	})
 	s.mux.HandleFunc("GET /audio/{id}", s.handleAudioStream)
 	s.mux.HandleFunc("GET /api/status", s.handleAPIStatus)

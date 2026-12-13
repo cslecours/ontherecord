@@ -168,4 +168,38 @@ func TestHybridSearchAndRelatedCoverage(t *testing.T) {
 	if !rr.SemanticAvailable || len(rr.Related) != 1 || rr.Related[0].ChunkID != "c2" {
 		t.Fatalf("expected c2 as related coverage, got %+v", rr)
 	}
+
+	// 4. Verify /metrics exposes ontherecord_embeddings_* gauges
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("metrics HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+	metricsBody := rec.Body.String()
+	for _, want := range []string{
+		`ontherecord_embeddings_enabled{model="bge-m3"} 1`,
+		`ontherecord_embeddings_vector_ready 1`,
+		`ontherecord_embeddings_chunks{status="embedded"} 3`,
+		`ontherecord_embeddings_chunks{status="pending"} 0`,
+		`ontherecord_embeddings_windows_total 3`,
+		`ontherecord_embeddings_error 0`,
+	} {
+		if !strings.Contains(metricsBody, want) {
+			t.Errorf("expected /metrics to contain %q", want)
+		}
+	}
+
+	// 5. Verify /api/jobs includes embeddings status
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/jobs", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("jobs HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+	var jr jobsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&jr); err != nil {
+		t.Fatal(err)
+	}
+	if jr.Embeddings == nil || !jr.Embeddings.Enabled || jr.Embeddings.EmbeddedChunks != 3 {
+		t.Fatalf("expected /api/jobs embeddings status with 3 embedded chunks, got %+v", jr.Embeddings)
+	}
 }

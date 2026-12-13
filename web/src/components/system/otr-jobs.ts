@@ -1,6 +1,7 @@
 import { html, type TemplateResult } from 'lit-html';
 import { live } from 'lit-html/directives/live.js';
 import {
+  type EmbeddingStatus,
   fetchJobs,
   type JobsResponse,
   retryFailedJobs,
@@ -333,6 +334,8 @@ export class OtrJobs extends OtrElement {
           }
         </section>
 
+        ${d.embeddings ? this.renderEmbeddingsCard(d.embeddings, tz) : null}
+
         <section class="card">
           <div class="head-row">
             <h2>Workers (${workers.length === 0 ? '0 seen' : `${onlineCount} online / ${workers.length}`})</h2>
@@ -551,6 +554,78 @@ export class OtrJobs extends OtrElement {
           }
         </section>
       </div>
+    `;
+  }
+
+  private renderEmbeddingsCard(emb: EmbeddingStatus, tz: string): TemplateResult {
+    const totalChunks = emb.embedded_chunks + emb.pending_chunks;
+    const pct = totalChunks > 0 ? Math.min(100, (emb.embedded_chunks / totalChunks) * 100) : 0;
+
+    let badgeClass = 'muted';
+    let badgeLabel = 'Disabled';
+    if (emb.enabled) {
+      if (!emb.vector_ready) {
+        badgeClass = 'red';
+        badgeLabel = 'pgvector missing';
+      } else if (emb.last_error) {
+        badgeClass = 'red';
+        badgeLabel = 'Error';
+      } else if (emb.pending_chunks > 0) {
+        badgeClass = 'blue';
+        badgeLabel = 'Backfilling';
+      } else {
+        badgeClass = 'green';
+        badgeLabel = 'Caught up';
+      }
+    }
+
+    const lastEmbeddedLabel = emb.last_embedded_at_utc
+      ? formatClock(Date.parse(emb.last_embedded_at_utc), tz, true)
+      : emb.embedded_chunks > 0
+        ? 'Indexed'
+        : '—';
+
+    return html`
+      <section class="card">
+        <div class="head-row">
+          <h2>Semantic Index (ONNX Embedder)</h2>
+          <div class="group">
+            ${emb.model ? html`<span class="meta">${emb.model}</span>` : null}
+            <span class=${`badge ${badgeClass}`}>${badgeLabel}</span>
+          </div>
+        </div>
+
+        ${
+          !emb.enabled
+            ? html`<p class="meta" style="margin:0;">Semantic embeddings are disabled in configuration. Keyword and fuzzy search remain active.</p>`
+            : html`
+              <div class="stats-grid">
+                <div>
+                  <div class="val green"><span>${emb.embedded_chunks.toLocaleString()}</span> <span class="meta">/ ${totalChunks.toLocaleString()}</span></div>
+                  <div class="lbl">Chunks embedded (${pct.toFixed(1)}%)</div>
+                </div>
+                <div>
+                  <div class=${`val ${emb.pending_chunks > 0 ? 'blue' : 'green'}`}>${emb.pending_chunks.toLocaleString()}</div>
+                  <div class="lbl">Pending chunks</div>
+                </div>
+                <div>
+                  <div class="val">${emb.total_windows.toLocaleString()}</div>
+                  <div class="lbl">Indexed 60s passages</div>
+                </div>
+                <div>
+                  <div class="val">${lastEmbeddedLabel}</div>
+                  <div class="lbl">Last embedded (${tz})</div>
+                </div>
+              </div>
+              <div class="bar"><div class=${`fill ${emb.last_error ? 'amber' : 'green'}`} style=${`width:${pct.toFixed(1)}%`}></div></div>
+              ${
+                emb.last_error
+                  ? html`<div class="toast err" style="margin-top:0.55rem;" role="status" aria-live="polite">${emb.last_error}</div>`
+                  : null
+              }
+            `
+        }
+      </section>
     `;
   }
 }

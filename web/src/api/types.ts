@@ -111,6 +111,7 @@ export interface JobsResponse {
   timezone: string;
   now_utc: string;
   summary: TranscriptionStats;
+  embeddings?: EmbeddingStatus;
   workers: WorkerNode[];
   active: TranscriptionJob[];
   by_station: JobStationSummary[];

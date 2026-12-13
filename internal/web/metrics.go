@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cslecours/ontherecord/internal/config"
+	otrembed "github.com/cslecours/ontherecord/internal/embed"
 	"github.com/cslecours/ontherecord/internal/store"
 )
 
@@ -27,6 +28,10 @@ var knownStationStatuses = []string{"recording", "idle_off_schedule", "reconnect
 // NewMetricsHandler returns a zero-dependency Prometheus text-format exposition
 // handler (`text/plain; version=0.0.4`) suitable for both web and recorder roles.
 func NewMetricsHandler(cfg *config.Config, st store.Store, info BuildInfo) http.HandlerFunc {
+	return newMetricsHandler(cfg, st, nil, info)
+}
+
+func newMetricsHandler(cfg *config.Config, st store.Store, embedder *otrembed.Worker, info BuildInfo) http.HandlerFunc {
 	if info.Version == "" {
 		info.Version = "dev"
 	}
@@ -62,7 +67,7 @@ func NewMetricsHandler(cfg *config.Config, st store.Store, info BuildInfo) http.
 		fmt.Fprintf(&buf, "ontherecord_db_up %d\n", dbUp)
 
 		if dbUp == 1 {
-			writeStoreMetrics(ctx, &buf, cfg, st)
+			writeStoreMetrics(ctx, &buf, cfg, st, embedder)
 		}
 
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
@@ -71,7 +76,7 @@ func NewMetricsHandler(cfg *config.Config, st store.Store, info BuildInfo) http.
 	}
 }
 
-func writeStoreMetrics(ctx context.Context, buf *bytes.Buffer, cfg *config.Config, st store.Store) {
+func writeStoreMetrics(ctx context.Context, buf *bytes.Buffer, cfg *config.Config, st store.Store, embedder *otrembed.Worker) {
 	if stats, err := st.StorageStats(ctx); err == nil {
 		writeMetricHeader(buf, "ontherecord_storage_used_bytes", "Total active audio storage consumed across all stations.", "gauge")
 		fmt.Fprintf(buf, "ontherecord_storage_used_bytes %d\n", stats.TotalBytes)
@@ -192,6 +197,63 @@ func writeStoreMetrics(ctx context.Context, buf *bytes.Buffer, cfg *config.Confi
 			fmt.Fprintf(buf, "ontherecord_worker_last_seen_timestamp_seconds{worker_id=%q} %s\n",
 				escapePromLabel(wk.WorkerID), formatPromFloat(float64(wk.LastSeenAtUTC.Unix())))
 		}
+	}
+
+	writeEmbeddingMetrics(ctx, buf, cfg, st, embedder)
+}
+
+func writeEmbeddingMetrics(ctx context.Context, buf *bytes.Buffer, cfg *config.Config, st store.Store, embedder *otrembed.Worker) {
+	var status otrembed.Status
+	if embedder != nil {
+		status = embedder.Status(ctx)
+	} else {
+		model := strings.TrimSpace(cfg.Embeddings.Model)
+		stStats, err := st.EmbeddingStats(ctx, model)
+		if err != nil {
+			return
+		}
+		status = otrembed.Status{
+			Enabled:        cfg.Embeddings.Enabled,
+			VectorReady:    stStats.VectorReady,
+			Model:          model,
+			EmbeddedChunks: stStats.EmbeddedChunks,
+			PendingChunks:  stStats.PendingChunks,
+			TotalWindows:   stStats.TotalWindows,
+		}
+	}
+
+	enabledVal := 0
+	if status.Enabled {
+		enabledVal = 1
+	}
+	vectorVal := 0
+	if status.VectorReady {
+		vectorVal = 1
+	}
+	errVal := 0
+	if status.LastError != "" {
+		errVal = 1
+	}
+
+	writeMetricHeader(buf, "ontherecord_embeddings_enabled", "Whether semantic transcript embeddings are enabled (1=enabled, 0=disabled).", "gauge")
+	fmt.Fprintf(buf, "ontherecord_embeddings_enabled{model=%q} %d\n", escapePromLabel(status.Model), enabledVal)
+
+	writeMetricHeader(buf, "ontherecord_embeddings_vector_ready", "Whether PostgreSQL pgvector extension and embedding column are ready (1=ready, 0=unavailable).", "gauge")
+	fmt.Fprintf(buf, "ontherecord_embeddings_vector_ready %d\n", vectorVal)
+
+	writeMetricHeader(buf, "ontherecord_embeddings_chunks", "Count of transcribed chunks by semantic embedding status.", "gauge")
+	fmt.Fprintf(buf, "ontherecord_embeddings_chunks{status=\"embedded\"} %d\n", status.EmbeddedChunks)
+	fmt.Fprintf(buf, "ontherecord_embeddings_chunks{status=\"pending\"} %d\n", status.PendingChunks)
+
+	writeMetricHeader(buf, "ontherecord_embeddings_windows_total", "Total indexed semantic transcript passage windows in pgvector.", "gauge")
+	fmt.Fprintf(buf, "ontherecord_embeddings_windows_total %d\n", status.TotalWindows)
+
+	writeMetricHeader(buf, "ontherecord_embeddings_error", "Whether the embedding backfill worker currently has an error (1=error, 0=ok).", "gauge")
+	fmt.Fprintf(buf, "ontherecord_embeddings_error %d\n", errVal)
+
+	if status.LastEmbeddedAtUTC != nil {
+		writeMetricHeader(buf, "ontherecord_embeddings_last_embedded_timestamp_seconds", "Unix timestamp when the last chunk was embedded.", "gauge")
+		fmt.Fprintf(buf, "ontherecord_embeddings_last_embedded_timestamp_seconds %s\n", formatPromFloat(float64(status.LastEmbeddedAtUTC.Unix())))
 	}
 }
 
