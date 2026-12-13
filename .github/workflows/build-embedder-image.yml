@@ -49,11 +49,11 @@ jobs:
 
       - name: Verify fastembed runtime & run unit tests inside built image
         run: |
-          docker run --rm --entrypoint python3 ontherecord-embedder:scan \
+          docker run --rm --entrypoint /usr/bin/python3 ontherecord-embedder:scan \
             -c "import fastembed, onnxruntime; print('Runtime OK: fastembed', fastembed.__version__, 'ort', onnxruntime.__version__)"
-          docker run --rm --entrypoint python3 \
+          docker run --rm --entrypoint /usr/bin/python3 \
             -v "${{ github.workspace }}/services/embedder:/tests:ro" \
-            -e PYTHONPATH=/app \
+            -e PYTHONPATH=/app:/opt/venv/lib/python3.13/site-packages \
             ontherecord-embedder:scan \
             -m unittest discover -s /tests -p 'test_*.py' -v
 
