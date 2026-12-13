@@ -5,8 +5,11 @@ import { OtrElement } from '../../lib/element';
 import { formatBytes, formatDateTimeShort, formatHumanDuration } from '../../lib/format';
 import { bindHelpPopovers } from '../../lib/help-popover';
 import { isAbortError } from '../../lib/http';
+import { queryCache, queryKeys } from '../../lib/query';
 
 export class OtrStatus extends OtrElement {
+  private stopPoll: (() => void) | null = null;
+
   protected renderShell(): void {
     this.root.innerHTML = `
       <div class="stack">
@@ -125,22 +128,27 @@ export class OtrStatus extends OtrElement {
   protected onConnect(): void {
     bindHelpPopovers(this.root, this.signal);
     void this.refresh();
-    this.startPolling(() => this.refresh(), 15_000);
+    this.stopPoll = this.startPolling(() => this.refresh(true), 15_000);
   }
 
-  private async refresh(): Promise<void> {
+  protected onDisconnect(): void {
+    this.stopPoll?.();
+    this.stopPoll = null;
+  }
+
+  private async refresh(revalidate = false): Promise<void> {
     const signal = this.nextRequestSignal('status');
-    const errCard = this.$('#error-card');
-    const errText = this.$('#error-text');
     try {
-      const data = await fetchStatus(signal);
+      const data = revalidate
+        ? await queryCache.refetch(queryKeys.status, fetchStatus, { signal })
+        : await queryCache.fetch(queryKeys.status, fetchStatus, { signal });
       if (signal.aborted) return;
-      errCard.style.display = 'none';
+      this.$('#error-card').style.display = 'none';
       this.render(data);
     } catch (err) {
       if (signal.aborted || isAbortError(err)) return;
-      errText.textContent = `Failed to load status: ${(err as Error).message}`;
-      errCard.style.display = 'block';
+      this.$('#error-text').textContent = `Failed to load status: ${(err as Error).message}`;
+      this.$('#error-card').style.display = 'block';
     }
   }
 

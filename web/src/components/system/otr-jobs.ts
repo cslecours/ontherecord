@@ -16,6 +16,7 @@ import {
   formatHumanDuration,
 } from '../../lib/format';
 import { isAbortError } from '../../lib/http';
+import { queryCache, queryKeys } from '../../lib/query';
 import { createSheet, sharedStyles } from '../../shared-styles';
 import jobsCSS from './otr-jobs.css?inline';
 
@@ -143,7 +144,7 @@ export class OtrJobs extends OtrElement {
       if (!target) return;
 
       if (target.closest('#btn-refresh')) {
-        void this.refresh();
+        void this.refresh(true);
         return;
       }
 
@@ -173,7 +174,7 @@ export class OtrJobs extends OtrElement {
       if (statusBtn) {
         this.statusFilter = statusBtn.dataset.status!;
         this.renderControls();
-        void this.refresh();
+        void this.refresh(true);
         return;
       }
 
@@ -199,7 +200,7 @@ export class OtrJobs extends OtrElement {
         const stId = stationRow.dataset.filterStation!;
         this.stationFilter = this.stationFilter === stId ? '' : stId;
         this.$<HTMLSelectElement>('#station-filter').value = this.stationFilter;
-        void this.refresh();
+        void this.refresh(true);
       }
     });
 
@@ -207,7 +208,7 @@ export class OtrJobs extends OtrElement {
       const target = e.target as HTMLElement | null;
       if (target?.id === 'station-filter') {
         this.stationFilter = (target as HTMLSelectElement).value;
-        void this.refresh();
+        void this.refresh(true);
       }
     });
   }
@@ -224,22 +225,25 @@ export class OtrJobs extends OtrElement {
 
   private syncPolling(): void {
     this.stopPoll?.();
-    this.stopPoll = this.autoRefresh ? this.startPolling(() => this.refresh(), 5_000) : null;
+    this.stopPoll = this.autoRefresh ? this.startPolling(() => this.refresh(true), 5_000) : null;
   }
 
-  private async refresh(): Promise<void> {
+  private async refresh(revalidate = false): Promise<void> {
+    const filters = {
+      status: this.statusFilter === 'all' ? '' : this.statusFilter,
+      station: this.stationFilter,
+      limit: 60,
+    };
     const signal = this.nextRequestSignal('jobs');
     try {
-      const res = await fetchJobs(
-        {
-          status: this.statusFilter === 'all' ? '' : this.statusFilter,
-          station: this.stationFilter || undefined,
-          limit: 60,
-        },
-        signal,
-      );
+      const key = queryKeys.jobsList(filters);
+      const queryFn = (requestSignal: AbortSignal) =>
+        fetchJobs({ ...filters, station: filters.station || undefined }, requestSignal);
+      const data = revalidate
+        ? await queryCache.refetch(key, queryFn, { signal })
+        : await queryCache.fetch(key, queryFn, { signal });
       if (signal.aborted) return;
-      this.data = res;
+      this.data = data;
       this.loadError = '';
       this.render();
     } catch (err) {
@@ -298,7 +302,8 @@ export class OtrJobs extends OtrElement {
       const res = await retryFailedJobs();
       this.feedback = `Requeued ${res.requeued} failed chunk(s).`;
       this.feedbackErr = false;
-      await this.refresh();
+      queryCache.invalidate(queryKeys.jobs);
+      await this.refresh(true);
     } catch (err) {
       this.feedback = `Retry failed: ${(err as Error).message}`;
       this.feedbackErr = true;
@@ -311,7 +316,8 @@ export class OtrJobs extends OtrElement {
       await retryJob(id);
       this.feedback = `Requeued chunk ${id} for transcription.`;
       this.feedbackErr = false;
-      await this.refresh();
+      queryCache.invalidate(queryKeys.jobs);
+      await this.refresh(true);
     } catch (err) {
       this.feedback = `Retry failed: ${(err as Error).message}`;
       this.feedbackErr = true;

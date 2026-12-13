@@ -85,21 +85,29 @@ export abstract class OtrElement extends HTMLElement {
   }
 
   /**
-   * Runs `fn` on an interval, pausing while the browser tab is hidden and
-   * automatically stopping when the component disconnects or `stop()` is called.
+   * Runs `fn` on an interval and when the page becomes active or reconnects.
+   * Pauses while hidden, coalesces overlapping runs, and stops on disconnect or `stop()`.
    */
   protected startPolling(fn: () => void | Promise<void>, intervalMs: number): () => void {
     const pollAC = new AbortController();
     const signal = AbortSignal.any([pollAC.signal, this.signal]);
+    let running = false;
 
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void fn();
-    }, intervalMs);
-
-    const onVisibility = () => {
-      if (!document.hidden) void fn();
+    const run = async () => {
+      if (document.hidden || running) return;
+      running = true;
+      try {
+        await fn();
+      } finally {
+        running = false;
+      }
     };
+
+    const timer = window.setInterval(() => void run(), intervalMs);
+    const onVisibility = () => void run();
     document.addEventListener('visibilitychange', onVisibility, { signal });
+    window.addEventListener('focus', onVisibility, { signal });
+    window.addEventListener('online', onVisibility, { signal });
 
     signal.addEventListener(
       'abort',
