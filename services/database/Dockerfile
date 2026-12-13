@@ -13,11 +13,11 @@ RUN apk add --no-cache git build-base \
 
 FROM postgres:18-alpine
 
-# Replace upstream's stale Go-compiled gosu binary with Alpine's native C su-exec
-# (exact CLI drop-in for docker-entrypoint.sh, eliminating Go stdlib CVEs in Trivy).
+# Remove upstream's stale Go-compiled gosu binary (emitting a clean OCI whiteout so
+# Trivy drops it) and switch docker-entrypoint.sh to Alpine's native C su-exec.
 RUN apk add --no-cache su-exec \
     && rm -f /usr/local/bin/gosu \
-    && ln -s /sbin/su-exec /usr/local/bin/gosu
+    && sed -i 's/\bgosu\b/su-exec/g' /usr/local/bin/docker-entrypoint.sh
 
 COPY --from=builder /usr/local/lib/postgresql/vector.so /usr/local/lib/postgresql/
 COPY --from=builder /usr/local/share/postgresql/extension/vector* /usr/local/share/postgresql/extension/
