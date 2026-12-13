@@ -5,30 +5,56 @@ interface InFlightQuery<T> {
 }
 
 interface QueryEntry {
+  parts: string[];
   data: unknown;
   updatedAt: number;
+  generation: number;
   inFlight: InFlightQuery<unknown> | null;
 }
 
 interface FetchQueryOptions {
-  signal: AbortSignal;
+  signal?: AbortSignal;
   staleTimeMs?: number;
+}
+
+function canonicalize(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalize(item)).join(',')}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalize(v)}`).join(',')}}`;
 }
 
 export class QueryCache {
   private entries = new Map<string, QueryEntry>();
+  private readonly maxEntries: number;
+
+  constructor(maxEntries = 100) {
+    this.maxEntries = Math.max(1, maxEntries);
+  }
 
   fetch<T>(
     key: readonly unknown[],
     queryFn: (signal: AbortSignal) => Promise<T>,
-    { signal, staleTimeMs = 15_000 }: FetchQueryOptions,
+    { signal, staleTimeMs = 15_000 }: FetchQueryOptions = {},
   ): Promise<T> {
-    if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
+    if (signal?.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
 
-    const cacheKey = JSON.stringify(key);
+    const parts = key.map((part) => canonicalize(part));
+    const cacheKey = `[${parts.join(',')}]`;
     let entry = this.entries.get(cacheKey);
     if (!entry) {
-      entry = { data: undefined, updatedAt: 0, inFlight: null };
+      entry = { parts, data: undefined, updatedAt: 0, generation: 0, inFlight: null };
+      this.entries.set(cacheKey, entry);
+      this.prune();
+    } else {
+      // Refresh insertion order for LRU eviction.
+      this.entries.delete(cacheKey);
       this.entries.set(cacheKey, entry);
     }
 
@@ -45,22 +71,34 @@ export class QueryCache {
   refetch<T>(
     key: readonly unknown[],
     queryFn: (signal: AbortSignal) => Promise<T>,
-    options: FetchQueryOptions,
+    options: FetchQueryOptions = {},
   ): Promise<T> {
     this.invalidate(key);
     return this.fetch(key, queryFn, options);
   }
 
   invalidate(prefix: readonly unknown[]): void {
-    for (const [cacheKey, entry] of this.entries) {
-      const key = JSON.parse(cacheKey) as unknown[];
-      if (prefix.every((part, index) => JSON.stringify(key[index]) === JSON.stringify(part))) {
+    const prefixParts = prefix.map((part) => canonicalize(part));
+    for (const entry of this.entries.values()) {
+      if (
+        prefixParts.length <= entry.parts.length &&
+        prefixParts.every((part, index) => entry.parts[index] === part)
+      ) {
         entry.updatedAt = 0;
-        if (entry.inFlight) {
-          const flight = entry.inFlight;
-          entry.inFlight = null;
-          flight.controller.abort();
-        }
+        entry.generation += 1;
+        // Detach in-flight reference so the next fetch starts fresh without
+        // aborting existing consumers still awaiting the prior request.
+        entry.inFlight = null;
+      }
+    }
+  }
+
+  private prune(): void {
+    if (this.entries.size <= this.maxEntries) return;
+    for (const [cacheKey, entry] of this.entries) {
+      if (this.entries.size <= this.maxEntries) break;
+      if (!entry.inFlight) {
+        this.entries.delete(cacheKey);
       }
     }
   }
@@ -71,12 +109,15 @@ export class QueryCache {
   ): InFlightQuery<T> {
     const controller = new AbortController();
     const consumers = new Set<symbol>();
+    const generation = entry.generation;
     let flight: InFlightQuery<T>;
     const promise = Promise.resolve()
       .then(() => queryFn(controller.signal))
       .then((data) => {
-        entry.data = data;
-        entry.updatedAt = Date.now();
+        if (!controller.signal.aborted && entry.generation === generation) {
+          entry.data = data;
+          entry.updatedAt = Date.now();
+        }
         return data;
       })
       .finally(() => {
@@ -90,7 +131,7 @@ export class QueryCache {
   private subscribeToFlight<T>(
     entry: QueryEntry,
     flight: InFlightQuery<T>,
-    signal: AbortSignal,
+    signal?: AbortSignal,
   ): Promise<T> {
     const consumer = Symbol();
     flight.consumers.add(consumer);
@@ -100,20 +141,20 @@ export class QueryCache {
       const release = () => {
         if (settled) return false;
         settled = true;
-        signal.removeEventListener('abort', onAbort);
+        signal?.removeEventListener('abort', onAbort);
         flight.consumers.delete(consumer);
         return true;
       };
       const onAbort = () => {
         if (!release()) return;
         reject(new DOMException('Aborted', 'AbortError'));
-        if (flight.consumers.size === 0 && entry.inFlight === flight) {
-          entry.inFlight = null;
+        if (flight.consumers.size === 0) {
+          if (entry.inFlight === flight) entry.inFlight = null;
           flight.controller.abort();
         }
       };
 
-      signal.addEventListener('abort', onAbort, { once: true });
+      signal?.addEventListener('abort', onAbort, { once: true });
       flight.promise.then(
         (data) => {
           if (release()) resolve(data);

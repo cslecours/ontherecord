@@ -11,6 +11,7 @@ import { AudioDvrEngine, type PlaybackMode, type PlaybackSnapshot } from './audi
 import { formatQuoteCitation } from './lib/editorial';
 import { formatClock, formatDateISO, resolveLocalTimeMs } from './lib/format';
 import { isAbortError } from './lib/http';
+import { queryCache, queryKeys } from './lib/query';
 import { findSegmentAtMs, foldAccentLower, type IndexedSegment } from './transcript-layout';
 
 export interface RoutePlayerParams {
@@ -227,7 +228,7 @@ export class PlayerController extends EventTarget {
   }
 
   public async refreshStations(): Promise<void> {
-    const st = await fetchStatus();
+    const st = await queryCache.fetch(queryKeys.status, fetchStatus);
     this._stations = st.Stations || [];
     if (st.Timezone) this._timezone = st.Timezone;
     this.emitState();

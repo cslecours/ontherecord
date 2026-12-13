@@ -1,6 +1,6 @@
 // Shared in-app documentation content, keyboard shortcuts, and dynamic snippet builders.
 
-import { esc } from '../dom';
+import { html, type TemplateResult } from 'lit-html';
 
 export type ShortcutScope = 'Playback' | 'Navigation';
 
@@ -88,17 +88,18 @@ export const POWER_TIPS: readonly PowerTip[] = [
   },
 ] as const;
 
-/** Renders keyboard shortcut rows (optionally limited to one scope) as HTML. */
-export function renderShortcutRows(scope?: ShortcutScope): string {
-  return KEYBOARD_SHORTCUTS.filter((s) => !scope || s.scope === scope)
-    .map(
-      (s) => `
-        <div class="help-shortcut-row">
-          <span>${s.keys.map((key) => `<kbd>${esc(key)}</kbd>`).join(' + ')}</span>
-          <span>${esc(s.description)}</span>
-        </div>`,
-    )
-    .join('');
+/** Renders keyboard shortcut rows (optionally limited to one scope) as lit-html templates. */
+export function renderShortcutRows(scope?: ShortcutScope): TemplateResult[] {
+  return KEYBOARD_SHORTCUTS.filter((s) => !scope || s.scope === scope).map(
+    (s) => html`
+      <div class="help-shortcut-row">
+        <span
+          >${s.keys.map((key, idx) => html`${idx > 0 ? ' + ' : ''}<kbd>${key}</kbd>`)}</span
+        >
+        <span>${s.description}</span>
+      </div>
+    `,
+  );
 }
 
 export function normalizeOrigin(rawOrigin?: string): string {

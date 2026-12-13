@@ -1,5 +1,4 @@
 import { html, nothing } from 'lit-html';
-import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import { fetchStatus } from '../../api';
 import { navigateTo } from '../../dom';
 import { iconBook, iconCopy } from '../../icons';
@@ -11,6 +10,7 @@ import {
 } from '../../lib/docs';
 import { OtrElement } from '../../lib/element';
 import { isAbortError } from '../../lib/http';
+import { queryCache, queryKeys } from '../../lib/query';
 import { createSheet, sharedStyles } from '../../shared-styles';
 import helpCSS from './otr-help.css?inline';
 
@@ -21,6 +21,7 @@ export class OtrHelp extends OtrElement {
   private linksEl!: HTMLElement;
   private tocAnimations: Animation[] = [];
   private tocAnimationId = 0;
+  private tocExpandedAtScrollY: number | null = null;
 
   constructor() {
     super([sharedStyles, helpSheet]);
@@ -31,7 +32,7 @@ export class OtrHelp extends OtrElement {
     this.renderLit(html`
       <div class="stack help-page">
         <section class="card">
-          <h1>${unsafeHTML(iconBook)} Guide</h1>
+          <h1>${iconBook} Guide</h1>
           <p class="meta">Keyboard shortcuts and practical ways to get more from on the record. Press <kbd>?</kbd> anywhere for a quick overlay.</p>
         </section>
 
@@ -62,7 +63,7 @@ export class OtrHelp extends OtrElement {
 
         <section class="card" id="shortcuts">
           <h2>Keyboard shortcuts</h2>
-          <div class="help-shortcut-list">${unsafeHTML(renderShortcutRows())}</div>
+          <div class="help-shortcut-list">${renderShortcutRows()}</div>
         </section>
 
         <section class="card" id="workers">
@@ -77,7 +78,7 @@ export class OtrHelp extends OtrElement {
                         <h3>${snippet.label}</h3>
                         <p class="meta">${snippet.subtitle}</p>
                       </div>
-                      <button type="button" class="btn sm" data-copy-worker=${snippet.id}>${unsafeHTML(iconCopy)} Copy</button>
+                      <button type="button" class="btn sm" data-copy-worker=${snippet.id}>${iconCopy} Copy</button>
                     </div>
                     <div class="code-block">
                       <div class="code-head"><span>${snippet.shell}</span><span>${snippet.badge}</span></div>
@@ -109,6 +110,7 @@ export class OtrHelp extends OtrElement {
 
       const tocToggle = target.closest<HTMLButtonElement>('[data-toc-toggle]');
       if (tocToggle) {
+        this.tocExpandedAtScrollY = window.scrollY;
         this.setTocCollapsed(false);
         this.$<HTMLAnchorElement>('.help-toc a[data-toc]').focus();
         return;
@@ -119,6 +121,7 @@ export class OtrHelp extends OtrElement {
         const me = e as MouseEvent;
         if (me.button !== 0 || me.metaKey || me.ctrlKey || me.shiftKey || me.altKey) return;
         e.preventDefault();
+        this.tocExpandedAtScrollY = null;
         const sectionId = tocLink.dataset.toc;
         if (sectionId) this.root.getElementById(sectionId)?.scrollIntoView({ block: 'start' });
         return;
@@ -150,20 +153,51 @@ export class OtrHelp extends OtrElement {
   }
 
   protected onConnect(): void {
+    this.tocExpandedAtScrollY = null;
     this.updateCurrentToc();
-    this.setTocCollapsed(window.scrollY > 0 && window.innerWidth >= 760, false);
+    const shouldCollapse = () => window.scrollY > 0 && window.innerWidth >= 760;
+    this.setTocCollapsed(shouldCollapse(), false);
+
     window.addEventListener(
       'scroll',
       () => {
         this.updateCurrentToc();
-        this.setTocCollapsed(window.scrollY > 0 && window.innerWidth >= 760);
+        if (
+          this.tocExpandedAtScrollY !== null &&
+          Math.abs(window.scrollY - this.tocExpandedAtScrollY) < 48
+        ) {
+          return;
+        }
+        this.tocExpandedAtScrollY = null;
+        this.setTocCollapsed(shouldCollapse());
       },
       { passive: true, signal: this.signal },
     );
-    if (window.location.hash === '#workers') {
-      requestAnimationFrame(() => this.$('#workers').scrollIntoView({ block: 'start' }));
+    window.addEventListener(
+      'resize',
+      () => {
+        this.tocExpandedAtScrollY = null;
+        this.setTocCollapsed(shouldCollapse(), false);
+      },
+      { passive: true, signal: this.signal },
+    );
+
+    const hashId = window.location.hash ? decodeURIComponent(window.location.hash.slice(1)) : '';
+    if (hashId) {
+      requestAnimationFrame(() => {
+        if (!this.signal.aborted) {
+          this.root.getElementById(hashId)?.scrollIntoView({ block: 'start' });
+        }
+      });
     }
     void this.loadStationLinks();
+  }
+
+  protected onDisconnect(): void {
+    this.tocAnimationId += 1;
+    for (const animation of this.tocAnimations) animation.cancel();
+    this.tocAnimations = [];
+    this.tocExpandedAtScrollY = null;
   }
 
   private setTocCollapsed(collapsed: boolean, animate = true): void {
@@ -293,7 +327,7 @@ export class OtrHelp extends OtrElement {
   private async loadStationLinks(): Promise<void> {
     const signal = this.nextRequestSignal('status');
     try {
-      const status = await fetchStatus(signal);
+      const status = await queryCache.fetch(queryKeys.status, fetchStatus, { signal });
       if (signal.aborted) return;
       const stationId = status.Stations?.[0]?.ID;
       if (stationId) {

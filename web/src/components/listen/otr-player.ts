@@ -1,5 +1,5 @@
 import { html } from 'lit-html';
-import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
+import { live } from 'lit-html/directives/live.js';
 import type { StationView, TimelineResponse } from '../../api';
 import { iconChevronDown, iconChevronUp, iconRadio } from '../../icons';
 import { OtrElement } from '../../lib/element';
@@ -42,7 +42,7 @@ export class OtrPlayer extends OtrElement {
                 id="btn-live"
                 aria-pressed="false"
                 title="Listen to this station live in real time"
-              ><span class="live-dot" aria-hidden="true"></span>${unsafeHTML(iconRadio)} Live</button>
+              ><span class="live-dot" aria-hidden="true"></span>${iconRadio} Live</button>
               <button type="button" class="btn sm" id="btn-prev-day" title="Previous day" aria-label="Previous day">←</button>
               <select id="date-select" title="Recorded date"></select>
               <button type="button" class="btn sm" id="btn-next-day" title="Next day" aria-label="Next day">→</button>
@@ -53,7 +53,7 @@ export class OtrPlayer extends OtrElement {
                 aria-expanded="false"
                 aria-controls="jump-drawer"
                 title="Jump to a show or local time"
-              >Jump ${unsafeHTML(iconChevronDown)}</button>
+              ></button>
             </div>
           </div>
 
@@ -78,6 +78,7 @@ export class OtrPlayer extends OtrElement {
     this.jumpDrawerEl = this.$('#jump-drawer');
     this.showsBarEl = this.$('#shows-bar');
     this.jumpTimeInput = this.$<HTMLInputElement>('#jump-time');
+    this.syncJumpDrawer();
   }
 
   protected bindEvents(): void {
@@ -152,7 +153,7 @@ export class OtrPlayer extends OtrElement {
     const count = playerController.timeline?.show_blocks.length || 0;
     const label = count > 0 ? `Shows (${count})` : 'Jump';
     this.renderLit(
-      html`${label} ${unsafeHTML(this.jumpOpen ? iconChevronUp : iconChevronDown)}`,
+      html`${label} ${this.jumpOpen ? iconChevronUp : iconChevronDown}`,
       this.jumpToggleBtn,
     );
   }
@@ -202,9 +203,10 @@ export class OtrPlayer extends OtrElement {
       .sort()
       .reverse();
     this.renderLit(
-      html`${dates.map((d) => html`<option value=${d} ?selected=${d === tl.date}>${d}</option>`)}`,
+      html`${dates.map((d) => html`<option value=${d} .selected=${live(d === tl.date)}>${d}</option>`)}`,
       this.dateSelectEl,
     );
+    this.dateSelectEl.value = tl.date;
   }
 
   private renderShowPills(): void {

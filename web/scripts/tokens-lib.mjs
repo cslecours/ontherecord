@@ -374,9 +374,7 @@ export function buildArtifacts(path = resolverPath) {
       cssVar: t.cssVar,
       value: `light-dark(${t.light.css}, ${t.dark.css})`,
     }));
-  const shadowDarkDecls = darkDecls.filter((d) =>
-    shadowTokens.some((t) => t.cssVar === d.cssVar),
-  );
+  const shadowDarkDecls = darkDecls.filter((d) => shadowTokens.some((t) => t.cssVar === d.cssVar));
   const shadowLightDecls = lightDecls.filter((d) =>
     shadowTokens.some((t) => t.cssVar === d.cssVar),
   );

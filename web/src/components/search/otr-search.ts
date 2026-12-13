@@ -1,4 +1,5 @@
 import { html, type TemplateResult } from 'lit-html';
+import { live } from 'lit-html/directives/live.js';
 import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import {
   fetchSearch,
@@ -14,6 +15,7 @@ import { OtrElement } from '../../lib/element';
 import { formatClock, formatDateISO } from '../../lib/format';
 import { bindHelpPopovers } from '../../lib/help-popover';
 import { isAbortError } from '../../lib/http';
+import { queryCache, queryKeys } from '../../lib/query';
 import { playerController } from '../../player-controller';
 import { createSheet, sharedStyles } from '../../shared-styles';
 import { sharedResultStyles } from '../shared/shared-result-styles';
@@ -61,7 +63,7 @@ export class OtrSearch extends OtrElement {
           <div class="head-row">
             <h2>Search Transcripts</h2>
             <details class="help-tip help-tip-inline">
-              <summary aria-label="Search help" title="Search help">${unsafeHTML(iconHelp)}</summary>
+              <summary aria-label="Search help" title="Search help">${iconHelp}</summary>
               <div class="help-tip-body">
                 <p>Search ignores accents and casing. Trigram fuzzy matching helps catch close spellings and transcription variations.</p>
                 <p>Search Aliases automatically expand a query to configured canonical names and alternate spellings. Any added variants appear below the filters.</p>
@@ -70,11 +72,11 @@ export class OtrSearch extends OtrElement {
           </div>
           <form class="search-form" id="search-form">
             <input type="search" id="q" class="q-input" placeholder="Person name, quote, or keyword…" autocomplete="off" />
-            <select id="station" title="Filter by station"><option value="">All stations</option></select>
-            <select id="show" title="Filter by show"><option value="">All shows</option></select>
+            <select id="station" title="Filter by station"></select>
+            <select id="show" title="Filter by show"></select>
             <input type="date" id="from" title="From date" />
             <input type="date" id="to" title="To date" />
-            <button type="submit" class="btn primary">${unsafeHTML(iconSearch)} Search</button>
+            <button type="submit" class="btn primary">${iconSearch} Search</button>
           </form>
           <div class="preset-row">
             <div class="preset-group" role="group" aria-label="Quick date presets">
@@ -101,6 +103,8 @@ export class OtrSearch extends OtrElement {
     this.qInput = this.$<HTMLInputElement>('#q');
     this.stationSelect = this.$<HTMLSelectElement>('#station');
     this.showSelect = this.$<HTMLSelectElement>('#show');
+    this.renderLit(html`<option value="">All stations</option>`, this.stationSelect);
+    this.renderLit(html`<option value="">All shows</option>`, this.showSelect);
     this.fromInput = this.$<HTMLInputElement>('#from');
     this.toInput = this.$<HTMLInputElement>('#to');
     this.presetBtns = this.$all<HTMLButtonElement>('[data-preset]');
@@ -233,7 +237,7 @@ export class OtrSearch extends OtrElement {
   private async init(): Promise<void> {
     const signal = this.nextRequestSignal('stations');
     try {
-      const st = await fetchStatus(signal);
+      const st = await queryCache.fetch(queryKeys.status, fetchStatus, { signal });
       if (signal.aborted) return;
       this.stations = st.Stations || [];
       this.timezone = st.Timezone || 'UTC';
@@ -247,11 +251,12 @@ export class OtrSearch extends OtrElement {
           <option value="">All stations</option>
           ${this.stations.map(
             (s) =>
-              html`<option value=${s.ID} ?selected=${s.ID === pendingStation}>${s.Name}</option>`,
+              html`<option value=${s.ID} .selected=${live(s.ID === pendingStation)}>${s.Name}</option>`,
           )}
         `,
         this.stationSelect,
       );
+      this.stationSelect.value = pendingStation;
       this.populateShowOptions(pendingShow);
       this.$('#tz-hint').textContent = this.timezone;
       this.syncPresetHighlight();
@@ -274,11 +279,12 @@ export class OtrSearch extends OtrElement {
           <option value="">All shows</option>
           ${shows.map(
             (sh) =>
-              html`<option value=${sh.id} ?selected=${sh.id === selectedShow}>${sh.name}</option>`,
+              html`<option value=${sh.id} .selected=${live(sh.id === selectedShow)}>${sh.name}</option>`,
           )}
         `,
         this.showSelect,
       );
+      this.showSelect.value = selectedShow;
       return;
     }
 
@@ -296,12 +302,13 @@ export class OtrSearch extends OtrElement {
         html`<optgroup label=${st.Name}>
           ${shows.map(
             (sh) =>
-              html`<option value=${sh.id} ?selected=${sh.id === selectedShow}>${sh.name}</option>`,
+              html`<option value=${sh.id} .selected=${live(sh.id === selectedShow)}>${sh.name}</option>`,
           )}
         </optgroup>`,
       );
     }
     this.renderLit(html`<option value="">All shows</option>${groups}`, this.showSelect);
+    this.showSelect.value = selectedShow;
   }
 
   private syncPresetHighlight(): void {
@@ -523,8 +530,8 @@ export class OtrSearch extends OtrElement {
                 <span class="hit-time">${dateStr} ${clockStr}</span>
               </div>
               <div class="group">
-                <button type="button" class="btn sm" data-quote-idx=${idx} title="Copy quote + deep link">${unsafeHTML(iconQuote)} Quote</button>
-                <button type="button" class="btn sm primary" data-play-idx=${idx}>${unsafeHTML(iconPlay)} Play here</button>
+                <button type="button" class="btn sm" data-quote-idx=${idx} title="Copy quote + deep link">${iconQuote} Quote</button>
+                <button type="button" class="btn sm primary" data-play-idx=${idx}>${iconPlay} Play here</button>
               </div>
             </div>
             <div class="hit-body">

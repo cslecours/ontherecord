@@ -1,5 +1,4 @@
-import { html } from 'lit-html';
-import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
+import { html, type TemplateResult } from 'lit-html';
 import {
   iconActivity,
   iconBook,
@@ -53,7 +52,7 @@ const ROUTES: Record<NavSection, { tag: string; load: () => Promise<unknown> }> 
   help: { tag: 'otr-help', load: () => import('../help/otr-help') },
 };
 
-const SECTION_ICONS: Record<NavSection, string> = {
+const SECTION_ICONS: Record<NavSection, TemplateResult> = {
   listen: iconPlay,
   search: iconSearch,
   clips: iconBookmark,
@@ -105,7 +104,7 @@ export class OtrApp extends OtrElement {
             data-route=${item.path}
             data-section=${item.section}
             title=${item.label}
-            >${unsafeHTML(SECTION_ICONS[item.section])}<span>${item.label}</span></a
+            >${SECTION_ICONS[item.section]}<span>${item.label}</span></a
           >
         `,
       );
@@ -114,7 +113,7 @@ export class OtrApp extends OtrElement {
       <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
         <div class="sidebar-head">
           <a class="brand sidebar-brand" href="/" data-route="/">on<span>the</span>record</a>
-          <button type="button" class="icon-btn" id="btn-sidebar-collapse" aria-label="Collapse sidebar" title="Collapse sidebar">${unsafeHTML(iconPanelLeftClose)}</button>
+          <button type="button" class="icon-btn" id="btn-sidebar-collapse" aria-label="Collapse sidebar" title="Collapse sidebar"></button>
         </div>
         <div class="sidebar-scroll">
           <div class="sidebar-group">
@@ -127,7 +126,7 @@ export class OtrApp extends OtrElement {
           </div>
         </div>
         <div class="sidebar-foot">
-          <button type="button" class="icon-btn help-open-btn" id="btn-help-side" aria-label="Shortcuts and tips (?)" title="Shortcuts and tips (?)">${unsafeHTML(iconHelp)}</button>
+          <button type="button" class="icon-btn help-open-btn" id="btn-help-side" aria-label="Shortcuts and tips (?)" title="Shortcuts and tips (?)">${iconHelp}</button>
           <button type="button" class="theme-btn" id="btn-theme-side" aria-label="Theme: Auto" title="Switch theme (Auto / Light / Dark)"></button>
         </div>
       </aside>
@@ -135,7 +134,7 @@ export class OtrApp extends OtrElement {
       <header class="topbar" id="topbar">
         <div class="topbar-inner">
           <div class="topbar-left">
-            <button type="button" class="icon-btn mobile-menu-btn" id="btn-mobile-menu" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Open navigation menu" title="Menu">${unsafeHTML(iconMenu)}</button>
+            <button type="button" class="icon-btn mobile-menu-btn" id="btn-mobile-menu" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Open navigation menu" title="Menu"></button>
             <a class="brand" href="/" data-route="/">on<span>the</span>record</a>
             <button type="button" class="mobile-route-label" id="mobile-route-label" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Open navigation menu">Listen</button>
           </div>
@@ -151,8 +150,8 @@ export class OtrApp extends OtrElement {
           </nav>
 
           <div class="topbar-right">
-            <button type="button" class="icon-btn" id="btn-help-top" aria-label="Shortcuts and tips (?)" title="Shortcuts and tips (?)">${unsafeHTML(iconHelp)}</button>
-            <a class="icon-btn" id="topbar-settings" href="/settings" data-route="/settings" data-section="settings" aria-label="Settings" title="Settings">${unsafeHTML(iconSettings)}</a>
+            <button type="button" class="icon-btn" id="btn-help-top" aria-label="Shortcuts and tips (?)" title="Shortcuts and tips (?)">${iconHelp}</button>
+            <a class="icon-btn" id="topbar-settings" href="/settings" data-route="/settings" data-section="settings" aria-label="Settings" title="Settings">${iconSettings}</a>
             <button type="button" class="theme-btn" id="btn-theme-top" aria-label="Theme: Auto" title="Switch theme (Auto / Light / Dark)"></button>
           </div>
         </div>
@@ -181,38 +180,34 @@ export class OtrApp extends OtrElement {
           <section>
             <h3>Keyboard Shortcuts</h3>
             ${SHORTCUT_SCOPES.map(
-              (scope) => `
+              (scope) => html`
                 <div class="help-shortcut-group">
                   <h4>${scope}</h4>
                   <div class="help-shortcut-list">${renderShortcutRows(scope)}</div>
                 </div>
               `,
-            ).join('')}
+            )}
           </section>
           <section>
             <h3>Power Tips</h3>
             <div class="help-tip-groups">
-              ${(['Listen', 'Search', 'Clips', 'Mentions', 'System'] as const)
-                .map((area) => {
-                  const tips = POWER_TIPS.filter((tip) => tip.area === area);
-                  if (tips.length === 0) return '';
-                  return `
-                    <div class="help-tip-group">
-                      <h4>${area}</h4>
-                      ${tips
-                        .map(
-                          (tip) => `
-                            <div class="help-tip-entry">
-                              <strong>${tip.title}</strong>
-                              <span>${tip.detail}</span>
-                            </div>
-                          `,
-                        )
-                        .join('')}
-                    </div>
-                  `;
-                })
-                .join('')}
+              ${(['Listen', 'Search', 'Clips', 'Mentions', 'System'] as const).map((area) => {
+                const tips = POWER_TIPS.filter((tip) => tip.area === area);
+                if (tips.length === 0) return null;
+                return html`
+                  <div class="help-tip-group">
+                    <h4>${area}</h4>
+                    ${tips.map(
+                      (tip) => html`
+                        <div class="help-tip-entry">
+                          <strong>${tip.title}</strong>
+                          <span>${tip.detail}</span>
+                        </div>
+                      `,
+                    )}
+                  </div>
+                `;
+              })}
             </div>
           </section>
         </div>
@@ -236,6 +231,7 @@ export class OtrApp extends OtrElement {
     this.helpSideBtn = this.$<HTMLButtonElement>('#btn-help-side');
     this.helpDialog = this.$<HTMLDialogElement>('#help-dialog');
     this.sectionLinks = this.$all<HTMLAnchorElement>('[data-section]');
+    this.setMobileMenuOpen(false);
   }
 
   protected bindEvents(): void {
@@ -385,7 +381,7 @@ export class OtrApp extends OtrElement {
   private syncSidebarState(): void {
     this.toggleAttribute('sidebar-collapsed', this.sidebarCollapsed);
     this.renderLit(
-      html`${unsafeHTML(this.sidebarCollapsed ? iconPanelLeftOpen : iconPanelLeftClose)}`,
+      html`${this.sidebarCollapsed ? iconPanelLeftOpen : iconPanelLeftClose}`,
       this.sidebarCollapseBtn,
     );
     const label = this.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar';
@@ -400,7 +396,7 @@ export class OtrApp extends OtrElement {
     this.mobileMenuBtn.setAttribute('aria-expanded', String(open));
     this.mobileRouteLabelEl.classList.toggle('active', open);
     this.mobileRouteLabelEl.setAttribute('aria-expanded', String(open));
-    this.renderLit(html`${unsafeHTML(open ? iconClose : iconMenu)}`, this.mobileMenuBtn);
+    this.renderLit(html`${open ? iconClose : iconMenu}`, this.mobileMenuBtn);
     this.mobileMenuBtn.setAttribute(
       'aria-label',
       open ? 'Close navigation menu' : 'Open navigation menu',
@@ -412,7 +408,7 @@ export class OtrApp extends OtrElement {
     const icon =
       this.themePref === 'light' ? iconSun : this.themePref === 'dark' ? iconMoon : iconMonitor;
     for (const btn of [this.themeTopBtn, this.themeSideBtn]) {
-      this.renderLit(html`${unsafeHTML(icon)}<span>${label}</span>`, btn);
+      this.renderLit(html`${icon}<span>${label}</span>`, btn);
       btn.setAttribute('aria-label', `Theme: ${label}. Click to switch.`);
       btn.title = `Theme: ${label} (click to cycle Auto / Light / Dark)`;
     }

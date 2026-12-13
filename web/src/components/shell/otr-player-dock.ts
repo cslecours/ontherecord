@@ -1,5 +1,4 @@
 import { html } from 'lit-html';
-import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import type { PlaybackSnapshot } from '../../audio-engine';
 import { navigateTo } from '../../dom';
 import { iconLink, iconMore, iconPause, iconPlay, iconRadio, iconScissors } from '../../icons';
@@ -75,8 +74,8 @@ export class OtrPlayerDock extends OtrElement {
           </div>
           <div class="drawer-actions">
             <button type="button" class="btn sm" id="btn-zoom" title="Toggle zoomed vs 24h timeline">Zoomed</button>
-            <button type="button" class="btn sm" id="btn-copy-link" title="Copy timestamp link">${unsafeHTML(iconLink)} Link</button>
-            <button type="button" class="btn sm amber" id="btn-trim-toggle" aria-expanded="false" title="Trim & export audio clip">${unsafeHTML(iconScissors)} Trim</button>
+            <button type="button" class="btn sm" id="btn-copy-link" title="Copy timestamp link">${iconLink} Link</button>
+            <button type="button" class="btn sm amber" id="btn-trim-toggle" aria-expanded="false" title="Trim & export audio clip">${iconScissors} Trim</button>
           </div>
         </div>
 
@@ -100,7 +99,7 @@ export class OtrPlayerDock extends OtrElement {
 
           <div class="transport">
             <button type="button" class="btn sm" data-skip="-10" title="Back 10 seconds (←)">-10s</button>
-            <button type="button" class="btn sm primary" id="btn-play" title="Play / Pause (Space)">${unsafeHTML(iconPlay)} Play</button>
+            <button type="button" class="btn sm primary" id="btn-play" title="Play / Pause (Space)"></button>
             <button type="button" class="btn sm" data-skip="10" title="Forward 10 seconds (→)">+10s</button>
           </div>
 
@@ -111,7 +110,7 @@ export class OtrPlayerDock extends OtrElement {
               id="btn-dock-live"
               aria-pressed="false"
               title="Listen to current station live in real time"
-            >${unsafeHTML(iconRadio)} Live</button>
+            >${iconRadio} Live</button>
             <div class="speed-popover">
               <button
                 type="button"
@@ -123,13 +122,17 @@ export class OtrPlayerDock extends OtrElement {
                 title="Playback speed"
               >1×</button>
               <div class="speed-menu" id="speed-menu" role="listbox" aria-label="Playback speed">
-                ${[...SPEEDS]
-                  .reverse()
-                  .map(
-                    (s) =>
-                      `<button type="button" class="speed-opt ${s === 1 ? 'active' : ''}" role="option" aria-selected="${s === 1}" data-speed="${s}">${s}×</button>`,
-                  )
-                  .join('')}
+                ${[...SPEEDS].reverse().map(
+                  (s) => html`
+                    <button
+                      type="button"
+                      class=${`speed-opt ${s === 1 ? 'active' : ''}`}
+                      role="option"
+                      aria-selected=${String(s === 1)}
+                      data-speed=${s}
+                    >${s}×</button>
+                  `,
+                )}
               </div>
             </div>
             <button
@@ -140,7 +143,7 @@ export class OtrPlayerDock extends OtrElement {
               aria-controls="drawer-tools"
               aria-label="More player controls"
               title="More controls (jumps, zoom, copy link, trim)"
-            >${unsafeHTML(iconMore)}</button>
+            >${iconMore}</button>
           </div>
         </div>
       </div>
@@ -155,6 +158,7 @@ export class OtrPlayerDock extends OtrElement {
     this.showEl = this.$('#dock-show');
     this.openListenBtn = this.$<HTMLButtonElement>('#btn-open-listen');
     this.playBtn = this.$<HTMLButtonElement>('#btn-play');
+    this.renderLit(html`${iconPlay} Play`, this.playBtn);
     this.skipBtns = this.$all<HTMLButtonElement>('[data-skip]');
     this.liveToggleBtn = this.$<HTMLButtonElement>('#btn-dock-live');
     this.toastEl = this.$('#dock-toast');
@@ -533,7 +537,7 @@ export class OtrPlayerDock extends OtrElement {
     if (this.lastPlaying !== snap.playing) {
       this.lastPlaying = snap.playing;
       this.renderLit(
-        html`${unsafeHTML(snap.playing ? iconPause : iconPlay)} ${snap.playing ? 'Pause' : 'Play'}`,
+        html`${snap.playing ? iconPause : iconPlay} ${snap.playing ? 'Pause' : 'Play'}`,
         this.playBtn,
       );
     }

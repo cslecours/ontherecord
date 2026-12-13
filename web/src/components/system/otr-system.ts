@@ -1,5 +1,4 @@
-import { html } from 'lit-html';
-import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
+import { html, type TemplateResult } from 'lit-html';
 import { navigateTo } from '../../dom';
 import { iconActivity, iconCpu, iconDatabase } from '../../icons';
 import { OtrElement } from '../../lib/element';
@@ -9,7 +8,7 @@ import systemCSS from './otr-system.css?inline';
 
 const SYSTEM_TABS: Record<
   SystemTab,
-  { path: string; label: string; icon: string; tag: string; load: () => Promise<unknown> }
+  { path: string; label: string; icon: TemplateResult; tag: string; load: () => Promise<unknown> }
 > = {
   status: {
     path: '/status',
@@ -56,7 +55,7 @@ export class OtrSystem extends OtrElement {
             ${TAB_ORDER.map((tab) => {
               const cfg = SYSTEM_TABS[tab];
               return html`<a class="subtab" href="${cfg.path}" data-sys-tab="${tab}"
-                >${unsafeHTML(cfg.icon)}<span>${cfg.label}</span></a
+                >${cfg.icon}<span>${cfg.label}</span></a
               >`;
             })}
           </nav>

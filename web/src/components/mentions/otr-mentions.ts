@@ -1,4 +1,5 @@
 import { html } from 'lit-html';
+import { live } from 'lit-html/directives/live.js';
 import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import {
   type EntitySummary,
@@ -18,6 +19,7 @@ import { OtrElement } from '../../lib/element';
 import { formatClock, formatDateISO } from '../../lib/format';
 import { bindHelpPopovers } from '../../lib/help-popover';
 import { isAbortError } from '../../lib/http';
+import { queryCache, queryKeys } from '../../lib/query';
 import { createSheet, sharedStyles } from '../../shared-styles';
 import { highlightText } from '../../transcript-layout';
 import { sharedResultStyles } from '../shared/shared-result-styles';
@@ -68,9 +70,7 @@ export class OtrMentions extends OtrElement {
                 <button type="button" class="seg-btn" data-days="7">7d</button>
               </div>
               <input type="date" id="date-input" title="End date" />
-              <select id="station-select" title="Filter by station">
-                <option value="">All stations</option>
-              </select>
+              <select id="station-select" title="Filter by station"></select>
               <div class="seg-group" id="type-group" role="group" aria-label="Entity type">
                 <button type="button" class="seg-btn active" data-type="">All</button>
                 <button type="button" class="seg-btn" data-type="PERSON">People</button>
@@ -78,9 +78,9 @@ export class OtrMentions extends OtrElement {
               </div>
             </div>
             <div class="group">
-              <button type="button" class="btn sm" id="btn-reindex" title="Re-extract entities across recent transcripts using current glossary and aliases">${unsafeHTML(iconRefresh)} Re-index</button>
+              <button type="button" class="btn sm" id="btn-reindex" title="Re-extract entities across recent transcripts using current glossary and aliases">${iconRefresh} Re-index</button>
               <details class="help-tip help-tip-inline">
-                <summary aria-label="Re-index help" title="Re-index help">${unsafeHTML(iconHelp)}</summary>
+                <summary aria-label="Re-index help" title="Re-index help">${iconHelp}</summary>
                 <div class="help-tip-body">
                   <p>Re-index scans existing transcripts again with the current Search Aliases, Whisper Glossary, and FR/EN name heuristics. It does not re-run speech-to-text.</p>
                 </div>
@@ -91,20 +91,15 @@ export class OtrMentions extends OtrElement {
         </section>
 
         <section class="card">
-          <div class="stats-grid" id="stats-grid">
-            <div><div class="val">—</div><div class="lbl">Total Mentions</div></div>
-            <div><div class="val blue">—</div><div class="lbl">Unique People</div></div>
-            <div><div class="val green">—</div><div class="lbl">Unique Organizations</div></div>
-            <div><div class="val amber">—</div><div class="lbl">Watchlist Hits</div></div>
-          </div>
+          <div class="stats-grid" id="stats-grid"></div>
         </section>
 
         <section class="card">
           <div class="head-row">
             <div class="group">
-              <h2 class="title-icon">${unsafeHTML(iconBell)} Watchlist Hits (<span id="hits-count">0</span>)</h2>
+              <h2 class="title-icon">${iconBell} Watchlist Hits (<span id="hits-count">0</span>)</h2>
               <details class="help-tip help-tip-inline">
-                <summary aria-label="Watchlist cooldown help" title="Watchlist cooldown help">${unsafeHTML(iconHelp)}</summary>
+                <summary aria-label="Watchlist cooldown help" title="Watchlist cooldown help">${iconHelp}</summary>
                 <div class="help-tip-body">
                   <p>Every matching segment is logged. The cooldown suppresses repeat email alerts for the same rule and station; it does not hide Mentions or stop hit logging.</p>
                 </div>
@@ -118,9 +113,9 @@ export class OtrMentions extends OtrElement {
         <section class="card">
           <div class="head-row">
             <div class="group">
-              <h2 class="title-icon">${unsafeHTML(iconUsers)} <span id="entities-title">Mentioned Today</span></h2>
+              <h2 class="title-icon">${iconUsers} <span id="entities-title">Mentioned Today</span></h2>
               <details class="help-tip help-tip-inline">
-                <summary aria-label="Entity extraction help" title="Entity extraction help">${unsafeHTML(iconHelp)}</summary>
+                <summary aria-label="Entity extraction help" title="Entity extraction help">${iconHelp}</summary>
                 <div class="help-tip-body">
                   <p>Entities are matched in priority order: configured Search Aliases, Whisper Glossary terms, then FR/EN name and acronym heuristics. Overlapping matches prefer the configured terms.</p>
                 </div>
@@ -138,6 +133,16 @@ export class OtrMentions extends OtrElement {
     this.reindexBtn = this.$<HTMLButtonElement>('#btn-reindex');
     this.feedbackEl = this.$('#feedback');
     this.statsEl = this.$('#stats-grid');
+    this.renderLit(html`<option value="">All stations</option>`, this.stationSelect);
+    this.renderLit(
+      html`
+        <div><div class="val">—</div><div class="lbl">Total Mentions</div></div>
+        <div><div class="val blue">—</div><div class="lbl">Unique People</div></div>
+        <div><div class="val green">—</div><div class="lbl">Unique Organizations</div></div>
+        <div><div class="val amber">—</div><div class="lbl">Watchlist Hits</div></div>
+      `,
+      this.statsEl,
+    );
     this.hitsCountEl = this.$('#hits-count');
     this.hitsEl = this.$('#hits-list');
     this.entitiesTitleEl = this.$('#entities-title');
@@ -265,7 +270,7 @@ export class OtrMentions extends OtrElement {
   private async init(): Promise<void> {
     const signal = this.nextRequestSignal('stations');
     const [statusResult, settingsResult] = await Promise.allSettled([
-      fetchStatus(signal),
+      queryCache.fetch(queryKeys.status, fetchStatus, { signal }),
       fetchSettings(signal),
     ]);
     if (signal.aborted) return;
@@ -280,11 +285,12 @@ export class OtrMentions extends OtrElement {
           <option value="">All stations</option>
           ${this.stations.map(
             (s) =>
-              html`<option value=${s.ID} ?selected=${s.ID === this.stationFilter}>${s.Name}</option>`,
+              html`<option value=${s.ID} .selected=${live(s.ID === this.stationFilter)}>${s.Name}</option>`,
           )}
         `,
         this.stationSelect,
       );
+      this.stationSelect.value = this.stationFilter;
     }
     if (settingsResult.status === 'fulfilled') {
       this.watchlistRuleCount = (settingsResult.value.watchlist || []).length;
@@ -455,7 +461,7 @@ export class OtrMentions extends OtrElement {
                 class="btn sm primary"
                 data-play-station=${h.station_id}
                 data-play-at=${h.started_at_utc}
-              >${unsafeHTML(iconPlay)} Play</button>
+              >${iconPlay} Play</button>
             </div>
             <div class="hit-text">${unsafeHTML(highlightText(h.snippet, h.matched_term))}</div>
           </article>
@@ -532,7 +538,7 @@ export class OtrMentions extends OtrElement {
                             class="btn sm primary"
                             data-play-station=${o.station_id}
                             data-play-at=${o.started_at_utc}
-                          >${unsafeHTML(iconPlay)} Play</button>
+                          >${iconPlay} Play</button>
                         </div>
                         <div class="hit-text">${unsafeHTML(highlightText(o.snippet, ent.entity_text))}</div>
                       </div>
@@ -543,7 +549,7 @@ export class OtrMentions extends OtrElement {
             <div class="occ-panel">
               <div class="occ-actions">
                 <span class="meta">Showing timestamped mentions in current window</span>
-                <button type="button" class="btn sm" data-search-entity=${ent.entity_text}>${unsafeHTML(iconSearch)} Search all history</button>
+                <button type="button" class="btn sm" data-search-entity=${ent.entity_text}>${iconSearch} Search all history</button>
               </div>
               ${occBody}
             </div>

@@ -28,6 +28,7 @@ export function bindHelpPopovers(root: ShadowRoot, signal: AbortSignal): void {
     }
   };
 
+  // `<details>` `toggle` does not bubble, so capture phase is required.
   root.addEventListener(
     'toggle',
     (event) => {
@@ -41,23 +42,26 @@ export function bindHelpPopovers(root: ShadowRoot, signal: AbortSignal): void {
       const body = details.querySelector<HTMLElement>('.help-tip-body');
       if (body) body.removeAttribute('style');
     },
-    { signal },
+    { capture: true, signal },
   );
 
-  root.addEventListener(
+  // Listen on window with composedPath() so clicks outside this ShadowRoot also dismiss popovers.
+  window.addEventListener(
     'click',
     (event) => {
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      if (!target.closest('details.help-tip-inline')) closeAll();
+      const path = event.composedPath();
+      const clickedInsidePopover = path.some(
+        (node) => node instanceof HTMLDetailsElement && node.matches('.help-tip-inline'),
+      );
+      if (!clickedInsidePopover) closeAll();
     },
     { signal },
   );
 
-  root.addEventListener(
+  window.addEventListener(
     'keydown',
     (event) => {
-      if ((event as KeyboardEvent).key === 'Escape') closeAll();
+      if (event.key === 'Escape') closeAll();
     },
     { signal },
   );

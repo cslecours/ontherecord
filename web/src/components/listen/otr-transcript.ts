@@ -56,7 +56,7 @@ export class OtrTranscript extends OtrElement {
       <section class="card tx-card">
         <div class="tx-toolbar" id="tx-toolbar">
           <div class="tx-title-wrap">
-            <h2>${unsafeHTML(iconTranscript)} Transcript</h2>
+            <h2>${iconTranscript} Transcript</h2>
             <span class="tx-counts" id="tx-counts"></span>
           </div>
           <div class="group">
@@ -65,15 +65,13 @@ export class OtrTranscript extends OtrElement {
               <span id="tx-active-ts">--:--:--</span>
               <button type="button" class="tx-chip" id="btn-active-in">In</button>
               <button type="button" class="tx-chip" id="btn-active-out">Out</button>
-              <button type="button" class="tx-chip quote" id="btn-active-quote" title="Copy current phrase as quote">${unsafeHTML(iconQuote)}</button>
+              <button type="button" class="tx-chip quote" id="btn-active-quote" title="Copy current phrase as quote"><span class="ic-quote">${iconQuote}</span><span class="ic-check">${iconCheck}</span></button>
             </div>
             <div class="export-popover">
-              <button type="button" class="btn sm" id="btn-export-toggle" aria-haspopup="true" aria-expanded="false" title="Export transcript as .txt, .md, .srt, or .vtt">${unsafeHTML(iconDownload)} Export</button>
+              <button type="button" class="btn sm" id="btn-export-toggle" aria-haspopup="true" aria-expanded="false" title="Export transcript as .txt, .md, .srt, or .vtt">${iconDownload} Export</button>
               <div class="export-menu" id="export-menu">
                 <span class="export-menu-lbl">Scope</span>
-                <select id="export-scope" title="Transcript export scope">
-                  <option value="day">Full day</option>
-                </select>
+                <select id="export-scope" title="Transcript export scope"></select>
                 <span class="export-menu-lbl">Download format</span>
                 <div class="export-formats">
                   <button type="button" class="btn sm" data-export-fmt="txt">.txt</button>
@@ -83,7 +81,7 @@ export class OtrTranscript extends OtrElement {
                 </div>
               </div>
             </div>
-            <button type="button" class="btn sm" id="btn-locate" title="Scroll to current playhead">${unsafeHTML(iconLocate)} Locate</button>
+            <button type="button" class="btn sm" id="btn-locate" title="Scroll to current playhead">${iconLocate} Locate</button>
             <button type="button" class="btn sm" id="btn-tx-follow">Auto-follow: On</button>
           </div>
         </div>
@@ -111,6 +109,7 @@ export class OtrTranscript extends OtrElement {
     this.exportBtn = this.$<HTMLButtonElement>('#btn-export-toggle');
     this.exportMenuEl = this.$('#export-menu');
     this.exportScopeSelect = this.$<HTMLSelectElement>('#export-scope');
+    this.renderLit(html`<option value="day">Full day</option>`, this.exportScopeSelect);
     this.searchBannerEl = this.$('#tx-search-banner');
     this.searchBannerTextEl = this.$('#tx-search-banner-text');
     this.streamEl = this.$('#tx-stream');
@@ -401,10 +400,8 @@ export class OtrTranscript extends OtrElement {
     });
     if (ok) {
       btn.classList.add('copied');
-      this.renderLit(html`${unsafeHTML(iconCheck)}`, btn);
       window.setTimeout(() => {
         btn.classList.remove('copied');
-        this.renderLit(html`${unsafeHTML(iconQuote)}`, btn);
       }, 1400);
     }
   }
@@ -653,7 +650,7 @@ export class OtrTranscript extends OtrElement {
             <span class="tx-turn-actions">
               <button type="button" class="tx-chip" data-turn-in=${blk.turnIdx} title="Set clip start to this turn">In</button>
               <button type="button" class="tx-chip" data-turn-out=${blk.turnIdx} title="Set clip end to this turn">Out</button>
-              <button type="button" class="tx-chip quote" data-turn-quote=${blk.turnIdx} title="Copy quote + deep link" aria-label="Copy quote">${unsafeHTML(iconQuote)}</button>
+              <button type="button" class="tx-chip quote" data-turn-quote=${blk.turnIdx} title="Copy quote + deep link" aria-label="Copy quote"><span class="ic-quote">${iconQuote}</span><span class="ic-check">${iconCheck}</span></button>
             </span>
           </div>
           <p class="tx-prose">${proseTemplates}</p>

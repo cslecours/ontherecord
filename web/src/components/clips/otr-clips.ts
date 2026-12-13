@@ -1,5 +1,5 @@
 import { html, type TemplateResult } from 'lit-html';
-import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
+import { live } from 'lit-html/directives/live.js';
 import {
   buildSavedClipAudioURL,
   deleteClip,
@@ -26,6 +26,7 @@ import { parseTagsInput } from '../../lib/editorial';
 import { OtrElement } from '../../lib/element';
 import { formatClock, formatDateISO, formatDuration } from '../../lib/format';
 import { isAbortError } from '../../lib/http';
+import { queryCache, queryKeys } from '../../lib/query';
 import { playerController } from '../../player-controller';
 import { createSheet, sharedStyles } from '../../shared-styles';
 import clipsCSS from './otr-clips.css?inline';
@@ -75,16 +76,16 @@ export class OtrClips extends OtrElement {
               <button type="button" class="btn sm" id="btn-back-clips">← All Saved Clips</button>
               <span class="meta" id="detail-subtitle"></span>
             </div>
-            <button type="button" class="btn sm" id="btn-detail-copy-link">${unsafeHTML(iconLink)} Copy Permalink</button>
+            <button type="button" class="btn sm" id="btn-detail-copy-link">${iconLink} Copy Permalink</button>
           </div>
         </section>
 
         <section class="card" id="filters-card">
-          <h2>${unsafeHTML(iconBookmark)} Saved Clips &amp; Quote Library</h2>
+          <h2>${iconBookmark} Saved Clips &amp; Quote Library</h2>
           <form class="clips-filters" id="clips-form">
             <input type="search" id="clip-q" placeholder="Filter by title, quote, notes, or tag…" autocomplete="off" />
-            <select id="clip-station" title="Filter by station"><option value="">All stations</option></select>
-            <button type="submit" class="btn primary">${unsafeHTML(iconSearch)} Filter</button>
+            <select id="clip-station" title="Filter by station"></select>
+            <button type="submit" class="btn primary">${iconSearch} Filter</button>
           </form>
           <div id="clip-tags" class="tag-bar hidden"></div>
           <div id="clips-error" class="err" style="margin-top:0.5rem;" role="status" aria-live="polite"></div>
@@ -101,6 +102,7 @@ export class OtrClips extends OtrElement {
     this.detailBarEl = this.$('#detail-bar');
     this.qInput = this.$<HTMLInputElement>('#clip-q');
     this.stationSelect = this.$<HTMLSelectElement>('#clip-station');
+    this.renderLit(html`<option value="">All stations</option>`, this.stationSelect);
     this.tagBarEl = this.$('#clip-tags');
     this.errEl = this.$('#clips-error');
     this.summaryEl = this.$('#clips-summary');
@@ -311,7 +313,7 @@ export class OtrClips extends OtrElement {
     this.detailClipId = this.parseDetailClipId();
     const signal = this.nextRequestSignal('stations');
     try {
-      const st = await fetchStatus(signal);
+      const st = await queryCache.fetch(queryKeys.status, fetchStatus, { signal });
       if (signal.aborted) return;
       this.stations = st.Stations || [];
       this.timezone = st.Timezone || this.timezone;
@@ -496,9 +498,9 @@ export class OtrClips extends OtrElement {
             </div>
           </div>
           <div class="group">
-            <button type="button" class="btn sm" data-clip-listen=${c.id} title="Open in Listen DVR">${unsafeHTML(iconPlay)} Listen</button>
-            <button type="button" class="btn sm" data-clip-quote=${c.id} title="Copy quote + deep link">${unsafeHTML(iconQuote)} Quote</button>
-            <button type="button" class="btn sm" data-clip-copy-link=${c.id} title="Copy permalink">${unsafeHTML(iconLink)} Link</button>
+            <button type="button" class="btn sm" data-clip-listen=${c.id} title="Open in Listen DVR">${iconPlay} Listen</button>
+            <button type="button" class="btn sm" data-clip-quote=${c.id} title="Copy quote + deep link">${iconQuote} Quote</button>
+            <button type="button" class="btn sm" data-clip-copy-link=${c.id} title="Copy permalink">${iconLink} Link</button>
           </div>
         </div>
 
@@ -528,7 +530,10 @@ export class OtrClips extends OtrElement {
             ? null
             : html`
           <div class="clip-player" data-player-id=${c.id}>
-            <button type="button" class="btn sm primary" data-clip-play=${c.id}>${unsafeHTML(iconPlay)} Play</button>
+            <button type="button" class=${`btn sm primary ${this.playingClipId === c.id && this.inlinePlaying ? 'is-playing' : ''}`} data-clip-play=${c.id}>
+              <span class="clip-play-label">${iconPlay} Play</span>
+              <span class="clip-pause-label">${iconPause} Pause</span>
+            </button>
             <div class="clip-scrubber" data-clip-scrub=${c.id} role="progressbar" aria-label="Clip playback progress">
               <div class="clip-scrubber-fill" data-clip-fill=${c.id}></div>
             </div>
@@ -542,16 +547,16 @@ export class OtrClips extends OtrElement {
             ? html`
               <form class="clip-edit-form" data-edit-form=${c.id}>
                 <label>Title
-                  <input type="text" name="title" value=${c.title} required />
+                  <input type="text" name="title" .value=${live(c.title)} required />
                 </label>
                 <label>Tags (comma-separated)
-                  <input type="text" name="tags" value=${(c.tags || []).join(', ')} placeholder="politics, quote, energy" />
+                  <input type="text" name="tags" .value=${live((c.tags || []).join(', '))} placeholder="politics, quote, energy" />
                 </label>
                 <label>Notes
-                  <textarea name="notes" placeholder="Context, verification notes, speaker…">${c.notes || ''}</textarea>
+                  <textarea name="notes" placeholder="Context, verification notes, speaker…" .value=${live(c.notes || '')}></textarea>
                 </label>
                 <label>Transcript excerpt
-                  <textarea name="excerpt">${c.transcript_excerpt || ''}</textarea>
+                  <textarea name="excerpt" .value=${live(c.transcript_excerpt || '')}></textarea>
                 </label>
                 <div class="group">
                   <button type="submit" class="btn sm primary">Save changes</button>
@@ -568,20 +573,20 @@ export class OtrClips extends OtrElement {
               audioUnavailable
                 ? null
                 : html`
-                  <a class="btn sm" href=${oggURL} download>${unsafeHTML(iconDownload)} .ogg</a>
-                  <a class="btn sm amber" href=${mp3URL} download>${unsafeHTML(iconDownload)} .mp3</a>
+                  <a class="btn sm" href=${oggURL} download>${iconDownload} .ogg</a>
+                  <a class="btn sm amber" href=${mp3URL} download>${iconDownload} .mp3</a>
                 `
             }
           </div>
           <div class="group">
-            <button type="button" class="btn sm" data-clip-edit=${c.id}>${unsafeHTML(iconEdit)} ${isEditing ? 'Close' : 'Edit'}</button>
+            <button type="button" class="btn sm" data-clip-edit=${c.id}>${iconEdit} ${isEditing ? 'Close' : 'Edit'}</button>
             ${
               isDeleting
                 ? html`
                   <button type="button" class="btn sm danger" data-clip-delete=${c.id}>Confirm delete</button>
                   <button type="button" class="btn sm" data-clip-delete-cancel=${c.id}>Cancel</button>
                 `
-                : html`<button type="button" class="btn sm danger" data-clip-delete=${c.id}>${unsafeHTML(iconTrash)} Delete</button>`
+                : html`<button type="button" class="btn sm danger" data-clip-delete=${c.id}>${iconTrash} Delete</button>`
             }
           </div>
         </div>
@@ -653,10 +658,7 @@ export class OtrClips extends OtrElement {
       const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
 
       if (btn) {
-        this.renderLit(
-          html`${unsafeHTML(isPlaying ? iconPause : iconPlay)} ${isPlaying ? 'Pause' : 'Play'}`,
-          btn,
-        );
+        btn.classList.toggle('is-playing', isPlaying);
       }
       if (fill) {
         fill.style.width = `${pct.toFixed(1)}%`;

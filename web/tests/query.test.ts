@@ -62,18 +62,66 @@ describe('QueryCache', () => {
     assert.equal(requestSignal?.aborted, true);
   });
 
-  it('invalidates matching query-key prefixes', async () => {
+  it('invalidates matching query-key prefixes and ignores object key order', async () => {
     const cache = new QueryCache();
     let calls = 0;
     const queryFn = async () => ++calls;
-    const fetch = (key: readonly unknown[]) =>
-      cache.fetch(key, queryFn, { signal: new AbortController().signal });
 
-    assert.equal(await fetch(['jobs', { status: 'failed' }]), 1);
-    assert.equal(await fetch(['status']), 2);
+    assert.equal(await cache.fetch(['jobs', { status: 'failed', station: 'a' }], queryFn), 1);
+    assert.equal(await cache.fetch(['jobs', { station: 'a', status: 'failed' }], queryFn), 1);
+    assert.equal(await cache.fetch(['status'], queryFn), 2);
     cache.invalidate(['jobs']);
 
-    assert.equal(await fetch(['jobs', { status: 'failed' }]), 3);
-    assert.equal(await fetch(['status']), 2);
+    assert.equal(await cache.fetch(['jobs', { status: 'failed', station: 'a' }], queryFn), 3);
+    assert.equal(await cache.fetch(['status'], queryFn), 2);
+  });
+
+  it('prevents invalidated in-flight responses from overwriting cache and does not abort prior consumers', async () => {
+    const cache = new QueryCache();
+    let resolveFirst!: (value: string) => void;
+    let resolveSecond!: (value: string) => void;
+    let calls = 0;
+
+    const firstPromise = cache.fetch(
+      ['status'],
+      () =>
+        new Promise<string>((resolve) => {
+          calls += 1;
+          resolveFirst = resolve;
+        }),
+    );
+
+    const secondPromise = cache.refetch(
+      ['status'],
+      () =>
+        new Promise<string>((resolve) => {
+          calls += 1;
+          resolveSecond = resolve;
+        }),
+    );
+
+    await Promise.resolve();
+    assert.equal(calls, 2);
+    resolveSecond('fresh');
+    assert.equal(await secondPromise, 'fresh');
+
+    // Late resolution of invalidated first request must not clobber 'fresh' in cache.
+    resolveFirst('stale');
+    assert.equal(await firstPromise, 'stale');
+    assert.equal(await cache.fetch(['status'], async () => 'unexpected'), 'fresh');
+  });
+
+  it('evicts oldest idle entries when exceeding maxEntries', async () => {
+    const cache = new QueryCache(2);
+    let calls = 0;
+    const queryFn = async () => ++calls;
+
+    assert.equal(await cache.fetch(['a'], queryFn), 1);
+    assert.equal(await cache.fetch(['b'], queryFn), 2);
+    assert.equal(await cache.fetch(['c'], queryFn), 3);
+
+    // 'a' was evicted, 'b' and 'c' remain cached.
+    assert.equal(await cache.fetch(['b'], queryFn), 2);
+    assert.equal(await cache.fetch(['a'], queryFn), 4);
   });
 });

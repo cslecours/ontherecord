@@ -3,14 +3,29 @@ import { sharedStyles } from '../shared-styles';
 
 /**
  * Lightweight base class for Shadow DOM Web Components.
- * Provides one-time shell rendering, typed DOM queries, automatic AbortSignal
- * cleanup on disconnect, per-key request cancellation, and visibility-aware polling.
+ *
+ * Supports two rendering modes:
+ * 1. **Declarative single-root (`render()`)**: override `render()` and call
+ *    `this.renderView()` whenever component state changes. Best for data-driven
+ *    views (dashboards, tables, lists).
+ * 2. **Shell + targeted updates (`renderShell()`)**: override `renderShell()`
+ *    for components with high-frequency imperative updates (60fps scrubber,
+ *    audio playhead clock, large transcript highlight) or persistent child
+ *    outlets / native dialogs / Web Animations.
+ *
+ * Contract for `renderLit(template, container)`:
+ * - Any sub-container passed to `renderLit` MUST start empty (no initial
+ *   children in `renderShell()`), because `lit-html` appends rather than
+ *   clearing pre-existing DOM nodes.
+ * - Never mutate a `renderLit`-managed container with `.textContent` or
+ *   `.innerHTML`, which destroys `lit-html`'s comment markers.
  */
 export abstract class OtrElement extends HTMLElement {
   protected readonly root: ShadowRoot;
   private initialized = false;
   private connectAC: AbortController | null = null;
   private requestACs = new Map<string, AbortController>();
+  private litContainers = new WeakSet<HTMLElement | ShadowRoot>();
 
   constructor(sheets: CSSStyleSheet[] = [sharedStyles]) {
     super();
@@ -46,14 +61,41 @@ export abstract class OtrElement extends HTMLElement {
     this.connectAC = null;
   }
 
-  /** Renders static shadow DOM skeleton once on first connect. */
-  protected abstract renderShell(): void;
+  /** Renders static shadow DOM skeleton once on first connect (defaults to `renderView()`). */
+  protected renderShell(): void {
+    this.renderView();
+  }
 
-  /** Renders a lit-html template into the component's shadow root. */
+  /** Optional single-root declarative template; re-render via `this.renderView()`. */
+  protected render(): TemplateResult | null {
+    return null;
+  }
+
+  /** Re-renders `this.render()` into `this.root`. */
+  protected renderView(): void {
+    const tpl = this.render();
+    if (tpl !== null) {
+      this.renderLit(tpl, this.root);
+    }
+  }
+
+  /**
+   * Renders a lit-html template into `container` (defaults to `this.root`).
+   * Enforces the empty-container contract on first render to prevent silent
+   * DOM duplication when mixing `renderShell()` and sub-container `renderLit()`.
+   */
   protected renderLit(
     template: TemplateResult,
     container: HTMLElement | ShadowRoot = this.root,
   ): void {
+    if (!this.litContainers.has(container)) {
+      if (container !== this.root && container.childNodes.length > 0) {
+        throw new Error(
+          `<${this.tagName.toLowerCase()}> renderLit() target must start empty; found ${container.childNodes.length} pre-existing node(s).`,
+        );
+      }
+      this.litContainers.add(container);
+    }
     renderTemplate(template, container);
   }
 
