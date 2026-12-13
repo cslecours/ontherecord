@@ -6,8 +6,9 @@
   <meta name="color-scheme" content="dark light" />
   <title>ontherecord</title>
   <script>
+    var t;
     try {
-      var t = localStorage.getItem('otr-theme');
+      t = localStorage.getItem('otr-theme');
       if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
     } catch {}
   </script>
