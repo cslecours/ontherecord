@@ -1,0 +1,85 @@
+name: Build & Publish Database Image (PG18 Alpine + pgvector)
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths:
+      - "services/database/**"
+      - ".github/workflows/build-database-image.yml"
+  pull_request:
+    paths:
+      - "services/database/**"
+      - ".github/workflows/build-database-image.yml"
+  schedule:
+    # Weekly Sunday 05:15 UTC rebuild to pick up fresh postgres:18-alpine security patches.
+    - cron: "15 5 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/ontherecord-postgres
+
+jobs:
+  build-scan-push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build database image once (local docker load for smoke-test & Trivy scan)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./services/database
+          platforms: linux/amd64
+          pull: true
+          no-cache: true
+          load: true
+          tags: ontherecord-postgres:scan
+
+      - name: Smoke-test pgvector extension inside built image
+        run: |
+          CID=$(docker run -d --rm -e POSTGRES_PASSWORD=test ontherecord-postgres:scan)
+          trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 30); do
+            if docker exec "$CID" pg_isready -U postgres >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec "$CID" psql -U postgres -c "CREATE EXTENSION vector; SELECT '[1,2,3]'::vector <=> '[1,2,4]'::vector;"
+
+      - name: Scan database image with Trivy (CRITICAL, HIGH)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ontherecord-postgres:scan
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag and push exact scanned database image to GHCR
+        if: github.event_name != 'pull_request'
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          docker tag ontherecord-postgres:scan "${IMAGE_NAME}:18-alpine-sha-${SHORT_SHA}"
+          docker push "${IMAGE_NAME}:18-alpine-sha-${SHORT_SHA}"
+
+          if [ "${GITHUB_REF}" = "refs/heads/main" ] || [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            docker tag ontherecord-postgres:scan "${IMAGE_NAME}:18-alpine"
+            docker push "${IMAGE_NAME}:18-alpine"
+          fi

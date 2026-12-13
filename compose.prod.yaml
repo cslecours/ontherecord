@@ -15,8 +15,7 @@
 
 services:
   database:
-    build:
-      context: ./services/database
+    image: ${ONTHERECORD_POSTGRES_IMAGE:-ghcr.io/cslecours/ontherecord-postgres:18-alpine}
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${DB_USER:-ontherecord}
