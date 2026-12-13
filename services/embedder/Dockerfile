@@ -8,6 +8,8 @@ RUN apt-get update -qq \
     && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir --upgrade -q "pip>=25.3" "setuptools>=78.1.1" \
     && pip install --no-cache-dir -q fastembed \
+    && pip uninstall -y -q setuptools \
+    && rm -rf /usr/local/lib/python3.12/ensurepip \
     && mkdir -p /app /models/fastembed \
     && chown -R 568:568 /app /models
 
