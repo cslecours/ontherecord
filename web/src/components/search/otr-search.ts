@@ -1,3 +1,5 @@
+import { html, type TemplateResult } from 'lit-html';
+import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import {
   fetchSearch,
   fetchStatus,
@@ -5,7 +7,7 @@ import {
   type SearchTimelineBucket,
   type StationView,
 } from '../../api';
-import { esc, navigateTo, sanitizeHeadline } from '../../dom';
+import { navigateTo, sanitizeHeadline } from '../../dom';
 import { iconHelp, iconPlay, iconQuote, iconSearch } from '../../icons';
 import { computeDatePreset, type DatePreset, detectDatePreset } from '../../lib/editorial';
 import { OtrElement } from '../../lib/element';
@@ -53,13 +55,13 @@ export class OtrSearch extends OtrElement {
   }
 
   protected renderShell(): void {
-    this.root.innerHTML = `
+    this.renderLit(html`
       <div class="stack">
         <section class="card">
           <div class="head-row">
             <h2>Search Transcripts</h2>
             <details class="help-tip help-tip-inline">
-              <summary aria-label="Search help" title="Search help">${iconHelp}</summary>
+              <summary aria-label="Search help" title="Search help">${unsafeHTML(iconHelp)}</summary>
               <div class="help-tip-body">
                 <p>Search ignores accents and casing. Trigram fuzzy matching helps catch close spellings and transcription variations.</p>
                 <p>Search Aliases automatically expand a query to configured canonical names and alternate spellings. Any added variants appear below the filters.</p>
@@ -72,7 +74,7 @@ export class OtrSearch extends OtrElement {
             <select id="show" title="Filter by show"><option value="">All shows</option></select>
             <input type="date" id="from" title="From date" />
             <input type="date" id="to" title="To date" />
-            <button type="submit" class="btn primary">${iconSearch} Search</button>
+            <button type="submit" class="btn primary">${unsafeHTML(iconSearch)} Search</button>
           </form>
           <div class="preset-row">
             <div class="preset-group" role="group" aria-label="Quick date presets">
@@ -94,7 +96,7 @@ export class OtrSearch extends OtrElement {
           <div id="pager" class="pager"></div>
         </section>
       </div>
-    `;
+    `);
 
     this.qInput = this.$<HTMLInputElement>('#q');
     this.stationSelect = this.$<HTMLSelectElement>('#station');
@@ -240,14 +242,16 @@ export class OtrSearch extends OtrElement {
 
       const pendingStation = this.stationSelect.dataset.pending || '';
       const pendingShow = this.showSelect.dataset.pending || '';
-      this.stationSelect.innerHTML =
-        `<option value="">All stations</option>` +
-        this.stations
-          .map(
+      this.renderLit(
+        html`
+          <option value="">All stations</option>
+          ${this.stations.map(
             (s) =>
-              `<option value="${esc(s.ID)}" ${s.ID === pendingStation ? 'selected' : ''}>${esc(s.Name)}</option>`,
-          )
-          .join('');
+              html`<option value=${s.ID} ?selected=${s.ID === pendingStation}>${s.Name}</option>`,
+          )}
+        `,
+        this.stationSelect,
+      );
       this.populateShowOptions(pendingShow);
       this.$('#tz-hint').textContent = this.timezone;
       this.syncPresetHighlight();
@@ -265,20 +269,22 @@ export class OtrSearch extends OtrElement {
     if (selectedStation) {
       const st = this.stations.find((s) => s.ID === selectedStation);
       const shows = st?.Shows || [];
-      this.showSelect.innerHTML =
-        `<option value="">All shows</option>` +
-        shows
-          .map(
+      this.renderLit(
+        html`
+          <option value="">All shows</option>
+          ${shows.map(
             (sh) =>
-              `<option value="${esc(sh.id)}" ${sh.id === selectedShow ? 'selected' : ''}>${esc(sh.name)}</option>`,
-          )
-          .join('');
+              html`<option value=${sh.id} ?selected=${sh.id === selectedShow}>${sh.name}</option>`,
+          )}
+        `,
+        this.showSelect,
+      );
       return;
     }
 
     // All stations selected: group shows by station, preserving unique show IDs.
     const seen = new Set<string>();
-    const groups: string[] = [];
+    const groups: TemplateResult[] = [];
     for (const st of this.stations) {
       const shows = (st.Shows || []).filter((sh) => {
         if (seen.has(sh.id)) return false;
@@ -287,15 +293,15 @@ export class OtrSearch extends OtrElement {
       });
       if (shows.length === 0) continue;
       groups.push(
-        `<optgroup label="${esc(st.Name)}">${shows
-          .map(
+        html`<optgroup label=${st.Name}>
+          ${shows.map(
             (sh) =>
-              `<option value="${esc(sh.id)}" ${sh.id === selectedShow ? 'selected' : ''}>${esc(sh.name)}</option>`,
-          )
-          .join('')}</optgroup>`,
+              html`<option value=${sh.id} ?selected=${sh.id === selectedShow}>${sh.name}</option>`,
+          )}
+        </optgroup>`,
       );
     }
-    this.showSelect.innerHTML = `<option value="">All shows</option>${groups.join('')}`;
+    this.renderLit(html`<option value="">All shows</option>${groups}`, this.showSelect);
   }
 
   private syncPresetHighlight(): void {
@@ -393,7 +399,7 @@ export class OtrSearch extends OtrElement {
   private renderTimelineStrip(): void {
     if (!this.lastQuery || this.timelineBuckets.length === 0) {
       this.timelineEl.classList.add('hidden');
-      this.timelineEl.innerHTML = '';
+      this.renderLit(html``, this.timelineEl);
       return;
     }
 
@@ -409,64 +415,77 @@ export class OtrSearch extends OtrElement {
       ? formatClock(lastMs, this.timezone, false)
       : formatDateISO(lastMs, this.timezone);
 
-    const barsHtml = this.timelineBuckets
-      .map((b) => {
-        const ms = Date.parse(b.start_utc);
-        const dayISO = formatDateISO(ms, this.timezone);
-        const label = isHourly ? `${dayISO} ${formatClock(ms, this.timezone, false)}` : dayISO;
-        const pct = Math.max(10, Math.round((b.count / maxCount) * 100));
-        const tip = `${label} — ${b.count} match${b.count === 1 ? '' : 'es'}${isHourly ? '' : ' (click to filter day)'}`;
-        return `
-          <button type="button" class="hit-bar-btn" data-bucket-date="${esc(dayISO)}" title="${esc(tip)}" aria-label="${esc(tip)}">
-            <span class="hit-bar-fill" style="height:${pct}%"></span>
+    const bars = this.timelineBuckets.map((b) => {
+      const ms = Date.parse(b.start_utc);
+      const dayISO = formatDateISO(ms, this.timezone);
+      const label = isHourly ? `${dayISO} ${formatClock(ms, this.timezone, false)}` : dayISO;
+      const pct = Math.max(10, Math.round((b.count / maxCount) * 100));
+      const tip = `${label} — ${b.count} match${b.count === 1 ? '' : 'es'}${isHourly ? '' : ' (click to filter day)'}`;
+      return html`
+          <button
+            type="button"
+            class="hit-bar-btn"
+            data-bucket-date=${dayISO}
+            title=${tip}
+            aria-label=${tip}
+          >
+            <span class="hit-bar-fill" style=${`height:${pct}%`}></span>
           </button>
         `;
-      })
-      .join('');
+    });
 
     this.timelineEl.classList.remove('hidden');
-    this.timelineEl.innerHTML = `
+    this.renderLit(
+      html`
       <div class="hit-timeline-head">
         <span>Timeline hit distribution (${isHourly ? 'hourly' : 'daily'})</span>
         <span>Peak: ${maxCount} match${maxCount === 1 ? '' : 'es'}</span>
       </div>
-      <div class="hit-bars">${barsHtml}</div>
+      <div class="hit-bars">${bars}</div>
       <div class="hit-timeline-axis">
-        <span>${esc(firstLabel)}</span>
-        <span>${esc(lastLabel)}</span>
+        <span>${firstLabel}</span>
+        <span>${lastLabel}</span>
       </div>
-    `;
+    `,
+      this.timelineEl,
+    );
   }
 
   private renderResults(): void {
     if (this.expandedTerms.length > 0 && this.lastQuery) {
       this.aliasBarEl.classList.remove('hidden');
-      this.aliasBarEl.innerHTML =
-        `<span>Also matching aliases:</span>` +
-        this.expandedTerms.map((t) => `<span class="badge blue">${esc(t)}</span>`).join('');
+      this.renderLit(
+        html`<span>Also matching aliases:</span>${this.expandedTerms.map(
+          (t) => html`<span class="badge blue">${t}</span>`,
+        )}`,
+        this.aliasBarEl,
+      );
     } else {
       this.aliasBarEl.classList.add('hidden');
-      this.aliasBarEl.innerHTML = '';
+      this.renderLit(html``, this.aliasBarEl);
     }
 
     if (this.loading && this.hits.length === 0) {
       this.summaryEl.textContent = `Searching for "${this.lastQuery}"…`;
       this.timelineEl.classList.add('hidden');
-      this.resultsEl.innerHTML = '';
-      this.pagerEl.innerHTML = '';
+      this.renderLit(html``, this.resultsEl);
+      this.renderLit(html``, this.pagerEl);
       return;
     }
 
     if (!this.lastQuery) {
       this.summaryEl.textContent = '';
       this.timelineEl.classList.add('hidden');
-      this.resultsEl.innerHTML = `
+      this.renderLit(
+        html`
         <div class="empty-state">
           Search across transcribed broadcasts by person name, topic, or quote.<br>
           <span class="meta">Accent-insensitive full-text + fuzzy name matching with ±1 surrounding context.</span>
         </div>
-      `;
-      this.pagerEl.innerHTML = '';
+      `,
+        this.resultsEl,
+      );
+      this.renderLit(html``, this.pagerEl);
       return;
     }
 
@@ -479,49 +498,60 @@ export class OtrSearch extends OtrElement {
     this.renderTimelineStrip();
 
     if (this.hits.length === 0) {
-      this.resultsEl.innerHTML = `<div class="empty-state">No matching transcript segments found. Try broadening the date range or removing a filter.</div>`;
-      this.pagerEl.innerHTML = '';
+      this.renderLit(
+        html`<div class="empty-state">
+          No matching transcript segments found. Try broadening the date range or removing a filter.
+        </div>`,
+        this.resultsEl,
+      );
+      this.renderLit(html``, this.pagerEl);
       return;
     }
 
-    this.resultsEl.innerHTML = this.hits
-      .map((h, idx) => {
+    this.renderLit(
+      html`${this.hits.map((h, idx) => {
         const startMs = Date.parse(h.started_at_utc);
         const dateStr = formatDateISO(startMs, this.timezone);
         const clockStr = formatClock(startMs, this.timezone, true);
         const stName = this.stationNames.get(h.station_id) || h.station_id;
-        const prevHtml = h.prev_segment
-          ? `<div class="hit-ctx">… ${esc(h.prev_segment.text)}</div>`
-          : '';
-        const nextHtml = h.next_segment
-          ? `<div class="hit-ctx">${esc(h.next_segment.text)} …</div>`
-          : '';
-        return `
+        return html`
           <article class="hit">
             <div class="hit-head">
               <div class="hit-meta">
-                <span class="badge blue">${esc(stName)}</span>
-                ${h.show_name ? `<span class="hit-show">${esc(h.show_name)}</span>` : ''}
-                <span class="hit-time">${esc(dateStr)} ${esc(clockStr)}</span>
+                <span class="badge blue">${stName}</span>
+                ${h.show_name ? html`<span class="hit-show">${h.show_name}</span>` : null}
+                <span class="hit-time">${dateStr} ${clockStr}</span>
               </div>
               <div class="group">
-                <button type="button" class="btn sm" data-quote-idx="${idx}" title="Copy quote + deep link">${iconQuote} Quote</button>
-                <button type="button" class="btn sm primary" data-play-idx="${idx}">${iconPlay} Play here</button>
+                <button type="button" class="btn sm" data-quote-idx=${idx} title="Copy quote + deep link">${unsafeHTML(iconQuote)} Quote</button>
+                <button type="button" class="btn sm primary" data-play-idx=${idx}>${unsafeHTML(iconPlay)} Play here</button>
               </div>
             </div>
             <div class="hit-body">
-              ${prevHtml}
-              <div class="hit-text">${h.headline ? sanitizeHeadline(h.headline) : esc(h.text)}</div>
-              ${nextHtml}
+              ${h.prev_segment ? html`<div class="hit-ctx">… ${h.prev_segment.text}</div>` : null}
+              <div class="hit-text">
+                ${h.headline ? unsafeHTML(sanitizeHeadline(h.headline)) : h.text}
+              </div>
+              ${h.next_segment ? html`<div class="hit-ctx">${h.next_segment.text} …</div>` : null}
             </div>
           </article>
         `;
-      })
-      .join('');
+      })}`,
+      this.resultsEl,
+    );
 
-    this.pagerEl.innerHTML = this.hasMore
-      ? `<button type="button" class="btn" id="btn-more" ${this.loading ? 'disabled' : ''}>${this.loading ? 'Loading…' : `Load more (${(total - this.hits.length).toLocaleString()} remaining)`}</button>`
-      : '';
+    this.renderLit(
+      this.hasMore
+        ? html`<button type="button" class="btn" id="btn-more" ?disabled=${this.loading}>
+            ${
+              this.loading
+                ? 'Loading…'
+                : `Load more (${(total - this.hits.length).toLocaleString()} remaining)`
+            }
+          </button>`
+        : html``,
+      this.pagerEl,
+    );
   }
 }
 

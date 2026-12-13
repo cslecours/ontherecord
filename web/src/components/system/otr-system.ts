@@ -1,3 +1,5 @@
+import { html } from 'lit-html';
+import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import { navigateTo } from '../../dom';
 import { iconActivity, iconCpu, iconDatabase } from '../../icons';
 import { OtrElement } from '../../lib/element';
@@ -47,19 +49,21 @@ export class OtrSystem extends OtrElement {
   }
 
   protected renderShell(): void {
-    this.root.innerHTML = `
+    this.renderLit(html`
       <div class="stack">
         <section class="card subnav-card">
           <nav class="subnav" aria-label="System sections">
             ${TAB_ORDER.map((tab) => {
               const cfg = SYSTEM_TABS[tab];
-              return `<a class="subtab" href="${cfg.path}" data-sys-tab="${tab}">${cfg.icon}<span>${cfg.label}</span></a>`;
-            }).join('')}
+              return html`<a class="subtab" href="${cfg.path}" data-sys-tab="${tab}"
+                >${unsafeHTML(cfg.icon)}<span>${cfg.label}</span></a
+              >`;
+            })}
           </nav>
         </section>
         <div id="sys-panel"></div>
       </div>
-    `;
+    `);
 
     this.tabLinks = this.$all<HTMLAnchorElement>('[data-sys-tab]');
     this.panelEl = this.$('#sys-panel');

@@ -1,7 +1,8 @@
+import { render as renderTemplate, type TemplateResult } from 'lit-html';
 import { sharedStyles } from '../shared-styles';
 
 /**
- * Lightweight zero-dependency base class for Shadow DOM Web Components.
+ * Lightweight base class for Shadow DOM Web Components.
  * Provides one-time shell rendering, typed DOM queries, automatic AbortSignal
  * cleanup on disconnect, per-key request cancellation, and visibility-aware polling.
  */
@@ -47,6 +48,14 @@ export abstract class OtrElement extends HTMLElement {
 
   /** Renders static shadow DOM skeleton once on first connect. */
   protected abstract renderShell(): void;
+
+  /** Renders a lit-html template into the component's shadow root. */
+  protected renderLit(
+    template: TemplateResult,
+    container: HTMLElement | ShadowRoot = this.root,
+  ): void {
+    renderTemplate(template, container);
+  }
 
   /** Binds permanent DOM listeners on the rendered skeleton once. */
   protected bindEvents(): void {}

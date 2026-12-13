@@ -1,5 +1,7 @@
+import { html } from 'lit-html';
+import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import { type AudioChunkRow, fetchChunks, fetchStatus, type StationView } from '../../api';
-import { esc, navigateTo } from '../../dom';
+import { navigateTo } from '../../dom';
 import { iconPlay } from '../../icons';
 import { OtrElement } from '../../lib/element';
 import { formatBytes, formatDateTimeShort, formatDuration } from '../../lib/format';
@@ -22,7 +24,7 @@ export class OtrChunks extends OtrElement {
   }
 
   protected renderShell(): void {
-    this.root.innerHTML = `
+    this.renderLit(html`
       <div class="stack">
         <section class="card" id="error-card" style="display:none;" role="status" aria-live="polite">
           <p class="err" id="error-text" style="margin:0;"></p>
@@ -49,7 +51,7 @@ export class OtrChunks extends OtrElement {
           <p class="meta">Loading chunks…</p>
         </section>
       </div>
-    `;
+    `);
   }
 
   protected bindEvents(): void {
@@ -98,9 +100,13 @@ export class OtrChunks extends OtrElement {
       this.timezone = st.Timezone;
       this.$('#tz-label').textContent = this.timezone;
       const sel = this.$<HTMLSelectElement>('#station-select');
-      sel.innerHTML =
-        `<option value="">All stations</option>` +
-        this.stations.map((s) => `<option value="${esc(s.ID)}">${esc(s.Name)}</option>`).join('');
+      this.renderLit(
+        html`
+          <option value="">All stations</option>
+          ${this.stations.map((s) => html`<option value=${s.ID}>${s.Name}</option>`)}
+        `,
+        sel,
+      );
       sel.value = this.station;
       await this.loadChunks();
     } catch (err) {
@@ -128,13 +134,13 @@ export class OtrChunks extends OtrElement {
 
   private renderTable(): void {
     const body = this.$('#chunks-body');
-    body.innerHTML =
+    this.renderLit(
       this.chunks.length === 0
-        ? '<p class="meta">No chunks match the current filter.</p>'
-        : `<table>
+        ? html`<p class="meta">No chunks match the current filter.</p>`
+        : html`<table>
             <thead>
               <tr>
-                <th>Started (${esc(this.timezone)})</th>
+                <th>Started (${this.timezone})</th>
                 <th>Station</th>
                 <th>Show</th>
                 <th>Duration</th>
@@ -143,22 +149,22 @@ export class OtrChunks extends OtrElement {
               </tr>
             </thead>
             <tbody>
-              ${this.chunks
-                .map(
-                  (c, idx) => `
+              ${this.chunks.map(
+                (c, idx) => html`
                 <tr>
-                  <td>${esc(formatDateTimeShort(c.started_at_utc, this.timezone))}${c.is_partial ? '<span class="partial">PARTIAL</span>' : ''}</td>
-                  <td><strong>${esc(c.station_id)}</strong></td>
-                  <td>${c.show_name ? esc(c.show_name) : '<span class="meta">—</span>'}</td>
+                  <td>${formatDateTimeShort(c.started_at_utc, this.timezone)}${c.is_partial ? html`<span class="partial">PARTIAL</span>` : null}</td>
+                  <td><strong>${c.station_id}</strong></td>
+                  <td>${c.show_name ? c.show_name : html`<span class="meta">—</span>`}</td>
                   <td>${formatDuration(c.duration_sec)}</td>
                   <td class="meta">${formatBytes(c.size_bytes)}</td>
-                  <td><button type="button" class="btn sm" data-chunk-idx="${idx}">${iconPlay} Open in Player</button></td>
+                  <td><button type="button" class="btn sm" data-chunk-idx=${idx}>${unsafeHTML(iconPlay)} Open in Player</button></td>
                 </tr>
               `,
-                )
-                .join('')}
+              )}
             </tbody>
-          </table>`;
+          </table>`,
+      body,
+    );
   }
 }
 

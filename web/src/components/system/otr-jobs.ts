@@ -1,3 +1,5 @@
+import { html } from 'lit-html';
+import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import {
   fetchJobs,
   type JobsResponse,
@@ -5,7 +7,7 @@ import {
   retryJob,
   type WorkerNode,
 } from '../../api';
-import { esc, navigateTo } from '../../dom';
+import { navigateTo } from '../../dom';
 import { iconPlay, iconRefresh } from '../../icons';
 import { OtrElement } from '../../lib/element';
 import {
@@ -38,7 +40,7 @@ export class OtrJobs extends OtrElement {
   }
 
   protected renderShell(): void {
-    this.root.innerHTML = `
+    this.renderLit(html`
       <div class="stack">
         <section class="card" id="error-card" style="display:none;" role="status" aria-live="polite">
           <p class="err" id="error-text" style="margin:0;"></p>
@@ -135,7 +137,7 @@ export class OtrJobs extends OtrElement {
           <div id="jobs-body"></div>
         </section>
       </div>
-    `;
+    `);
   }
 
   protected bindEvents(): void {
@@ -396,7 +398,7 @@ export class OtrJobs extends OtrElement {
       const label = `Retry All Failed (${s.failed})`;
       if (retryAllBtn.dataset.label !== label) {
         retryAllBtn.dataset.label = label;
-        retryAllBtn.innerHTML = `${iconRefresh} ${label}`;
+        this.renderLit(html`${unsafeHTML(iconRefresh)} ${label}`, retryAllBtn);
       }
     } else {
       retryAllBtn.style.display = 'none';
@@ -434,115 +436,123 @@ export class OtrJobs extends OtrElement {
     const onlineCount = workers.filter((w) => w.online).length;
     this.$('#workers-count').textContent =
       workers.length === 0 ? '0 seen' : `${onlineCount} online / ${workers.length}`;
-    const workerCards =
-      workers.length === 0
-        ? `<p class="meta" style="margin:0;">No transcription workers have checked in yet.</p>`
-        : `<div class="worker-grid">
-            ${workers
-              .map((w) => {
-                const b = this.workerBadge(w);
-                const hw = [w.backend, w.device].filter(Boolean).join(' · ') || 'worker';
-                const speed = w.last_speed_rt > 0 ? `${w.last_speed_rt.toFixed(2)}× RT` : '—';
-                const load = w.host_load > 0 ? w.host_load.toFixed(2) : '—';
-                const detail = w.state_detail ? esc(w.state_detail) : '';
-                return `
-                  <div class="worker-card ${w.online ? '' : 'offline'}">
-                    <div class="worker-top">
-                      <div class="worker-id-wrap">
-                        <strong class="worker-name">${esc(w.worker_id)}</strong>
-                        <span class="badge muted">${esc(hw)}</span>
-                        ${w.drain_only ? '<span class="badge blue">burst</span>' : ''}
-                      </div>
-                      <span class="badge ${b.tone}">${esc(b.label)}</span>
+    this.renderLit(
+      html`${
+        workers.length === 0
+          ? html`<p class="meta" style="margin:0;">No transcription workers have checked in yet.</p>`
+          : html`<div class="worker-grid">
+            ${workers.map((w) => {
+              const b = this.workerBadge(w);
+              const hw = [w.backend, w.device].filter(Boolean).join(' · ') || 'worker';
+              const speed = w.last_speed_rt > 0 ? `${w.last_speed_rt.toFixed(2)}× RT` : '—';
+              const load = w.host_load > 0 ? w.host_load.toFixed(2) : '—';
+              return html`
+                <div class=${`worker-card ${w.online ? '' : 'offline'}`}>
+                  <div class="worker-top">
+                    <div class="worker-id-wrap">
+                      <strong class="worker-name">${w.worker_id}</strong>
+                      <span class="badge muted">${hw}</span>
+                      ${w.drain_only ? html`<span class="badge blue">burst</span>` : null}
                     </div>
-                    ${w.model_id ? `<div class="worker-model">${esc(w.model_id)}</div>` : ''}
-                    ${detail ? `<div class="worker-detail">${detail}</div>` : ''}
-                    <div class="worker-meta mono">
-                      <span>Done: <strong>${w.chunks_completed.toLocaleString()}</strong></span>
-                      <span>Last: <strong>${speed}</strong></span>
-                      <span>Load: <strong>${load}</strong></span>
-                      <span>Seen: ${esc(this.formatRelativeAge(w.last_seen_at_utc, nowMs))}</span>
-                    </div>
+                    <span class=${`badge ${b.tone}`}>${b.label}</span>
                   </div>
-                `;
-              })
-              .join('')}
-          </div>`;
-    const connectWorkerGuide =
-      total > 0 && onlineCount === 0
-        ? `<div class="empty-guide">
-            <div class="empty-guide-copy">
-              <span class="empty-guide-title">Chunks are waiting for a worker</span>
-              <span class="empty-guide-desc">Connect a transcriber to process recorded audio. Choose a worker setup and follow the copy-ready instructions.</span>
-            </div>
-            <a class="btn sm primary" href="/help#workers" data-nav="/help#workers">Connect Worker</a>
+                  ${w.model_id ? html`<div class="worker-model">${w.model_id}</div>` : null}
+                  ${w.state_detail ? html`<div class="worker-detail">${w.state_detail}</div>` : null}
+                  <div class="worker-meta mono">
+                    <span>Done: <strong>${w.chunks_completed.toLocaleString()}</strong></span>
+                    <span>Last: <strong>${speed}</strong></span>
+                    <span>Load: <strong>${load}</strong></span>
+                    <span>Seen: ${this.formatRelativeAge(w.last_seen_at_utc, nowMs)}</span>
+                  </div>
+                </div>
+              `;
+            })}
           </div>`
-        : '';
-    this.$('#workers-body').innerHTML = `${workerCards}${connectWorkerGuide}`;
+      }
+        ${
+          total > 0 && onlineCount === 0
+            ? html`<div class="empty-guide">
+              <div class="empty-guide-copy">
+                <span class="empty-guide-title">Chunks are waiting for a worker</span>
+                <span class="empty-guide-desc">Connect a transcriber to process recorded audio. Choose a worker setup and follow the copy-ready instructions.</span>
+              </div>
+              <a class="btn sm primary" href="/help#workers" data-nav="/help#workers">Connect Worker</a>
+            </div>`
+            : null
+        }`,
+      this.$('#workers-body'),
+    );
 
     this.$('#active-count').textContent = String(d.active.length);
-    this.$('#active-body').innerHTML =
+    this.renderLit(
       d.active.length === 0
-        ? `<p class="meta" style="margin:0;">${
-            s.pending > 0
-              ? 'No chunk currently claimed — worker may be polling, yielding to host load, or inside a blackout window.'
-              : 'Queue is empty — all recorded chunks have been transcribed.'
-          }</p>`
-        : `<div class="active-list">
-            ${d.active
-              .map((j) => {
-                const claimedMs = j.claimed_at_utc ? Date.parse(j.claimed_at_utc) : null;
-                const elapsedSec = claimedMs ? Math.max(0, (nowMs - claimedMs) / 1000) : 0;
-                const pct = Math.max(0, Math.min(100, j.progress_pct || 0));
-                const stName = stationNames.get(j.station_id) || j.station_id;
-                return `
-                  <div class="active-card">
-                    <div class="active-top">
-                      <div>
-                        <span class="badge blue">${esc(stName)}</span>
-                        <span class="active-title" style="margin-left:0.4rem;">${esc(j.show_name || 'Recorded Broadcast')}</span>
-                      </div>
-                      <div class="group">
-                        ${j.stage ? `<span class="badge amber">${esc(j.stage)}</span>` : '<span class="badge amber">processing</span>'}
-                        <span class="active-sub">${pct.toFixed(0)}%</span>
-                      </div>
+        ? html`<p class="meta" style="margin:0;">
+            ${
+              s.pending > 0
+                ? 'No chunk currently claimed — worker may be polling, yielding to host load, or inside a blackout window.'
+                : 'Queue is empty — all recorded chunks have been transcribed.'
+            }
+          </p>`
+        : html`<div class="active-list">
+            ${d.active.map((j) => {
+              const claimedMs = j.claimed_at_utc ? Date.parse(j.claimed_at_utc) : null;
+              const elapsedSec = claimedMs ? Math.max(0, (nowMs - claimedMs) / 1000) : 0;
+              const pct = Math.max(0, Math.min(100, j.progress_pct || 0));
+              const stName = stationNames.get(j.station_id) || j.station_id;
+              return html`
+                <div class="active-card">
+                  <div class="active-top">
+                    <div>
+                      <span class="badge blue">${stName}</span>
+                      <span class="active-title" style="margin-left:0.4rem;">${j.show_name || 'Recorded Broadcast'}</span>
                     </div>
-                    <div class="bar"><div class="fill amber" style="width:${Math.max(3, pct).toFixed(1)}%"></div></div>
-                    <div class="active-top active-sub">
-                      <span>Broadcast: ${esc(formatDateTimeShort(j.started_at_utc, tz))} (${formatDuration(j.duration_sec)})</span>
-                      <span>Worker: <strong>${esc(j.claimed_by || 'worker')}</strong> &middot; Elapsed: ${formatDuration(elapsedSec)} &middot; Attempt #${j.attempts}</span>
+                    <div class="group">
+                      ${
+                        j.stage
+                          ? html`<span class="badge amber">${j.stage}</span>`
+                          : html`<span class="badge amber">processing</span>`
+                      }
+                      <span class="active-sub">${pct.toFixed(0)}%</span>
                     </div>
                   </div>
-                `;
-              })
-              .join('')}
-          </div>`;
+                  <div class="bar"><div class="fill amber" style=${`width:${Math.max(3, pct).toFixed(1)}%`}></div></div>
+                  <div class="active-top active-sub">
+                    <span>Broadcast: ${formatDateTimeShort(j.started_at_utc, tz)} (${formatDuration(j.duration_sec)})</span>
+                    <span>Worker: <strong>${j.claimed_by || 'worker'}</strong> · Elapsed: ${formatDuration(elapsedSec)} · Attempt #${j.attempts}</span>
+                  </div>
+                </div>
+              `;
+            })}
+          </div>`,
+      this.$('#active-body'),
+    );
 
-    this.$('#station-tbody').innerHTML = d.by_station
-      .map((st) => {
+    this.renderLit(
+      html`${d.by_station.map((st) => {
         const stTotal = st.done + st.pending + st.processing + st.failed;
         const pct = stTotal > 0 ? (st.done / stTotal) * 100 : 0;
-        return `
-          <tr class="clickable" data-filter-station="${esc(st.id)}" title="Click to filter jobs below">
+        return html`
+          <tr class="clickable" data-filter-station=${st.id} title="Click to filter jobs below">
             <td>
-              <strong>${esc(st.name)}</strong>
+              <strong>${st.name}</strong>
               <span class="meta" style="margin-left:0.35rem;">P${st.priority}</span>
-              ${!st.transcribe ? '<span class="badge muted" style="margin-left:0.35rem;">paused</span>' : ''}
+              ${!st.transcribe ? html`<span class="badge muted" style="margin-left:0.35rem;">paused</span>` : null}
             </td>
             <td class="mono">
-              <span class="mini-bar"><span class="fill green" style="display:block;width:${pct.toFixed(1)}%"></span></span>
+              <span class="mini-bar"><span class="fill green" style=${`display:block;width:${pct.toFixed(1)}%`}></span></span>
               ${pct.toFixed(0)}%
             </td>
             <td class="mono">${st.done}</td>
-            <td class="mono">${st.processing > 0 ? `<span class="badge amber">${st.processing}</span>` : '0'}</td>
+            <td class="mono">${st.processing > 0 ? html`<span class="badge amber">${st.processing}</span>` : '0'}</td>
             <td class="mono">${st.pending}</td>
-            <td class="mono">${st.failed > 0 ? `<span class="badge red">${st.failed}</span>` : '0'}</td>
+            <td class="mono">${st.failed > 0 ? html`<span class="badge red">${st.failed}</span>` : '0'}</td>
             <td class="mono meta">${formatHumanDuration(st.pending_audio_sec)}</td>
             <td class="mono">${st.segments.toLocaleString()}</td>
           </tr>
         `;
-      })
-      .join('');
+      })}`,
+      this.$('#station-tbody'),
+    );
 
     this.$('#jobs-count').textContent = String(d.jobs.length);
     const tabLabels: Record<string, string> = {
@@ -561,18 +571,22 @@ export class OtrJobs extends OtrElement {
     const sel = this.$<HTMLSelectElement>('#station-filter');
     if (nextKey !== this.stationOptionsKey) {
       this.stationOptionsKey = nextKey;
-      sel.innerHTML =
-        `<option value="">All stations</option>` +
-        d.by_station.map((st) => `<option value="${esc(st.id)}">${esc(st.name)}</option>`).join('');
+      this.renderLit(
+        html`
+          <option value="">All stations</option>
+          ${d.by_station.map((st) => html`<option value=${st.id}>${st.name}</option>`)}
+        `,
+        sel,
+      );
     }
     if (this.root.activeElement !== sel) {
       sel.value = this.stationFilter;
     }
 
-    this.$('#jobs-body').innerHTML =
+    this.renderLit(
       d.jobs.length === 0
-        ? `<p class="meta" style="margin:0;">No jobs match this filter.</p>`
-        : `<table>
+        ? html`<p class="meta" style="margin:0;">No jobs match this filter.</p>`
+        : html`<table>
             <thead>
               <tr>
                 <th>Status</th>
@@ -586,51 +600,52 @@ export class OtrJobs extends OtrElement {
               </tr>
             </thead>
             <tbody>
-              ${d.jobs
-                .map((j) => {
-                  const stName = stationNames.get(j.station_id) || j.station_id;
-                  const wallCell =
-                    j.transcribe_duration_sec > 0
-                      ? `${formatDuration(j.transcribe_duration_sec)}<br><span class="meta">${j.speed_rt.toFixed(2)}× RT</span>`
-                      : j.transcript_status === 'processing' && j.stage
-                        ? `<span class="meta">${esc(j.stage)} (${j.progress_pct.toFixed(0)}%)</span>`
-                        : '<span class="meta">—</span>';
-                  const detail = j.error
-                    ? `<span class="err">${esc(j.error)}</span>`
-                    : j.transcribed_at_utc
-                      ? `<span class="meta">${esc(j.claimed_by || '')}<br>Done ${esc(formatDateTimeShort(j.transcribed_at_utc, tz))}</span>`
-                      : j.claimed_by
-                        ? `<span class="meta">${esc(j.claimed_by)} (#${j.attempts})</span>`
-                        : '<span class="meta">Queued</span>';
-                  return `
+              ${d.jobs.map((j) => {
+                const stName = stationNames.get(j.station_id) || j.station_id;
+                return html`
                     <tr>
-                      <td><span class="badge ${this.statusBadge(j.transcript_status)}">${esc(j.transcript_status)}</span></td>
+                      <td><span class=${`badge ${this.statusBadge(j.transcript_status)}`}>${j.transcript_status}</span></td>
                       <td>
-                        <strong>${esc(stName)}</strong><br>
-                        <span class="meta">${esc(j.show_name || j.station_id)}</span>
+                        <strong>${stName}</strong><br>
+                        <span class="meta">${j.show_name || j.station_id}</span>
                       </td>
-                      <td class="mono meta">${esc(formatDateTimeShort(j.started_at_utc, tz))}</td>
+                      <td class="mono meta">${formatDateTimeShort(j.started_at_utc, tz)}</td>
                       <td class="mono">${formatDuration(j.duration_sec)}</td>
-                      <td class="mono">${wallCell}</td>
+                      <td class="mono">${
+                        j.transcribe_duration_sec > 0
+                          ? html`${formatDuration(j.transcribe_duration_sec)}<br><span class="meta">${j.speed_rt.toFixed(2)}× RT</span>`
+                          : j.transcript_status === 'processing' && j.stage
+                            ? html`<span class="meta">${j.stage} (${j.progress_pct.toFixed(0)}%)</span>`
+                            : html`<span class="meta">—</span>`
+                      }</td>
                       <td class="mono">${j.segments_count || 0}</td>
-                      <td>${detail}</td>
+                      <td>${
+                        j.error
+                          ? html`<span class="err">${j.error}</span>`
+                          : j.transcribed_at_utc
+                            ? html`<span class="meta">${j.claimed_by || ''}<br>Done ${formatDateTimeShort(j.transcribed_at_utc, tz)}</span>`
+                            : j.claimed_by
+                              ? html`<span class="meta">${j.claimed_by} (#${j.attempts})</span>`
+                              : html`<span class="meta">Queued</span>`
+                      }</td>
                       <td>
                         <div class="group">
-                          <button type="button" class="btn sm" data-play-station="${esc(j.station_id)}" data-play-at="${esc(j.started_at_utc)}" title="Open in Listen" aria-label="Open in Listen">${iconPlay}</button>
+                          <button type="button" class="btn sm" data-play-station=${j.station_id} data-play-at=${j.started_at_utc} title="Open in Listen" aria-label="Open in Listen">${unsafeHTML(iconPlay)}</button>
                           ${
                             j.transcript_status !== 'processing' &&
                             j.transcript_status !== 'pending'
-                              ? `<button type="button" class="btn sm" data-retry="${esc(j.id)}" title="Re-transcribe this chunk" aria-label="Re-transcribe this chunk">${iconRefresh}</button>`
-                              : ''
+                              ? html`<button type="button" class="btn sm" data-retry=${j.id} title="Re-transcribe this chunk" aria-label="Re-transcribe this chunk">${unsafeHTML(iconRefresh)}</button>`
+                              : null
                           }
                         </div>
                       </td>
                     </tr>
                   `;
-                })
-                .join('')}
+              })}
             </tbody>
-          </table>`;
+          </table>`,
+      this.$('#jobs-body'),
+    );
   }
 }
 

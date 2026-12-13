@@ -1,5 +1,7 @@
+import { html } from 'lit-html';
+import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import { fetchStatus, type StatusResponse } from '../../api';
-import { esc, navigateTo } from '../../dom';
+import { navigateTo } from '../../dom';
 import { iconHelp, iconPlay, iconRadio } from '../../icons';
 import { OtrElement } from '../../lib/element';
 import { formatBytes, formatDateTimeShort, formatHumanDuration } from '../../lib/format';
@@ -11,7 +13,7 @@ export class OtrStatus extends OtrElement {
   private stopPoll: (() => void) | null = null;
 
   protected renderShell(): void {
-    this.root.innerHTML = `
+    this.renderLit(html`
       <div class="stack">
         <section class="card" id="error-card" style="display:none;" role="status" aria-live="polite">
           <p class="err" id="error-text" style="margin:0;"></p>
@@ -21,7 +23,7 @@ export class OtrStatus extends OtrElement {
           <div class="head-row">
             <h2 id="storage-title">Storage</h2>
             <details class="help-tip help-tip-inline">
-              <summary aria-label="Storage retention help" title="Storage retention help">${iconHelp}</summary>
+              <summary aria-label="Storage retention help" title="Storage retention help">${unsafeHTML(iconHelp)}</summary>
               <div class="help-tip-body">
                 <p>FIFO retention starts when audio usage exceeds <code>soft_cap_gb</code>, then removes the oldest audio chunks until usage reaches <code>low_watermark_gb</code>.</p>
                 <p>Pruning deletes audio files and marks chunks as deleted; transcripts, search segments, and metadata are preserved.</p>
@@ -99,7 +101,7 @@ export class OtrStatus extends OtrElement {
           </table>
         </section>
       </div>
-    `;
+    `);
   }
 
   protected bindEvents(): void {
@@ -212,25 +214,54 @@ export class OtrStatus extends OtrElement {
     this.$('#tx-failed-lbl').textContent = `Failed · ${t.segments.toLocaleString()} segments`;
     this.$('#tx-fill').style.width = `${donePct.toFixed(1)}%`;
 
-    this.$('#stations-tbody').innerHTML = d.Stations.map(
-      (st) => `
-      <tr>
-        <td><strong>${esc(st.Name)}</strong><br><span class="meta">${esc(st.ID)} &middot; ${st.BitrateKbps}k ${st.Channels}ch</span></td>
-        <td><span class="badge ${this.badgeClass(st.State.status)}">${esc(st.State.status)}</span></td>
-        <td>${st.State.current_show_name ? esc(st.State.current_show_name) : '<span class="meta">—</span>'}</td>
-        <td>${formatBytes(st.Usage.total_bytes)}<br><span class="meta">${st.Usage.chunk_count} chunks</span></td>
-        <td class="meta">${esc(formatDateTimeShort(st.State.last_chunk_at_utc, d.Timezone))}</td>
-        <td>${st.State.reconnect_count}</td>
-        <td class="err">${st.State.last_error ? esc(st.State.last_error) : '<span class="meta">—</span>'}</td>
-        <td>
-          <div class="group">
-            <button type="button" class="btn sm danger" data-live="${esc(st.ID)}" title="Listen live in real time">${iconRadio} Live</button>
-            <button type="button" class="btn sm primary" data-listen="${esc(st.ID)}">${iconPlay} DVR</button>
-          </div>
-        </td>
-      </tr>
-    `,
-    ).join('');
+    this.renderLit(
+      html`${d.Stations.map(
+        (st) => html`
+          <tr>
+            <td
+              ><strong>${st.Name}</strong><br /><span class="meta"
+                >${st.ID} · ${st.BitrateKbps}k ${st.Channels}ch</span
+              ></td
+            >
+            <td
+              ><span class="badge ${this.badgeClass(st.State.status)}">${st.State.status}</span></td
+            >
+            <td
+              >${
+                st.State.current_show_name
+                  ? st.State.current_show_name
+                  : html`<span class="meta">—</span>`
+              }</td
+            >
+            <td
+              >${formatBytes(st.Usage.total_bytes)}<br /><span class="meta"
+                >${st.Usage.chunk_count} chunks</span
+              ></td
+            >
+            <td class="meta">${formatDateTimeShort(st.State.last_chunk_at_utc, d.Timezone)}</td>
+            <td>${st.State.reconnect_count}</td>
+            <td class="err"
+              >${st.State.last_error ? st.State.last_error : html`<span class="meta">—</span>`}</td
+            >
+            <td>
+              <div class="group">
+                <button
+                  type="button"
+                  class="btn sm danger"
+                  data-live=${st.ID}
+                  title="Listen live in real time"
+                  >${unsafeHTML(iconRadio)} Live</button
+                >
+                <button type="button" class="btn sm primary" data-listen=${st.ID}
+                  >${unsafeHTML(iconPlay)} DVR</button
+                >
+              </div>
+            </td>
+          </tr>
+        `,
+      )}`,
+      this.$('#stations-tbody'),
+    );
   }
 }
 

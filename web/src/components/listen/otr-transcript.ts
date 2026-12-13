@@ -1,6 +1,7 @@
+import { html, type TemplateResult } from 'lit-html';
+import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import { buildTranscriptExportURL } from '../../api';
 import type { PlaybackSnapshot } from '../../audio-engine';
-import { esc } from '../../dom';
 import { iconCheck, iconDownload, iconLocate, iconQuote, iconTranscript } from '../../icons';
 import { OtrElement } from '../../lib/element';
 import { formatClock, formatHumanDuration } from '../../lib/format';
@@ -51,11 +52,11 @@ export class OtrTranscript extends OtrElement {
   }
 
   protected renderShell(): void {
-    this.root.innerHTML = `
+    this.renderLit(html`
       <section class="card tx-card">
         <div class="tx-toolbar" id="tx-toolbar">
           <div class="tx-title-wrap">
-            <h2>${iconTranscript} Transcript</h2>
+            <h2>${unsafeHTML(iconTranscript)} Transcript</h2>
             <span class="tx-counts" id="tx-counts"></span>
           </div>
           <div class="group">
@@ -64,10 +65,10 @@ export class OtrTranscript extends OtrElement {
               <span id="tx-active-ts">--:--:--</span>
               <button type="button" class="tx-chip" id="btn-active-in">In</button>
               <button type="button" class="tx-chip" id="btn-active-out">Out</button>
-              <button type="button" class="tx-chip quote" id="btn-active-quote" title="Copy current phrase as quote">${iconQuote}</button>
+              <button type="button" class="tx-chip quote" id="btn-active-quote" title="Copy current phrase as quote">${unsafeHTML(iconQuote)}</button>
             </div>
             <div class="export-popover">
-              <button type="button" class="btn sm" id="btn-export-toggle" aria-haspopup="true" aria-expanded="false" title="Export transcript as .txt, .md, .srt, or .vtt">${iconDownload} Export</button>
+              <button type="button" class="btn sm" id="btn-export-toggle" aria-haspopup="true" aria-expanded="false" title="Export transcript as .txt, .md, .srt, or .vtt">${unsafeHTML(iconDownload)} Export</button>
               <div class="export-menu" id="export-menu">
                 <span class="export-menu-lbl">Scope</span>
                 <select id="export-scope" title="Transcript export scope">
@@ -82,7 +83,7 @@ export class OtrTranscript extends OtrElement {
                 </div>
               </div>
             </div>
-            <button type="button" class="btn sm" id="btn-locate" title="Scroll to current playhead">${iconLocate} Locate</button>
+            <button type="button" class="btn sm" id="btn-locate" title="Scroll to current playhead">${unsafeHTML(iconLocate)} Locate</button>
             <button type="button" class="btn sm" id="btn-tx-follow">Auto-follow: On</button>
           </div>
         </div>
@@ -100,7 +101,7 @@ export class OtrTranscript extends OtrElement {
         </div>
         <div class="tx-stream" id="tx-stream"></div>
       </section>
-    `;
+    `);
 
     this.toolbarEl = this.$('#tx-toolbar');
     this.followBtn = this.$<HTMLButtonElement>('#btn-tx-follow');
@@ -310,9 +311,10 @@ export class OtrTranscript extends OtrElement {
       });
     }
 
-    this.exportScopeSelect.innerHTML = opts
-      .map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`)
-      .join('');
+    this.renderLit(
+      html`${opts.map((o) => html`<option value=${o.value}>${o.label}</option>`)}`,
+      this.exportScopeSelect,
+    );
     if (opts.some((o) => o.value === prevVal)) {
       this.exportScopeSelect.value = prevVal;
     } else if (playerController.trimEnabled) {
@@ -399,10 +401,10 @@ export class OtrTranscript extends OtrElement {
     });
     if (ok) {
       btn.classList.add('copied');
-      btn.innerHTML = iconCheck;
+      this.renderLit(html`${unsafeHTML(iconCheck)}`, btn);
       window.setTimeout(() => {
         btn.classList.remove('copied');
-        btn.innerHTML = iconQuote;
+        this.renderLit(html`${unsafeHTML(iconQuote)}`, btn);
       }, 1400);
     }
   }
@@ -498,14 +500,17 @@ export class OtrTranscript extends OtrElement {
     ) {
       this.countsEl.textContent = '';
       this.searchBannerEl.classList.add('hidden');
-      this.streamEl.innerHTML = `<div class="tx-empty">Loading transcript…</div>`;
+      this.renderLit(html`<div class="tx-empty">Loading transcript…</div>`, this.streamEl);
       return;
     }
 
     if (playerController.transcriptStatus === 'error') {
       this.countsEl.textContent = '';
       this.searchBannerEl.classList.add('hidden');
-      this.streamEl.innerHTML = `<div class="tx-empty">Transcript unavailable: ${esc(playerController.transcriptError)}</div>`;
+      this.renderLit(
+        html`<div class="tx-empty">Transcript unavailable: ${playerController.transcriptError}</div>`,
+        this.streamEl,
+      );
       return;
     }
 
@@ -513,7 +518,13 @@ export class OtrTranscript extends OtrElement {
     if (allSegments.length === 0) {
       this.countsEl.textContent = '0 segments';
       this.searchBannerEl.classList.add('hidden');
-      this.streamEl.innerHTML = `<div class="tx-empty">No transcript available for this day yet. Pending chunks are transcribed automatically in the background.</div>`;
+      this.renderLit(
+        html`<div class="tx-empty">
+          No transcript available for this day yet. Pending chunks are transcribed automatically in
+          the background.
+        </div>`,
+        this.streamEl,
+      );
       return;
     }
 
@@ -536,7 +547,10 @@ export class OtrTranscript extends OtrElement {
 
     if (visible.length === 0) {
       this.countsEl.textContent = `0 / ${allSegments.length} segments`;
-      this.streamEl.innerHTML = `<div class="tx-empty">No sentences match "${esc(rawFilter)}".</div>`;
+      this.renderLit(
+        html`<div class="tx-empty">No sentences match "${rawFilter}".</div>`,
+        this.streamEl,
+      );
       return;
     }
 
@@ -564,22 +578,22 @@ export class OtrTranscript extends OtrElement {
     this.lastTrimKey = trimActive ? `${trimStart}:${trimEnd}` : 'off';
     const highlightQuery = rawFilter || searchHighlight;
 
-    const htmlParts: string[] = [];
+    const templates: TemplateResult[] = [];
     for (const blk of blocks) {
       if (blk.kind === 'show') {
-        htmlParts.push(`
+        templates.push(html`
           <div class="tx-show-divider">
-            <span>${esc(blk.showName)}</span>
-            <span class="tx-show-time">${esc(formatClock(blk.startMs, tz, false))}</span>
+            <span>${blk.showName}</span>
+            <span class="tx-show-time">${formatClock(blk.startMs, tz, false)}</span>
           </div>
         `);
         continue;
       }
 
       if (blk.kind === 'break') {
-        htmlParts.push(`
+        templates.push(html`
           <div class="tx-break-divider">
-            <span>${esc(formatHumanDuration(blk.gapSec))} break · ${esc(formatClock(blk.startMs, tz, true))}</span>
+            <span>${formatHumanDuration(blk.gapSec)} break · ${formatClock(blk.startMs, tz, true)}</span>
           </div>
         `);
         continue;
@@ -599,49 +613,55 @@ export class OtrTranscript extends OtrElement {
 
       const pauseHtml =
         blk.pauseBeforeSec >= 1.8
-          ? `<span class="tx-pause-tag" title="Pause before this turn">+${blk.pauseBeforeSec.toFixed(1)}s</span>`
-          : '';
+          ? html`<span class="tx-pause-tag" title="Pause before this turn"
+              >+${blk.pauseBeforeSec.toFixed(1)}s</span
+            >`
+          : null;
 
-      const proseHtml = blk.segments
-        .map((seg, i) => {
-          const isActive = seg.item.seg.id === activeId;
-          const inTrim = trimActive && seg.item.endMs >= trimStart && seg.item.startMs <= trimEnd;
-          if (inTrim) this.inTrimSegIds.add(seg.item.seg.id);
-          const cls = ['tx-seg', isActive ? 'active' : '', inTrim ? 'in-trim' : '']
-            .filter(Boolean)
-            .join(' ');
-          const tsLabel = formatClock(seg.item.startMs, tz, true);
-          const dashPrefix =
-            i === 0 && blk.hasDialogueDash
-              ? `<span class="tx-dash" aria-hidden="true">—</span>`
-              : '';
-          const body = highlightQuery
-            ? highlightText(seg.displayText, highlightQuery)
-            : esc(seg.displayText);
-          return `${dashPrefix}<span class="${cls}" data-seg-id="${seg.item.seg.id}" title="${esc(tsLabel)} — Click to play">${body}</span>`;
-        })
-        .join(' ');
+      const proseTemplates = blk.segments.map((seg, i) => {
+        const isActive = seg.item.seg.id === activeId;
+        const inTrim = trimActive && seg.item.endMs >= trimStart && seg.item.startMs <= trimEnd;
+        if (inTrim) this.inTrimSegIds.add(seg.item.seg.id);
+        const cls = ['tx-seg', isActive ? 'active' : '', inTrim ? 'in-trim' : '']
+          .filter(Boolean)
+          .join(' ');
+        const tsLabel = formatClock(seg.item.startMs, tz, true);
+        const dashPrefix =
+          i === 0 && blk.hasDialogueDash
+            ? html`<span class="tx-dash" aria-hidden="true">—</span>`
+            : null;
+        const body = highlightQuery
+          ? unsafeHTML(highlightText(seg.displayText, highlightQuery))
+          : seg.displayText;
+        return html`${dashPrefix}<span
+              class=${cls}
+              data-seg-id=${seg.item.seg.id}
+              title=${`${tsLabel} — Click to play`}
+              >${body}</span
+            > `;
+      });
 
-      htmlParts.push(`
-        <article class="${turnClasses}" data-turn-idx="${blk.turnIdx}">
+      templates.push(html`
+        <article class=${turnClasses} data-turn-idx=${blk.turnIdx}>
           <div class="tx-gutter">
-            <button type="button" class="tx-ts-btn" data-turn-play="${blk.turnIdx}" title="Play from ${esc(formatClock(blk.startMs, tz, true))}">
+            <button type="button" class="tx-ts-btn" data-turn-play=${blk.turnIdx}
+              title=${`Play from ${formatClock(blk.startMs, tz, true)}`}>
               <span class="turn-dot" aria-hidden="true"></span>
-              <span>${esc(formatClock(blk.startMs, tz, true))}</span>
+              <span>${formatClock(blk.startMs, tz, true)}</span>
             </button>
             ${pauseHtml}
             <span class="tx-turn-actions">
-              <button type="button" class="tx-chip" data-turn-in="${blk.turnIdx}" title="Set clip start to this turn">In</button>
-              <button type="button" class="tx-chip" data-turn-out="${blk.turnIdx}" title="Set clip end to this turn">Out</button>
-              <button type="button" class="tx-chip quote" data-turn-quote="${blk.turnIdx}" title="Copy quote + deep link" aria-label="Copy quote">${iconQuote}</button>
+              <button type="button" class="tx-chip" data-turn-in=${blk.turnIdx} title="Set clip start to this turn">In</button>
+              <button type="button" class="tx-chip" data-turn-out=${blk.turnIdx} title="Set clip end to this turn">Out</button>
+              <button type="button" class="tx-chip quote" data-turn-quote=${blk.turnIdx} title="Copy quote + deep link" aria-label="Copy quote">${unsafeHTML(iconQuote)}</button>
             </span>
           </div>
-          <p class="tx-prose">${proseHtml}</p>
+          <p class="tx-prose">${proseTemplates}</p>
         </article>
       `);
     }
 
-    this.streamEl.innerHTML = htmlParts.join('');
+    this.renderLit(html`${templates}`, this.streamEl);
     for (const el of this.streamEl.querySelectorAll<HTMLElement>('.tx-seg')) {
       this.segElById.set(Number(el.dataset.segId), el);
     }

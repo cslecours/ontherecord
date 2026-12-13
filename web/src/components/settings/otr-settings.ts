@@ -1,3 +1,5 @@
+import { html } from 'lit-html';
+import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import {
   fetchSettings,
   importSettingsYAML,
@@ -9,7 +11,6 @@ import {
   saveWatchlist,
   type WatchlistRule,
 } from '../../api';
-import { esc } from '../../dom';
 import {
   iconBell,
   iconDownload,
@@ -59,14 +60,14 @@ export class OtrSettings extends OtrElement {
   }
 
   protected renderShell(): void {
-    this.root.innerHTML = `
+    this.renderLit(html`
       <div class="stack">
         <section class="card subnav-card">
           <div class="subnav" role="tablist" aria-label="Settings sections">
-            <button type="button" class="subtab" role="tab" data-settings-tab="stations">${iconRadio}<span>Stations &amp; Schedules</span><span class="dirty-dot" aria-hidden="true"></span></button>
-            <button type="button" class="subtab" role="tab" data-settings-tab="intel">${iconBell}<span>Watchlist &amp; Aliases</span><span class="dirty-dot" aria-hidden="true"></span></button>
-            <button type="button" class="subtab" role="tab" data-settings-tab="glossary">${iconFileText}<span>Whisper Glossary</span><span class="dirty-dot" aria-hidden="true"></span></button>
-            <button type="button" class="subtab" role="tab" data-settings-tab="backup">${iconDownload}<span>Backup</span></button>
+            <button type="button" class="subtab" role="tab" data-settings-tab="stations">${unsafeHTML(iconRadio)}<span>Stations &amp; Schedules</span><span class="dirty-dot" aria-hidden="true"></span></button>
+            <button type="button" class="subtab" role="tab" data-settings-tab="intel">${unsafeHTML(iconBell)}<span>Watchlist &amp; Aliases</span><span class="dirty-dot" aria-hidden="true"></span></button>
+            <button type="button" class="subtab" role="tab" data-settings-tab="glossary">${unsafeHTML(iconFileText)}<span>Whisper Glossary</span><span class="dirty-dot" aria-hidden="true"></span></button>
+            <button type="button" class="subtab" role="tab" data-settings-tab="backup">${unsafeHTML(iconDownload)}<span>Backup</span></button>
           </div>
         </section>
 
@@ -76,7 +77,7 @@ export class OtrSettings extends OtrElement {
               <div class="group">
                 <h2>Stations &amp; Show Schedules</h2>
                 <details class="help-tip help-tip-inline">
-                  <summary aria-label="Settings concepts help" title="Settings concepts help">${iconHelp}</summary>
+                  <summary aria-label="Settings concepts help" title="Settings concepts help">${unsafeHTML(iconHelp)}</summary>
                   <div class="help-tip-body">
                     <p><strong>Whisper Glossary</strong> biases speech-to-text spelling for configured terms on new audio.</p>
                     <p><strong>Search Aliases</strong> expands Search queries and unifies entity mentions. <strong>Watchlist Rules</strong> log matching hits and can send email alerts.</p>
@@ -84,7 +85,7 @@ export class OtrSettings extends OtrElement {
                 </details>
               </div>
               <div class="group">
-                <button type="button" class="btn sm" id="btn-add-station">${iconPlus} Add Station</button>
+                <button type="button" class="btn sm" id="btn-add-station">${unsafeHTML(iconPlus)} Add Station</button>
                 <button type="button" class="btn sm primary" id="btn-save-stations">Save &amp; Reload Recorders</button>
               </div>
             </div>
@@ -97,16 +98,16 @@ export class OtrSettings extends OtrElement {
           <section class="card">
             <div class="head-row">
               <div class="group">
-                <h2>${iconBell} Watchlist Alerts (<span id="watchlist-count">0 rules</span>)</h2>
+                <h2>${unsafeHTML(iconBell)} Watchlist Alerts (<span id="watchlist-count">0 rules</span>)</h2>
                 <details class="help-tip help-tip-inline">
-                  <summary aria-label="Watchlist rules help" title="Watchlist rules help">${iconHelp}</summary>
+                  <summary aria-label="Watchlist rules help" title="Watchlist rules help">${unsafeHTML(iconHelp)}</summary>
                   <div class="help-tip-body">
                     <p>Rules log matching transcript hits to Mentions. When email is enabled, cooldowns suppress repeat alerts for the same rule and station while hits continue to be recorded.</p>
                   </div>
                 </details>
               </div>
               <div class="group">
-                <button type="button" class="btn sm" id="btn-add-watchlist">${iconPlus} Add Rule</button>
+                <button type="button" class="btn sm" id="btn-add-watchlist">${unsafeHTML(iconPlus)} Add Rule</button>
                 <button type="button" class="btn sm primary" id="btn-save-watchlist">Save Watchlist</button>
               </div>
             </div>
@@ -120,16 +121,16 @@ export class OtrSettings extends OtrElement {
           <section class="card">
             <div class="head-row">
               <div class="group">
-                <h2>${iconTag} Search Aliases (<span id="aliases-count">0 rules</span>)</h2>
+                <h2>${unsafeHTML(iconTag)} Search Aliases (<span id="aliases-count">0 rules</span>)</h2>
                 <details class="help-tip help-tip-inline">
-                  <summary aria-label="Search aliases help" title="Search aliases help">${iconHelp}</summary>
+                  <summary aria-label="Search aliases help" title="Search aliases help">${unsafeHTML(iconHelp)}</summary>
                   <div class="help-tip-body">
                     <p>Aliases expand matching Search queries and merge alternate spellings under one canonical entity in Mentions. They do not change the stored transcript text.</p>
                   </div>
                 </details>
               </div>
               <div class="group">
-                <button type="button" class="btn sm" id="btn-add-alias">${iconPlus} Add Alias</button>
+                <button type="button" class="btn sm" id="btn-add-alias">${unsafeHTML(iconPlus)} Add Alias</button>
                 <button type="button" class="btn sm primary" id="btn-save-aliases">Save Aliases</button>
               </div>
             </div>
@@ -147,7 +148,7 @@ export class OtrSettings extends OtrElement {
               <div class="group">
                 <h2>Whisper Glossary (<span id="glossary-count">0 terms</span>)</h2>
                 <details class="help-tip help-tip-inline">
-                  <summary aria-label="Whisper Glossary help" title="Whisper Glossary help">${iconHelp}</summary>
+                  <summary aria-label="Whisper Glossary help" title="Whisper Glossary help">${unsafeHTML(iconHelp)}</summary>
                   <div class="help-tip-body">
                     <p>Glossary terms bias Whisper’s spelling choices during speech-to-text for newly processed audio. They do not expand Search queries; use Search Aliases for that.</p>
                   </div>
@@ -168,8 +169,8 @@ export class OtrSettings extends OtrElement {
             <div class="head-row">
               <h2>Backup &amp; Restore</h2>
               <div class="group">
-                <a class="btn sm" href="/api/settings/export.yaml" download="ontherecord-settings.yaml">${iconDownload} Export YAML</a>
-                <button type="button" class="btn sm" id="btn-import">${iconUpload} Import YAML</button>
+                <a class="btn sm" href="/api/settings/export.yaml" download="ontherecord-settings.yaml">${unsafeHTML(iconDownload)} Export YAML</a>
+                <button type="button" class="btn sm" id="btn-import">${unsafeHTML(iconUpload)} Import YAML</button>
                 <input type="file" id="file-import" accept=".yaml,.yml,text/yaml,application/x-yaml" />
               </div>
             </div>
@@ -180,7 +181,7 @@ export class OtrSettings extends OtrElement {
           </section>
         </div>
       </div>
-    `;
+    `);
 
     this.tabBtns = this.$all<HTMLButtonElement>('[data-settings-tab]');
     this.tabPanels = this.$all<HTMLElement>('[data-settings-panel]');
@@ -770,11 +771,17 @@ export class OtrSettings extends OtrElement {
   private renderAliases(): void {
     this.aliasesCountEl.textContent = `${this.aliases.length} rule${this.aliases.length === 1 ? '' : 's'}`;
     if (this.aliases.length === 0) {
-      this.aliasesListEl.innerHTML = `<p class="meta" style="margin:0;">No alias rules configured yet. Example: <code>Example Authority</code> → <code>EA, Authority</code>.</p>`;
+      this.renderLit(
+        html`<p class="meta" style="margin:0;">
+          No alias rules configured yet. Example: <code>Example Authority</code> → <code>EA, Authority</code>.
+        </p>`,
+        this.aliasesListEl,
+      );
       return;
     }
 
-    this.aliasesListEl.innerHTML = `
+    this.renderLit(
+      html`
       <table class="rules-table">
         <thead>
           <tr>
@@ -785,43 +792,47 @@ export class OtrSettings extends OtrElement {
           </tr>
         </thead>
         <tbody>
-          ${this.aliases
-            .map(
-              (a, idx) => `
-            <tr data-alias-row="${idx}">
-              <td><input type="text" data-af="canonical" value="${esc(a.canonical)}" placeholder="Example Authority" aria-label="Canonical name" /></td>
+          ${this.aliases.map(
+            (a, idx) => html`
+            <tr data-alias-row=${idx}>
+              <td><input type="text" data-af="canonical" value=${a.canonical} placeholder="Example Authority" aria-label="Canonical name" /></td>
               <td class="col-type">
                 <select data-af="entity_type" aria-label="Entity type">
-                  <option value="" ${!a.entity_type ? 'selected' : ''}>Auto</option>
-                  <option value="PERSON" ${a.entity_type === 'PERSON' ? 'selected' : ''}>Person</option>
-                  <option value="ORG" ${a.entity_type === 'ORG' ? 'selected' : ''}>Org</option>
+                  <option value="" ?selected=${!a.entity_type}>Auto</option>
+                  <option value="PERSON" ?selected=${a.entity_type === 'PERSON'}>Person</option>
+                  <option value="ORG" ?selected=${a.entity_type === 'ORG'}>Org</option>
                 </select>
               </td>
-              <td><input type="text" data-af="aliases" value="${esc((a.aliases || []).join(', '))}" placeholder="EA, Authority" aria-label="Aliases" /></td>
-              <td class="col-act"><button type="button" class="btn sm danger" data-remove-alias="${idx}" title="Remove alias" aria-label="Remove alias">${iconTrash}</button></td>
+              <td><input type="text" data-af="aliases" value=${(a.aliases || []).join(', ')} placeholder="EA, Authority" aria-label="Aliases" /></td>
+              <td class="col-act"><button type="button" class="btn sm danger" data-remove-alias=${idx} title="Remove alias" aria-label="Remove alias">${unsafeHTML(iconTrash)}</button></td>
             </tr>
           `,
-            )
-            .join('')}
+          )}
         </tbody>
       </table>
-    `;
+    `,
+      this.aliasesListEl,
+    );
   }
 
   private renderWatchlist(): void {
     this.watchlistCountEl.textContent = `${this.watchlist.length} rule${this.watchlist.length === 1 ? '' : 's'}`;
     if (this.watchlist.length === 0) {
-      this.watchlistListEl.innerHTML = `<div class="empty-guide">
+      this.renderLit(
+        html`<div class="empty-guide">
         <div class="empty-guide-copy">
           <span class="empty-guide-title">No watchlist rules yet</span>
           <span class="empty-guide-desc">Start with a rule named “Example Authority” and terms “Example Authority, outage”.</span>
         </div>
-        <button type="button" class="btn sm" data-add-example-watchlist>${iconPlus} Add example rule</button>
-      </div>`;
+        <button type="button" class="btn sm" data-add-example-watchlist>${unsafeHTML(iconPlus)} Add example rule</button>
+      </div>`,
+        this.watchlistListEl,
+      );
       return;
     }
 
-    this.watchlistListEl.innerHTML = `
+    this.renderLit(
+      html`
       <table class="rules-table">
         <thead>
           <tr>
@@ -835,103 +846,106 @@ export class OtrSettings extends OtrElement {
           </tr>
         </thead>
         <tbody>
-          ${this.watchlist
-            .map(
-              (w, idx) => `
-            <tr data-watch-row="${idx}">
-              <td><input type="text" data-wf="name" value="${esc(w.name)}" placeholder="Example Authority" aria-label="Rule name" /></td>
-              <td><input type="text" data-wf="terms" value="${esc((w.terms || []).join(', '))}" placeholder="Example Authority, outage" aria-label="Match terms" /></td>
-              <td><input type="text" data-wf="station_ids" value="${esc((w.station_ids || []).join(', '))}" placeholder="All stations" aria-label="Station IDs" /></td>
+          ${this.watchlist.map(
+            (w, idx) => html`
+            <tr data-watch-row=${idx}>
+              <td><input type="text" data-wf="name" value=${w.name} placeholder="Example Authority" aria-label="Rule name" /></td>
+              <td><input type="text" data-wf="terms" value=${(w.terms || []).join(', ')} placeholder="Example Authority, outage" aria-label="Match terms" /></td>
+              <td><input type="text" data-wf="station_ids" value=${(w.station_ids || []).join(', ')} placeholder="All stations" aria-label="Station IDs" /></td>
               <td class="col-num"><input type="number" min="1" max="1440" data-wf="cooldown_minutes" value="${w.cooldown_minutes || 30}" aria-label="Cooldown minutes" /></td>
-              <td class="col-check"><input type="checkbox" data-wf="enabled" ${w.enabled ? 'checked' : ''} aria-label="Rule enabled" /></td>
-              <td class="col-check"><input type="checkbox" data-wf="email_enabled" ${w.email_enabled ? 'checked' : ''} aria-label="Email enabled" /></td>
-              <td class="col-act"><button type="button" class="btn sm danger" data-remove-watchlist="${idx}" title="Remove rule" aria-label="Remove rule">${iconTrash}</button></td>
+              <td class="col-check"><input type="checkbox" data-wf="enabled" ?checked=${w.enabled} aria-label="Rule enabled" /></td>
+              <td class="col-check"><input type="checkbox" data-wf="email_enabled" ?checked=${w.email_enabled} aria-label="Email enabled" /></td>
+              <td class="col-act"><button type="button" class="btn sm danger" data-remove-watchlist=${idx} title="Remove rule" aria-label="Remove rule">${unsafeHTML(iconTrash)}</button></td>
             </tr>
           `,
-            )
-            .join('')}
+          )}
         </tbody>
       </table>
-    `;
+    `,
+      this.watchlistListEl,
+    );
   }
 
   private renderStations(): void {
     if (this.stations.length === 0) {
-      this.stationListEl.innerHTML = `<div class="empty-guide">
+      this.renderLit(
+        html`<div class="empty-guide">
         <div class="empty-guide-copy">
           <span class="empty-guide-title">No stations configured</span>
           <span class="empty-guide-desc">Add your first station or import an existing YAML settings backup.</span>
         </div>
         <div class="group">
-          <button type="button" class="btn sm primary" data-empty-add-station>${iconPlus} Add a station</button>
-          <button type="button" class="btn sm" data-empty-import-yaml>${iconUpload} Import YAML</button>
+          <button type="button" class="btn sm primary" data-empty-add-station>${unsafeHTML(iconPlus)} Add a station</button>
+          <button type="button" class="btn sm" data-empty-import-yaml>${unsafeHTML(iconUpload)} Import YAML</button>
         </div>
-      </div>`;
+      </div>`,
+        this.stationListEl,
+      );
       return;
     }
 
-    this.stationListEl.innerHTML = this.stations
-      .map(
-        (st, idx) => `
-        <div class="station-card" data-st-idx="${idx}">
+    this.renderLit(
+      html`${this.stations.map(
+        (st, idx) => html`
+        <div class="station-card" data-st-idx=${idx}>
           <div class="station-top">
-            <span class="station-title">${esc(st.name || st.id || 'New Station')}</span>
-            <button type="button" class="btn sm danger" data-remove-station="${idx}">${iconTrash} Remove</button>
+            <span class="station-title">${st.name || st.id || 'New Station'}</span>
+            <button type="button" class="btn sm danger" data-remove-station=${idx}>${unsafeHTML(iconTrash)} Remove</button>
           </div>
 
           <div class="field-grid">
             <label class="field">
               ID (slug)
-              <input type="text" data-f="id" value="${esc(st.id)}" placeholder="station-id" />
+              <input type="text" data-f="id" value=${st.id} placeholder="station-id" />
             </label>
             <label class="field">
               Display Name
-              <input type="text" data-f="name" value="${esc(st.name)}" placeholder="Station Name" />
+              <input type="text" data-f="name" value=${st.name} placeholder="Station Name" />
             </label>
             <label class="field wide">
               Stream URL (Icecast / HLS .m3u8)
-              <input type="url" data-f="stream_url" value="${esc(st.stream_url)}" placeholder="https://example.com/stream.m3u8" />
+              <input type="url" data-f="stream_url" value=${st.stream_url} placeholder="https://example.com/stream.m3u8" />
             </label>
             <label class="field">
               Recording Mode
               <select data-f="recording_mode">
-                <option value="scheduled_shows_only" ${st.recording_mode !== 'all' ? 'selected' : ''}>Scheduled Shows Only</option>
-                <option value="all" ${st.recording_mode === 'all' ? 'selected' : ''}>24/7 (All)</option>
+                <option value="scheduled_shows_only" ?selected=${st.recording_mode !== 'all'}>Scheduled Shows Only</option>
+                <option value="all" ?selected=${st.recording_mode === 'all'}>24/7 (All)</option>
               </select>
             </label>
             <div class="field">
               <div class="field-label-row">
-                <label for="language-${idx}">Whisper Language</label>
+                <label for=${`language-${idx}`}>Whisper Language</label>
                 <details class="help-tip help-tip-inline">
-                  <summary aria-label="Whisper language syntax help" title="Whisper language syntax help">${iconHelp}</summary>
+                  <summary aria-label="Whisper language syntax help" title="Whisper language syntax help">${unsafeHTML(iconHelp)}</summary>
                   <div class="help-tip-body">
                     <p>Use a language code such as <code>fr</code>, <code>en</code>, or <code>es</code>, or use <code>&lt;|auto|&gt;</code> to let Whisper detect it. Leave blank to use the worker default.</p>
                   </div>
                 </details>
               </div>
-              <input id="language-${idx}" type="text" data-f="language" value="${esc(st.language || '')}" placeholder="default (auto)" />
+              <input id=${`language-${idx}`} type="text" data-f="language" value=${st.language || ''} placeholder="default (auto)" />
             </div>
             <label class="field">
               Transcribe Priority (1–10)
-              <input type="number" min="1" max="10" data-f="transcribe_priority" value="${st.transcribe_priority ?? 5}" />
+              <input type="number" min="1" max="10" data-f="transcribe_priority" value=${st.transcribe_priority ?? 5} />
             </label>
             <label class="field">
               Bitrate Override (kbps)
-              <input type="number" min="0" max="320" data-f="bitrate_kbps" value="${st.bitrate_kbps || ''}" placeholder="default (32)" />
+              <input type="number" min="0" max="320" data-f="bitrate_kbps" value=${st.bitrate_kbps || ''} placeholder="default (32)" />
             </label>
             <label class="field">
               Channels Override
-              <input type="number" min="0" max="2" data-f="channels" value="${st.channels || ''}" placeholder="default (1)" />
+              <input type="number" min="0" max="2" data-f="channels" value=${st.channels || ''} placeholder="default (1)" />
             </label>
           </div>
 
           <div class="checks">
             <label class="check">
-              <input type="checkbox" data-f="enabled" ${st.enabled !== false ? 'checked' : ''} />
+              <input type="checkbox" data-f="enabled" ?checked=${st.enabled !== false} />
               Recording Enabled
             </label>
             <label class="check">
-              <input type="checkbox" data-f="transcribe" ${st.transcribe !== false ? 'checked' : ''} />
+              <input type="checkbox" data-f="transcribe" ?checked=${st.transcribe !== false} />
               Transcribe Audio
             </label>
           </div>
@@ -942,13 +956,13 @@ export class OtrSettings extends OtrElement {
                 <strong>Show Schedules</strong>
                 <span>(days: weekdays, weekends, daily, mon..sun)</span>
                 <details class="help-tip help-tip-inline">
-                  <summary aria-label="Show schedule days help" title="Show schedule days help">${iconHelp}</summary>
+                  <summary aria-label="Show schedule days help" title="Show schedule days help">${unsafeHTML(iconHelp)}</summary>
                   <div class="help-tip-body">
                     <p>Enter <code>daily</code>, <code>weekdays</code>, <code>weekends</code>, or individual days <code>mon</code> through <code>sun</code>. Separate multiple days with commas.</p>
                   </div>
                 </details>
               </div>
-              <button type="button" class="btn sm" data-add-show="${idx}">${iconPlus} Add Show</button>
+              <button type="button" class="btn sm" data-add-show=${idx}>${unsafeHTML(iconPlus)} Add Show</button>
             </div>
             <table class="shows-table">
               <thead>
@@ -963,28 +977,27 @@ export class OtrSettings extends OtrElement {
                 </tr>
               </thead>
               <tbody>
-                ${(st.shows || [])
-                  .map(
-                    (sh, sIdx) => `
-                  <tr data-show-row="${sIdx}">
-                    <td><input type="text" data-f="id" value="${esc(sh.id)}" placeholder="morning-show" aria-label="Show ID" /></td>
-                    <td><input type="text" data-f="name" value="${esc(sh.name)}" placeholder="Morning Show" aria-label="Show Name" /></td>
-                    <td><input type="text" data-f="days" value="${esc((sh.days || []).join(', '))}" placeholder="weekdays" aria-label="Days" /></td>
-                    <td><input type="time" data-f="start" value="${esc(sh.start)}" aria-label="Start time" /></td>
-                    <td><input type="time" data-f="end" value="${esc(sh.end)}" aria-label="End time" /></td>
-                    <td style="text-align:center;"><input type="checkbox" data-f="record" ${sh.record !== false ? 'checked' : ''} aria-label="Record show" /></td>
-                    <td><button type="button" class="btn sm danger" data-remove-show="${idx}:${sIdx}" title="Remove show" aria-label="Remove show">${iconTrash}</button></td>
+                ${(st.shows || []).map(
+                  (sh, sIdx) => html`
+                  <tr data-show-row=${sIdx}>
+                    <td><input type="text" data-f="id" value=${sh.id} placeholder="morning-show" aria-label="Show ID" /></td>
+                    <td><input type="text" data-f="name" value=${sh.name} placeholder="Morning Show" aria-label="Show Name" /></td>
+                    <td><input type="text" data-f="days" value=${(sh.days || []).join(', ')} placeholder="weekdays" aria-label="Days" /></td>
+                    <td><input type="time" data-f="start" value=${sh.start} aria-label="Start time" /></td>
+                    <td><input type="time" data-f="end" value=${sh.end} aria-label="End time" /></td>
+                    <td style="text-align:center;"><input type="checkbox" data-f="record" ?checked=${sh.record !== false} aria-label="Record show" /></td>
+                    <td><button type="button" class="btn sm danger" data-remove-show=${`${idx}:${sIdx}`} title="Remove show" aria-label="Remove show">${unsafeHTML(iconTrash)}</button></td>
                   </tr>
                 `,
-                  )
-                  .join('')}
+                )}
               </tbody>
             </table>
           </div>
         </div>
-      `,
-      )
-      .join('');
+        `,
+      )}`,
+      this.stationListEl,
+    );
   }
 }
 

@@ -1,3 +1,5 @@
+import { html } from 'lit-html';
+import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import { buildTranscriptExportURL, createClip } from '../../api';
 import { navigateTo } from '../../dom';
 import { iconBookmark, iconDownload, iconFileText, iconPlay } from '../../icons';
@@ -31,7 +33,7 @@ export class OtrTrimDrawer extends OtrElement {
   }
 
   protected renderShell(): void {
-    this.root.innerHTML = `
+    this.renderLit(html`
       <div class="trim-drawer">
         <div class="trim-grid">
           <div class="trim-point">
@@ -68,10 +70,10 @@ export class OtrTrimDrawer extends OtrElement {
               <span class="trim-val" id="trim-dur-val">00:00</span>
             </div>
             <div class="group">
-              <button type="button" class="btn sm" id="btn-preview-clip">${iconPlay} Preview</button>
-              <button type="button" class="btn sm primary" id="btn-save-toggle" aria-expanded="false">${iconBookmark} Save</button>
-              <button type="button" class="btn sm" id="btn-dl-ogg">${iconDownload} .ogg</button>
-              <button type="button" class="btn sm amber" id="btn-dl-mp3">${iconDownload} .mp3</button>
+              <button type="button" class="btn sm" id="btn-preview-clip">${unsafeHTML(iconPlay)} Preview</button>
+              <button type="button" class="btn sm primary" id="btn-save-toggle" aria-expanded="false">${unsafeHTML(iconBookmark)} Save</button>
+              <button type="button" class="btn sm" id="btn-dl-ogg">${unsafeHTML(iconDownload)} .ogg</button>
+              <button type="button" class="btn sm amber" id="btn-dl-mp3">${unsafeHTML(iconDownload)} .mp3</button>
               <button type="button" class="btn sm" id="btn-trim-close" title="Close trimmer" aria-label="Close trimmer">✕</button>
             </div>
           </div>
@@ -96,7 +98,7 @@ export class OtrTrimDrawer extends OtrElement {
           </div>
           <div class="save-actions">
             <div class="tx-export-group">
-              <span class="tx-export-lbl">${iconFileText} Text:</span>
+              <span class="tx-export-lbl">${unsafeHTML(iconFileText)} Text:</span>
               <button type="button" class="btn sm" data-tx-export="txt">.txt</button>
               <button type="button" class="btn sm" data-tx-export="md">.md</button>
               <button type="button" class="btn sm" data-tx-export="srt">.srt</button>
@@ -105,12 +107,12 @@ export class OtrTrimDrawer extends OtrElement {
             <div class="group">
               <span class="err" id="save-err" role="status" aria-live="polite"></span>
               <button type="button" class="btn sm" id="btn-save-cancel">Cancel</button>
-              <button type="submit" class="btn sm primary" id="btn-save-submit">${iconBookmark} Save to Library</button>
+              <button type="submit" class="btn sm primary" id="btn-save-submit">${unsafeHTML(iconBookmark)} Save to Library</button>
             </div>
           </div>
         </form>
       </div>
-    `;
+    `);
 
     this.startValEl = this.$('#trim-start-val');
     this.endValEl = this.$('#trim-end-val');
@@ -237,7 +239,7 @@ export class OtrTrimDrawer extends OtrElement {
     } finally {
       this.saving = false;
       this.saveSubmitBtn.disabled = false;
-      this.saveSubmitBtn.innerHTML = `${iconBookmark} Save to Library`;
+      this.renderLit(html`${unsafeHTML(iconBookmark)} Save to Library`, this.saveSubmitBtn);
     }
   }
 

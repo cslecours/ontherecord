@@ -1,3 +1,4 @@
+import { html, render } from 'lit-html';
 import type { ShowBlock, TimelineChunk } from '../../api';
 import { emit } from '../../dom';
 import { formatClock } from '../../lib/format';
@@ -84,7 +85,8 @@ export class OtrTimeline extends HTMLElement {
     super();
     this.root = this.attachShadow({ mode: 'open' });
     this.root.adoptedStyleSheets = [timelineSheet];
-    this.root.innerHTML = `
+    render(
+      html`
       <div class="wrap">
         <div class="tooltip"></div>
         <div
@@ -108,7 +110,9 @@ export class OtrTimeline extends HTMLElement {
         </div>
         <div class="ticks"></div>
       </div>
-    `;
+    `,
+      this.root,
+    );
 
     this.trackEl = this.root.querySelector('.track')!;
     this.segmentsEl = this.root.querySelector('.segments')!;

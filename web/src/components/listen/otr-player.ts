@@ -1,5 +1,6 @@
+import { html } from 'lit-html';
+import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import type { StationView, TimelineResponse } from '../../api';
-import { esc } from '../../dom';
 import { iconChevronDown, iconChevronUp, iconRadio } from '../../icons';
 import { OtrElement } from '../../lib/element';
 import { formatClock } from '../../lib/format';
@@ -29,7 +30,7 @@ export class OtrPlayer extends OtrElement {
   }
 
   protected renderShell(): void {
-    this.root.innerHTML = `
+    this.renderLit(html`
       <div class="stack">
         <section class="card controls-card">
           <div class="controls-top">
@@ -41,7 +42,7 @@ export class OtrPlayer extends OtrElement {
                 id="btn-live"
                 aria-pressed="false"
                 title="Listen to this station live in real time"
-              ><span class="live-dot" aria-hidden="true"></span>${iconRadio} Live</button>
+              ><span class="live-dot" aria-hidden="true"></span>${unsafeHTML(iconRadio)} Live</button>
               <button type="button" class="btn sm" id="btn-prev-day" title="Previous day" aria-label="Previous day">←</button>
               <select id="date-select" title="Recorded date"></select>
               <button type="button" class="btn sm" id="btn-next-day" title="Next day" aria-label="Next day">→</button>
@@ -52,7 +53,7 @@ export class OtrPlayer extends OtrElement {
                 aria-expanded="false"
                 aria-controls="jump-drawer"
                 title="Jump to a show or local time"
-              >Jump ${iconChevronDown}</button>
+              >Jump ${unsafeHTML(iconChevronDown)}</button>
             </div>
           </div>
 
@@ -68,7 +69,7 @@ export class OtrPlayer extends OtrElement {
 
         <otr-transcript></otr-transcript>
       </div>
-    `;
+    `);
 
     this.stationBarEl = this.$('#station-bar');
     this.liveBtn = this.$<HTMLButtonElement>('#btn-live');
@@ -150,7 +151,10 @@ export class OtrPlayer extends OtrElement {
     this.jumpToggleBtn.setAttribute('aria-expanded', String(this.jumpOpen));
     const count = playerController.timeline?.show_blocks.length || 0;
     const label = count > 0 ? `Shows (${count})` : 'Jump';
-    this.jumpToggleBtn.innerHTML = `${label} ${this.jumpOpen ? iconChevronUp : iconChevronDown}`;
+    this.renderLit(
+      html`${label} ${unsafeHTML(this.jumpOpen ? iconChevronUp : iconChevronDown)}`,
+      this.jumpToggleBtn,
+    );
   }
 
   private syncControls(): void {
@@ -174,15 +178,21 @@ export class OtrPlayer extends OtrElement {
   }
 
   private renderStations(): void {
-    this.stationBarEl.innerHTML = playerController.stations
-      .map(
-        (st) =>
-          `<button type="button" class="station-pill ${st.ID === playerController.selectedStation ? 'active' : ''}" data-station="${esc(st.ID)}">
+    this.renderLit(
+      html`${playerController.stations.map(
+        (st) => html`
+          <button
+            type="button"
+            class="station-pill ${st.ID === playerController.selectedStation ? 'active' : ''}"
+            data-station=${st.ID}
+          >
             <span class="dot ${st.State?.status === 'recording' ? 'rec' : ''}"></span>
-            <span>${esc(st.Name)}</span>
-          </button>`,
-      )
-      .join('');
+            <span>${st.Name}</span>
+          </button>
+        `,
+      )}`,
+      this.stationBarEl,
+    );
   }
 
   private renderDateControls(): void {
@@ -191,24 +201,28 @@ export class OtrPlayer extends OtrElement {
     const dates = Array.from(new Set([...tl.available_dates, tl.date]))
       .sort()
       .reverse();
-    this.dateSelectEl.innerHTML = dates
-      .map((d) => `<option value="${esc(d)}" ${d === tl.date ? 'selected' : ''}>${esc(d)}</option>`)
-      .join('');
+    this.renderLit(
+      html`${dates.map((d) => html`<option value=${d} ?selected=${d === tl.date}>${d}</option>`)}`,
+      this.dateSelectEl,
+    );
   }
 
   private renderShowPills(): void {
     const tl = playerController.timeline;
     if (!tl || tl.show_blocks.length === 0) {
-      this.showsBarEl.innerHTML = '';
+      this.renderLit(html``, this.showsBarEl);
       return;
     }
-    this.showsBarEl.innerHTML = tl.show_blocks
-      .map((b, i) => {
+    this.renderLit(
+      html`${tl.show_blocks.map((b, i) => {
         const s = formatClock(Date.parse(b.started_at_utc), tl.timezone, false);
         const e = formatClock(Date.parse(b.ended_at_utc), tl.timezone, false);
-        return `<button type="button" class="show-pill" data-show-idx="${i}">${esc(b.show_name)} (${s}–${e})</button>`;
-      })
-      .join('');
+        return html`<button type="button" class="show-pill" data-show-idx=${i}>
+          ${b.show_name} (${s}–${e})
+        </button>`;
+      })}`,
+      this.showsBarEl,
+    );
   }
 }
 

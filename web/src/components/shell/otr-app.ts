@@ -1,4 +1,5 @@
-import { esc } from '../../dom';
+import { html } from 'lit-html';
+import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import {
   iconActivity,
   iconBook,
@@ -95,40 +96,38 @@ export class OtrApp extends OtrElement {
     const adminItems = NAV_ITEMS.filter((i) => i.group === 'admin');
     const topbarPrimaryItems = NAV_ITEMS.filter((i) => i.section !== 'settings');
 
-    const renderSidebarLinks = (items: typeof NAV_ITEMS) =>
-      items
-        .map(
-          (item) =>
-            `<a class="sidebar-link" href="${item.path}" data-route="${item.path}" data-section="${item.section}" title="${item.label}">${SECTION_ICONS[item.section]}<span>${item.label}</span></a>`,
-        )
-        .join('');
+    const renderNavLinks = (items: typeof NAV_ITEMS, className: 'sidebar-link' | 'mobile-link') =>
+      items.map(
+        (item) => html`
+          <a
+            class=${className}
+            href=${item.path}
+            data-route=${item.path}
+            data-section=${item.section}
+            title=${item.label}
+            >${unsafeHTML(SECTION_ICONS[item.section])}<span>${item.label}</span></a
+          >
+        `,
+      );
 
-    const renderMobileLinks = (items: typeof NAV_ITEMS) =>
-      items
-        .map(
-          (item) =>
-            `<a class="mobile-link" href="${item.path}" data-route="${item.path}" data-section="${item.section}">${SECTION_ICONS[item.section]}<span>${item.label}</span></a>`,
-        )
-        .join('');
-
-    this.root.innerHTML = `
+    this.renderLit(html`
       <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
         <div class="sidebar-head">
           <a class="brand sidebar-brand" href="/" data-route="/">on<span>the</span>record</a>
-          <button type="button" class="icon-btn" id="btn-sidebar-collapse" aria-label="Collapse sidebar" title="Collapse sidebar">${iconPanelLeftClose}</button>
+          <button type="button" class="icon-btn" id="btn-sidebar-collapse" aria-label="Collapse sidebar" title="Collapse sidebar">${unsafeHTML(iconPanelLeftClose)}</button>
         </div>
         <div class="sidebar-scroll">
           <div class="sidebar-group">
             <span class="sidebar-group-lbl">Editorial</span>
-            ${renderSidebarLinks(editorialItems)}
+            ${renderNavLinks(editorialItems, 'sidebar-link')}
           </div>
           <div class="sidebar-group">
             <span class="sidebar-group-lbl">Admin</span>
-            ${renderSidebarLinks(adminItems)}
+            ${renderNavLinks(adminItems, 'sidebar-link')}
           </div>
         </div>
         <div class="sidebar-foot">
-          <button type="button" class="icon-btn help-open-btn" id="btn-help-side" aria-label="Shortcuts and tips (?)" title="Shortcuts and tips (?)">${iconHelp}</button>
+          <button type="button" class="icon-btn help-open-btn" id="btn-help-side" aria-label="Shortcuts and tips (?)" title="Shortcuts and tips (?)">${unsafeHTML(iconHelp)}</button>
           <button type="button" class="theme-btn" id="btn-theme-side" aria-label="Theme: Auto" title="Switch theme (Auto / Light / Dark)"></button>
         </div>
       </aside>
@@ -136,23 +135,24 @@ export class OtrApp extends OtrElement {
       <header class="topbar" id="topbar">
         <div class="topbar-inner">
           <div class="topbar-left">
-            <button type="button" class="icon-btn mobile-menu-btn" id="btn-mobile-menu" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Open navigation menu" title="Menu">${iconMenu}</button>
+            <button type="button" class="icon-btn mobile-menu-btn" id="btn-mobile-menu" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Open navigation menu" title="Menu">${unsafeHTML(iconMenu)}</button>
             <a class="brand" href="/" data-route="/">on<span>the</span>record</a>
             <button type="button" class="mobile-route-label" id="mobile-route-label" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Open navigation menu">Listen</button>
           </div>
 
           <nav class="topbar-nav" aria-label="Primary navigation">
-            ${topbarPrimaryItems
-              .map(
-                (item) =>
-                  `<a href="${item.path}" data-route="${item.path}" data-section="${item.section}">${item.label}</a>`,
-              )
-              .join('')}
+            ${topbarPrimaryItems.map(
+              (item) => html`
+                <a href=${item.path} data-route=${item.path} data-section=${item.section}>
+                  ${item.label}
+                </a>
+              `,
+            )}
           </nav>
 
           <div class="topbar-right">
-            <button type="button" class="icon-btn" id="btn-help-top" aria-label="Shortcuts and tips (?)" title="Shortcuts and tips (?)">${iconHelp}</button>
-            <a class="icon-btn" id="topbar-settings" href="/settings" data-route="/settings" data-section="settings" aria-label="Settings" title="Settings">${iconSettings}</a>
+            <button type="button" class="icon-btn" id="btn-help-top" aria-label="Shortcuts and tips (?)" title="Shortcuts and tips (?)">${unsafeHTML(iconHelp)}</button>
+            <a class="icon-btn" id="topbar-settings" href="/settings" data-route="/settings" data-section="settings" aria-label="Settings" title="Settings">${unsafeHTML(iconSettings)}</a>
             <button type="button" class="theme-btn" id="btn-theme-top" aria-label="Theme: Auto" title="Switch theme (Auto / Light / Dark)"></button>
           </div>
         </div>
@@ -160,11 +160,11 @@ export class OtrApp extends OtrElement {
         <nav class="mobile-drawer" id="mobile-drawer" aria-label="Mobile navigation">
           <div class="mobile-group">
             <span class="mobile-group-lbl">Editorial</span>
-            <div class="mobile-links">${renderMobileLinks(editorialItems)}</div>
+            <div class="mobile-links">${renderNavLinks(editorialItems, 'mobile-link')}</div>
           </div>
           <div class="mobile-group">
             <span class="mobile-group-lbl">Admin</span>
-            <div class="mobile-links">${renderMobileLinks(adminItems)}</div>
+            <div class="mobile-links">${renderNavLinks(adminItems, 'mobile-link')}</div>
           </div>
         </nav>
       </header>
@@ -203,8 +203,8 @@ export class OtrApp extends OtrElement {
                         .map(
                           (tip) => `
                             <div class="help-tip-entry">
-                              <strong>${esc(tip.title)}</strong>
-                              <span>${esc(tip.detail)}</span>
+                              <strong>${tip.title}</strong>
+                              <span>${tip.detail}</span>
                             </div>
                           `,
                         )
@@ -222,7 +222,7 @@ export class OtrApp extends OtrElement {
         </div>
       </dialog>
       <otr-player-dock></otr-player-dock>
-    `;
+    `);
 
     this.outletEl = this.$('#outlet');
     this.topbarEl = this.$('#topbar');
@@ -384,9 +384,10 @@ export class OtrApp extends OtrElement {
 
   private syncSidebarState(): void {
     this.toggleAttribute('sidebar-collapsed', this.sidebarCollapsed);
-    this.sidebarCollapseBtn.innerHTML = this.sidebarCollapsed
-      ? iconPanelLeftOpen
-      : iconPanelLeftClose;
+    this.renderLit(
+      html`${unsafeHTML(this.sidebarCollapsed ? iconPanelLeftOpen : iconPanelLeftClose)}`,
+      this.sidebarCollapseBtn,
+    );
     const label = this.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar';
     this.sidebarCollapseBtn.setAttribute('aria-label', label);
     this.sidebarCollapseBtn.title = label;
@@ -399,7 +400,7 @@ export class OtrApp extends OtrElement {
     this.mobileMenuBtn.setAttribute('aria-expanded', String(open));
     this.mobileRouteLabelEl.classList.toggle('active', open);
     this.mobileRouteLabelEl.setAttribute('aria-expanded', String(open));
-    this.mobileMenuBtn.innerHTML = open ? iconClose : iconMenu;
+    this.renderLit(html`${unsafeHTML(open ? iconClose : iconMenu)}`, this.mobileMenuBtn);
     this.mobileMenuBtn.setAttribute(
       'aria-label',
       open ? 'Close navigation menu' : 'Open navigation menu',
@@ -410,9 +411,8 @@ export class OtrApp extends OtrElement {
     const label = themeLabel(this.themePref);
     const icon =
       this.themePref === 'light' ? iconSun : this.themePref === 'dark' ? iconMoon : iconMonitor;
-    const html = `${icon}<span>${label}</span>`;
     for (const btn of [this.themeTopBtn, this.themeSideBtn]) {
-      btn.innerHTML = html;
+      this.renderLit(html`${unsafeHTML(icon)}<span>${label}</span>`, btn);
       btn.setAttribute('aria-label', `Theme: ${label}. Click to switch.`);
       btn.title = `Theme: ${label} (click to cycle Auto / Light / Dark)`;
     }

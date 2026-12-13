@@ -1,5 +1,7 @@
+import { html, nothing } from 'lit-html';
+import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import { fetchStatus } from '../../api';
-import { esc, navigateTo } from '../../dom';
+import { navigateTo } from '../../dom';
 import { iconBook, iconCopy } from '../../icons';
 import {
   buildDeepLinkExamples,
@@ -26,10 +28,10 @@ export class OtrHelp extends OtrElement {
 
   protected renderShell(): void {
     const snippets = buildWorkerSnippets(window.location.origin);
-    this.root.innerHTML = `
+    this.renderLit(html`
       <div class="stack help-page">
         <section class="card">
-          <h1>${iconBook} Guide</h1>
+          <h1>${unsafeHTML(iconBook)} Guide</h1>
           <p class="meta">Keyboard shortcuts and practical ways to get more from on the record. Press <kbd>?</kbd> anywhere for a quick overlay.</p>
         </section>
 
@@ -42,12 +44,15 @@ export class OtrHelp extends OtrElement {
               <li>
                 <a href="#workers" data-toc="workers">Connect a Worker</a>
                 <ul>
-                  ${snippets
-                    .map(
-                      (snippet) =>
-                        `<li><a href="#worker-${esc(snippet.id)}" data-toc="worker-${esc(snippet.id)}">${esc(snippet.label)}</a></li>`,
-                    )
-                    .join('')}
+                  ${snippets.map(
+                    (snippet) => html`
+                      <li>
+                        <a href=${`#worker-${snippet.id}`} data-toc=${`worker-${snippet.id}`}>
+                          ${snippet.label}
+                        </a>
+                      </li>
+                    `,
+                  )}
                 </ul>
               </li>
               <li><a href="#useful-links" data-toc="useful-links">Useful Links</a></li>
@@ -57,33 +62,31 @@ export class OtrHelp extends OtrElement {
 
         <section class="card" id="shortcuts">
           <h2>Keyboard shortcuts</h2>
-          <div class="help-shortcut-list">${renderShortcutRows()}</div>
+          <div class="help-shortcut-list">${unsafeHTML(renderShortcutRows())}</div>
         </section>
 
         <section class="card" id="workers">
           <h2>Connect a Worker</h2>
           <p class="meta">Run a worker on a machine with a supported transcription backend. Replace <code>&lt;WORKER_TOKEN&gt;</code> with the configured token.</p>
           <div class="help-worker-grid">
-            ${snippets
-              .map(
-                (snippet) => `
-                  <article class="help-worker-card" id="worker-${esc(snippet.id)}">
+            ${snippets.map(
+              (snippet) => html`
+                  <article class="help-worker-card" id=${`worker-${snippet.id}`}>
                     <div class="head-row">
                       <div>
-                        <h3>${esc(snippet.label)}</h3>
-                        <p class="meta">${esc(snippet.subtitle)}</p>
+                        <h3>${snippet.label}</h3>
+                        <p class="meta">${snippet.subtitle}</p>
                       </div>
-                      <button type="button" class="btn sm" data-copy-worker="${esc(snippet.id)}">${iconCopy} Copy</button>
+                      <button type="button" class="btn sm" data-copy-worker=${snippet.id}>${unsafeHTML(iconCopy)} Copy</button>
                     </div>
                     <div class="code-block">
-                      <div class="code-head"><span>${esc(snippet.shell)}</span><span>${esc(snippet.badge)}</span></div>
-                      <pre><code>${esc(snippet.command)}</code></pre>
+                      <div class="code-head"><span>${snippet.shell}</span><span>${snippet.badge}</span></div>
+                      <pre><code>${snippet.command}</code></pre>
                     </div>
-                    <p class="meta">${esc(snippet.notes)}</p>
+                    <p class="meta">${snippet.notes}</p>
                   </article>
                 `,
-              )
-              .join('')}
+            )}
           </div>
           <p id="help-feedback" class="feedback" role="status" aria-live="polite"></p>
         </section>
@@ -93,7 +96,7 @@ export class OtrHelp extends OtrElement {
           <div class="help-link-list" id="help-links"></div>
         </section>
       </div>
-    `;
+    `);
     this.feedbackEl = this.$('#help-feedback');
     this.linksEl = this.$('#help-links');
     this.renderLinks(buildDeepLinkExamples(window.location.origin));
@@ -304,19 +307,23 @@ export class OtrHelp extends OtrElement {
 
   private renderLinks(examples: DeepLinkExample[]): void {
     const origin = window.location.origin;
-    this.linksEl.innerHTML = examples
-      .map((example) => {
+    this.renderLit(
+      html`${examples.map((example) => {
         const isAppRoute = example.url.startsWith(`${origin}/listen`);
-        const nav = isAppRoute ? ` data-nav="${esc(example.url.slice(origin.length))}"` : '';
-        return `
-          <a class="help-link-card" href="${esc(example.url)}"${nav}>
-            <strong>${esc(example.label)}</strong>
-            <code>${esc(example.url)}</code>
-            <span class="meta">${esc(example.description)}</span>
+        return html`
+          <a
+            class="help-link-card"
+            href=${example.url}
+            data-nav=${isAppRoute ? example.url.slice(origin.length) : nothing}
+          >
+            <strong>${example.label}</strong>
+            <code>${example.url}</code>
+            <span class="meta">${example.description}</span>
           </a>
         `;
-      })
-      .join('');
+      })}`,
+      this.linksEl,
+    );
   }
 }
 

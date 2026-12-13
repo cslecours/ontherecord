@@ -1,3 +1,5 @@
+import { html } from 'lit-html';
+import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import {
   type EntitySummary,
   fetchMentionOccurrences,
@@ -10,7 +12,7 @@ import {
   type TranscriptEntity,
   type WatchlistHit,
 } from '../../api';
-import { esc, navigateTo } from '../../dom';
+import { navigateTo } from '../../dom';
 import { iconBell, iconHelp, iconPlay, iconRefresh, iconSearch, iconUsers } from '../../icons';
 import { OtrElement } from '../../lib/element';
 import { formatClock, formatDateISO } from '../../lib/format';
@@ -55,7 +57,7 @@ export class OtrMentions extends OtrElement {
   }
 
   protected renderShell(): void {
-    this.root.innerHTML = `
+    this.renderLit(html`
       <div class="stack">
         <section class="card">
           <div class="filters-row">
@@ -76,9 +78,9 @@ export class OtrMentions extends OtrElement {
               </div>
             </div>
             <div class="group">
-              <button type="button" class="btn sm" id="btn-reindex" title="Re-extract entities across recent transcripts using current glossary and aliases">${iconRefresh} Re-index</button>
+              <button type="button" class="btn sm" id="btn-reindex" title="Re-extract entities across recent transcripts using current glossary and aliases">${unsafeHTML(iconRefresh)} Re-index</button>
               <details class="help-tip help-tip-inline">
-                <summary aria-label="Re-index help" title="Re-index help">${iconHelp}</summary>
+                <summary aria-label="Re-index help" title="Re-index help">${unsafeHTML(iconHelp)}</summary>
                 <div class="help-tip-body">
                   <p>Re-index scans existing transcripts again with the current Search Aliases, Whisper Glossary, and FR/EN name heuristics. It does not re-run speech-to-text.</p>
                 </div>
@@ -100,9 +102,9 @@ export class OtrMentions extends OtrElement {
         <section class="card">
           <div class="head-row">
             <div class="group">
-              <h2 class="title-icon">${iconBell} Watchlist Hits (<span id="hits-count">0</span>)</h2>
+              <h2 class="title-icon">${unsafeHTML(iconBell)} Watchlist Hits (<span id="hits-count">0</span>)</h2>
               <details class="help-tip help-tip-inline">
-                <summary aria-label="Watchlist cooldown help" title="Watchlist cooldown help">${iconHelp}</summary>
+                <summary aria-label="Watchlist cooldown help" title="Watchlist cooldown help">${unsafeHTML(iconHelp)}</summary>
                 <div class="help-tip-body">
                   <p>Every matching segment is logged. The cooldown suppresses repeat email alerts for the same rule and station; it does not hide Mentions or stop hit logging.</p>
                 </div>
@@ -116,9 +118,9 @@ export class OtrMentions extends OtrElement {
         <section class="card">
           <div class="head-row">
             <div class="group">
-              <h2 class="title-icon">${iconUsers} <span id="entities-title">Mentioned Today</span></h2>
+              <h2 class="title-icon">${unsafeHTML(iconUsers)} <span id="entities-title">Mentioned Today</span></h2>
               <details class="help-tip help-tip-inline">
-                <summary aria-label="Entity extraction help" title="Entity extraction help">${iconHelp}</summary>
+                <summary aria-label="Entity extraction help" title="Entity extraction help">${unsafeHTML(iconHelp)}</summary>
                 <div class="help-tip-body">
                   <p>Entities are matched in priority order: configured Search Aliases, Whisper Glossary terms, then FR/EN name and acronym heuristics. Overlapping matches prefer the configured terms.</p>
                 </div>
@@ -129,7 +131,7 @@ export class OtrMentions extends OtrElement {
           <div id="entities-list" class="entity-list"></div>
         </section>
       </div>
-    `;
+    `);
 
     this.dateInput = this.$<HTMLInputElement>('#date-input');
     this.stationSelect = this.$<HTMLSelectElement>('#station-select');
@@ -273,14 +275,16 @@ export class OtrMentions extends OtrElement {
       this.timezone = st.Timezone || 'UTC';
       this.stationNames.clear();
       for (const s of this.stations) this.stationNames.set(s.ID, s.Name);
-      this.stationSelect.innerHTML =
-        `<option value="">All stations</option>` +
-        this.stations
-          .map(
+      this.renderLit(
+        html`
+          <option value="">All stations</option>
+          ${this.stations.map(
             (s) =>
-              `<option value="${esc(s.ID)}" ${s.ID === this.stationFilter ? 'selected' : ''}>${esc(s.Name)}</option>`,
-          )
-          .join('');
+              html`<option value=${s.ID} ?selected=${s.ID === this.stationFilter}>${s.Name}</option>`,
+          )}
+        `,
+        this.stationSelect,
+      );
     }
     if (settingsResult.status === 'fulfilled') {
       this.watchlistRuleCount = (settingsResult.value.watchlist || []).length;
@@ -387,12 +391,15 @@ export class OtrMentions extends OtrElement {
 
   private renderStats(): void {
     const s = this.data?.summary;
-    this.statsEl.innerHTML = `
+    this.renderLit(
+      html`
       <div><div class="val">${s ? s.total_mentions : '—'}</div><div class="lbl">Total Mentions</div></div>
       <div><div class="val blue">${s ? s.person_count : '—'}</div><div class="lbl">Unique People</div></div>
       <div><div class="val green">${s ? s.org_count : '—'}</div><div class="lbl">Unique Organizations</div></div>
       <div><div class="val amber">${s ? s.watchlist_hits_count : '—'}</div><div class="lbl">Watchlist Hits</div></div>
-    `;
+    `,
+      this.statsEl,
+    );
   }
 
   private renderHits(): void {
@@ -400,14 +407,14 @@ export class OtrMentions extends OtrElement {
     this.hitsCountEl.textContent = String(hits.length);
 
     if (this.loading && !this.data) {
-      this.hitsEl.innerHTML = `<div class="meta">Loading watchlist hits…</div>`;
+      this.renderLit(html`<div class="meta">Loading watchlist hits…</div>`, this.hitsEl);
       return;
     }
 
     if (hits.length === 0) {
-      this.hitsEl.innerHTML =
+      this.renderLit(
         this.watchlistRuleCount === 0
-          ? `
+          ? html`
             <div class="empty-guide">
               <div class="empty-guide-copy">
                 <span class="empty-guide-title">No watchlist rules yet</span>
@@ -416,43 +423,46 @@ export class OtrMentions extends OtrElement {
               <a class="btn sm primary" href="/settings?tab=intel&example=watchlist" data-nav="/settings?tab=intel&example=watchlist">Add example rule</a>
             </div>
           `
-          : `
+          : html`
             <div class="empty-inline">
               <span>No watchlist hits in this window. Add tracked people, organizations, or topics in Settings to log hits and trigger SMTPS alerts.</span>
               <a class="btn sm" href="/settings?tab=intel" data-nav="/settings?tab=intel">Configure Watchlist</a>
             </div>
-          `;
+          `,
+        this.hitsEl,
+      );
       return;
     }
 
-    this.hitsEl.innerHTML = hits
-      .map((h) => {
+    this.renderLit(
+      html`${hits.map((h) => {
         const startMs = Date.parse(h.started_at_utc);
         const dateStr = formatDateISO(startMs, this.timezone);
         const clockStr = formatClock(startMs, this.timezone, true);
         const stName = this.stationNames.get(h.station_id) || h.station_id;
-        return `
+        return html`
           <article class="hit-card">
             <div class="hit-head">
               <div class="hit-meta">
-                <span class="badge amber">${esc(h.rule_name)}</span>
-                <span class="badge blue">${esc(stName)}</span>
-                ${h.show_name ? `<span class="hit-show">${esc(h.show_name)}</span>` : ''}
-                <span class="hit-time">${esc(dateStr)} ${esc(clockStr)}</span>
+                <span class="badge amber">${h.rule_name}</span>
+                <span class="badge blue">${stName}</span>
+                ${h.show_name ? html`<span class="hit-show">${h.show_name}</span>` : null}
+                <span class="hit-time">${dateStr} ${clockStr}</span>
                 <span class="badge ${h.notified ? 'green' : 'muted'}">${h.notified ? 'Emailed' : 'Logged'}</span>
               </div>
               <button
                 type="button"
                 class="btn sm primary"
-                data-play-station="${esc(h.station_id)}"
-                data-play-at="${esc(h.started_at_utc)}"
-              >${iconPlay} Play</button>
+                data-play-station=${h.station_id}
+                data-play-at=${h.started_at_utc}
+              >${unsafeHTML(iconPlay)} Play</button>
             </div>
-            <div class="hit-text">${highlightText(h.snippet, h.matched_term)}</div>
+            <div class="hit-text">${unsafeHTML(highlightText(h.snippet, h.matched_term))}</div>
           </article>
         `;
-      })
-      .join('');
+      })}`,
+      this.hitsEl,
+    );
   }
 
   private renderEntities(): void {
@@ -463,24 +473,27 @@ export class OtrMentions extends OtrElement {
 
     const entities: EntitySummary[] = this.data?.entities || [];
     if (this.loading && !this.data) {
-      this.entitiesEl.innerHTML = `<div class="empty-state">Loading mentions…</div>`;
+      this.renderLit(html`<div class="empty-state">Loading mentions…</div>`, this.entitiesEl);
       return;
     }
 
     if (entities.length === 0) {
-      this.entitiesEl.innerHTML = `
+      this.renderLit(
+        html`
         <div class="empty-state">
           No entity mentions found in this window.<br>
           <span class="meta">Transcribed chunks extract mentions automatically, or click <strong>Re-index</strong> above to scan existing transcripts.</span>
         </div>
-      `;
+      `,
+        this.entitiesEl,
+      );
       return;
     }
 
     const maxCount = Math.max(1, ...entities.map((e) => e.mention_count));
 
-    this.entitiesEl.innerHTML = entities
-      .map((ent) => {
+    this.renderLit(
+      html`${entities.map((ent) => {
         const key = `${ent.entity_norm}|${ent.entity_type}`;
         const expanded = this.expandedKey === key;
         const pct = Math.max(6, Math.round((ent.mention_count / maxCount) * 100));
@@ -488,88 +501,87 @@ export class OtrMentions extends OtrElement {
         const badgeLabel = ent.entity_type === 'PERSON' ? 'Person' : 'Org';
         const lastMs = Date.parse(ent.last_seen_utc);
         const lastClock = formatClock(lastMs, this.timezone, false);
-        const stBadges = (ent.stations || [])
-          .map((id) => `<span class="badge muted">${esc(this.stationNames.get(id) || id)}</span>`)
-          .join('');
+        const stBadges = (ent.stations || []).map(
+          (id) => html`<span class="badge muted">${this.stationNames.get(id) || id}</span>`,
+        );
 
-        let occHTML = '';
+        let occPanel = null;
         if (expanded) {
           const items = this.occurrences.get(key);
           const occBody =
             this.loadingOccKey === key || !items
-              ? `<div class="meta">Loading occurrences…</div>`
+              ? html`<div class="meta">Loading occurrences…</div>`
               : items.length === 0
-                ? `<div class="meta">No occurrences found.</div>`
-                : items
-                    .map((o) => {
-                      const ms = Date.parse(o.started_at_utc);
-                      const d = formatDateISO(ms, this.timezone);
-                      const c = formatClock(ms, this.timezone, true);
-                      const stName = this.stationNames.get(o.station_id) || o.station_id;
-                      return `
-                        <div class="occ-item">
-                          <div class="hit-head">
-                            <div class="hit-meta">
-                              <span class="badge blue">${esc(stName)}</span>
-                              ${o.show_name ? `<span class="hit-show">${esc(o.show_name)}</span>` : ''}
-                              <span class="hit-time">${esc(d)} ${esc(c)}</span>
-                              <span class="badge muted">${esc(o.source)}</span>
-                            </div>
-                            <button
-                              type="button"
-                              class="btn sm primary"
-                              data-play-station="${esc(o.station_id)}"
-                              data-play-at="${esc(o.started_at_utc)}"
-                            >${iconPlay} Play</button>
+                ? html`<div class="meta">No occurrences found.</div>`
+                : html`${items.map((o) => {
+                    const ms = Date.parse(o.started_at_utc);
+                    const d = formatDateISO(ms, this.timezone);
+                    const c = formatClock(ms, this.timezone, true);
+                    const stName = this.stationNames.get(o.station_id) || o.station_id;
+                    return html`
+                      <div class="occ-item">
+                        <div class="hit-head">
+                          <div class="hit-meta">
+                            <span class="badge blue">${stName}</span>
+                            ${o.show_name ? html`<span class="hit-show">${o.show_name}</span>` : null}
+                            <span class="hit-time">${d} ${c}</span>
+                            <span class="badge muted">${o.source}</span>
                           </div>
-                          <div class="hit-text">${highlightText(o.snippet, ent.entity_text)}</div>
+                          <button
+                            type="button"
+                            class="btn sm primary"
+                            data-play-station=${o.station_id}
+                            data-play-at=${o.started_at_utc}
+                          >${unsafeHTML(iconPlay)} Play</button>
                         </div>
-                      `;
-                    })
-                    .join('');
+                        <div class="hit-text">${unsafeHTML(highlightText(o.snippet, ent.entity_text))}</div>
+                      </div>
+                    `;
+                  })}`;
 
-          occHTML = `
+          occPanel = html`
             <div class="occ-panel">
               <div class="occ-actions">
                 <span class="meta">Showing timestamped mentions in current window</span>
-                <button type="button" class="btn sm" data-search-entity="${esc(ent.entity_text)}">${iconSearch} Search all history</button>
+                <button type="button" class="btn sm" data-search-entity=${ent.entity_text}>${unsafeHTML(iconSearch)} Search all history</button>
               </div>
               ${occBody}
             </div>
           `;
         }
 
-        return `
-          <article class="entity-row ${expanded ? 'expanded' : ''}">
+        return html`
+          <article class=${`entity-row ${expanded ? 'expanded' : ''}`}>
             <button
               type="button"
               class="entity-summary"
-              aria-expanded="${expanded ? 'true' : 'false'}"
-              data-entity-key="${esc(key)}"
-              data-entity-norm="${esc(ent.entity_norm)}"
-              data-entity-type="${esc(ent.entity_type)}"
+              aria-expanded=${expanded ? 'true' : 'false'}
+              data-entity-key=${key}
+              data-entity-norm=${ent.entity_norm}
+              data-entity-type=${ent.entity_type}
             >
               <div class="entity-top">
                 <div class="entity-name-wrap">
                   <span class="badge ${badgeTone}">${badgeLabel}</span>
-                  <span class="entity-name">${esc(ent.entity_text)}</span>
+                  <span class="entity-name">${ent.entity_text}</span>
                 </div>
                 <div class="entity-stations">
                   ${stBadges}
-                  <span class="meta">Last ${esc(lastClock)}</span>
+                  <span class="meta">Last ${lastClock}</span>
                 </div>
               </div>
               <div class="entity-bar-row">
-                <div class="bar"><div class="fill ${ent.entity_type === 'ORG' ? 'green' : ''}" style="width:${pct}%"></div></div>
+                <div class="bar"><div class="fill ${ent.entity_type === 'ORG' ? 'green' : ''}" style=${`width:${pct}%`}></div></div>
                 <span class="entity-count">${ent.mention_count} mention${ent.mention_count === 1 ? '' : 's'}</span>
               </div>
-              ${ent.sample_snippet ? `<div class="entity-snippet">${esc(ent.sample_snippet)}</div>` : ''}
+              ${ent.sample_snippet ? html`<div class="entity-snippet">${ent.sample_snippet}</div>` : null}
             </button>
-            ${occHTML}
+            ${occPanel}
           </article>
         `;
-      })
-      .join('');
+      })}`,
+      this.entitiesEl,
+    );
   }
 }
 
