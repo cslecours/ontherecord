@@ -6,10 +6,11 @@ RUN apt-get update -qq \
     && apt-get upgrade -y -qq \
     && apt-get install -y --no-install-recommends -qq ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
-    && pip install --no-cache-dir --upgrade -q "pip>=25.3" "setuptools>=78.1.1" \
+    && pip install --no-cache-dir --upgrade -q "pip>=25.3" \
     && pip install --no-cache-dir -q fastembed \
-    && pip uninstall -y -q setuptools \
+    && pip uninstall -y -q setuptools pip \
     && rm -rf /usr/local/lib/python3.12/ensurepip \
+    && find /usr -iname '*setuptools*' -exec rm -rf {} + \
     && mkdir -p /app /models/fastembed \
     && chown -R 568:568 /app /models
 
