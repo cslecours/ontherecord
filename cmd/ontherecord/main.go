@@ -278,6 +278,14 @@ func runServe(args []string) int {
 			defer wg.Done()
 			webSrv.BackfillRecentEntitiesIfEmpty(ctx, 7)
 		}()
+
+		if ew := webSrv.EmbedWorker(); ew != nil && ew.Enabled() {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				ew.Run(ctx)
+			}()
+		}
 	}
 
 	httpErrCh := make(chan error, 1)

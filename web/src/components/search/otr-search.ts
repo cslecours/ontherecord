@@ -2,9 +2,12 @@ import { html, type TemplateResult } from 'lit-html';
 import { live } from 'lit-html/directives/live.js';
 import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import {
+  type EmbeddingStatus,
+  fetchEmbeddingStatus,
   fetchSearch,
   fetchStatus,
   type SearchHit,
+  type SearchMode,
   type SearchTimelineBucket,
   type StationView,
 } from '../../api';
@@ -35,6 +38,9 @@ export class OtrSearch extends OtrElement {
   private bucketInterval: 'hour' | 'day' = 'day';
   private expandedTerms: string[] = [];
   private lastQuery = '';
+  private searchMode: SearchMode = 'hybrid';
+  private semanticAvailable = false;
+  private embeddingStatus: EmbeddingStatus | null = null;
   private offset = 0;
   private hasMore = false;
   private loading = false;
@@ -45,6 +51,9 @@ export class OtrSearch extends OtrElement {
   private fromInput!: HTMLInputElement;
   private toInput!: HTMLInputElement;
   private presetBtns: HTMLButtonElement[] = [];
+  private modeGroupEl!: HTMLElement;
+  private modeBtns: HTMLButtonElement[] = [];
+  private embedHintEl!: HTMLElement;
   private aliasBarEl!: HTMLElement;
   private errEl!: HTMLElement;
   private summaryEl!: HTMLElement;
@@ -79,13 +88,23 @@ export class OtrSearch extends OtrElement {
             <button type="submit" class="btn primary">${iconSearch} Search</button>
           </form>
           <div class="preset-row">
-            <div class="preset-group" role="group" aria-label="Quick date presets">
-              <button type="button" class="preset-btn" data-preset="today">Today</button>
-              <button type="button" class="preset-btn" data-preset="7d">7d</button>
-              <button type="button" class="preset-btn" data-preset="30d">30d</button>
-              <button type="button" class="preset-btn active" data-preset="all">All</button>
+            <div class="preset-controls">
+              <div class="preset-group" role="group" aria-label="Quick date presets">
+                <button type="button" class="preset-btn" data-preset="today">Today</button>
+                <button type="button" class="preset-btn" data-preset="7d">7d</button>
+                <button type="button" class="preset-btn" data-preset="30d">30d</button>
+                <button type="button" class="preset-btn active" data-preset="all">All</button>
+              </div>
+              <div class="preset-group hidden" id="mode-group" role="group" aria-label="Search mode">
+                <button type="button" class="preset-btn active" data-mode="hybrid" title="Blend keyword + semantic similarity (RRF)">Hybrid</button>
+                <button type="button" class="preset-btn" data-mode="keyword" title="Exact, accent-insensitive & fuzzy keyword search">Keyword</button>
+                <button type="button" class="preset-btn" data-mode="semantic" title="Concept & paraphrase similarity via pgvector">Semantic</button>
+              </div>
             </div>
-            <span class="meta" id="tz-hint"></span>
+            <div class="preset-meta">
+              <span class="meta" id="embed-hint"></span>
+              <span class="meta" id="tz-hint"></span>
+            </div>
           </div>
           <div id="alias-bar" class="alias-bar hidden" aria-live="polite"></div>
           <div id="search-error" class="err" style="margin-top:0.5rem;" role="status" aria-live="polite"></div>
@@ -108,6 +127,9 @@ export class OtrSearch extends OtrElement {
     this.fromInput = this.$<HTMLInputElement>('#from');
     this.toInput = this.$<HTMLInputElement>('#to');
     this.presetBtns = this.$all<HTMLButtonElement>('[data-preset]');
+    this.modeGroupEl = this.$('#mode-group');
+    this.modeBtns = this.$all<HTMLButtonElement>('[data-mode]');
+    this.embedHintEl = this.$('#embed-hint');
     this.aliasBarEl = this.$('#alias-bar');
     this.errEl = this.$('#search-error');
     this.summaryEl = this.$('#summary');
@@ -152,6 +174,20 @@ export class OtrSearch extends OtrElement {
         this.syncPresetHighlight();
         if (this.qInput.value.trim()) {
           void this.runSearch(false);
+        }
+        return;
+      }
+
+      const modeBtn = target.closest<HTMLButtonElement>('[data-mode]');
+      if (modeBtn) {
+        const nextMode = modeBtn.dataset.mode as SearchMode;
+        if (nextMode !== this.searchMode) {
+          this.searchMode = nextMode;
+          this.syncModeUI();
+          this.syncURL();
+          if (this.qInput.value.trim()) {
+            void this.runSearch(false);
+          }
         }
         return;
       }
@@ -232,6 +268,10 @@ export class OtrSearch extends OtrElement {
     this.toInput.value = p.get('to') || '';
     this.stationSelect.dataset.pending = p.get('station') || '';
     this.showSelect.dataset.pending = p.get('show') || '';
+    const m = p.get('mode');
+    if (m === 'hybrid' || m === 'keyword' || m === 'semantic') {
+      this.searchMode = m;
+    }
   }
 
   private async init(): Promise<void> {
@@ -264,8 +304,39 @@ export class OtrSearch extends OtrElement {
       if (signal.aborted || isAbortError(err)) return;
     }
 
+    try {
+      const emb = await fetchEmbeddingStatus(signal);
+      if (!signal.aborted) {
+        this.embeddingStatus = emb;
+        this.semanticAvailable = Boolean(emb.enabled && emb.vector_ready);
+        if (!this.semanticAvailable && this.searchMode !== 'keyword') {
+          this.searchMode = 'keyword';
+        }
+        this.syncModeUI();
+      }
+    } catch {
+      // Semantic search is optional; keep keyword mode silently.
+    }
+
     if (this.qInput.value.trim()) {
       void this.runSearch(false);
+    }
+  }
+
+  private syncModeUI(): void {
+    this.modeGroupEl.classList.toggle('hidden', !this.semanticAvailable);
+    for (const btn of this.modeBtns) {
+      btn.classList.toggle('active', btn.dataset.mode === this.searchMode);
+    }
+    const emb = this.embeddingStatus;
+    if (emb?.enabled && emb.vector_ready) {
+      const totalChunks = emb.embedded_chunks + emb.pending_chunks;
+      this.embedHintEl.textContent =
+        emb.pending_chunks > 0
+          ? `Semantic index: ${emb.embedded_chunks.toLocaleString()}/${totalChunks.toLocaleString()} chunks (${emb.model || 'vector'})`
+          : `Semantic index: ${emb.total_windows.toLocaleString()} passages (${emb.model || 'vector'})`;
+    } else {
+      this.embedHintEl.textContent = '';
     }
   }
 
@@ -330,6 +401,9 @@ export class OtrSearch extends OtrElement {
     if (show) params.set('show', show);
     if (from) params.set('from', from);
     if (to) params.set('to', to);
+    if (this.semanticAvailable && this.searchMode !== 'hybrid') {
+      params.set('mode', this.searchMode);
+    }
     const qs = params.toString();
     window.history.replaceState({}, '', qs ? `/search?${qs}` : '/search');
   }
@@ -372,6 +446,7 @@ export class OtrSearch extends OtrElement {
       const res = await fetchSearch(
         {
           q,
+          mode: this.semanticAvailable ? this.searchMode : 'keyword',
           station: station || undefined,
           show: show || undefined,
           from: from || undefined,
@@ -383,6 +458,10 @@ export class OtrSearch extends OtrElement {
       );
       if (signal.aborted) return;
       this.timezone = res.timezone || this.timezone;
+      if (typeof res.semantic_available === 'boolean') {
+        this.semanticAvailable = res.semantic_available;
+        this.syncModeUI();
+      }
       this.expandedTerms = res.expanded_terms || [];
       this.hits = append ? [...this.hits, ...res.hits] : res.hits;
       this.totalMatches = typeof res.total === 'number' ? res.total : this.hits.length;
@@ -528,6 +607,17 @@ export class OtrSearch extends OtrElement {
                 <span class="badge blue">${stName}</span>
                 ${h.show_name ? html`<span class="hit-show">${h.show_name}</span>` : null}
                 <span class="hit-time">${dateStr} ${clockStr}</span>
+                ${
+                  h.match_type === 'semantic' || h.match_type === 'both'
+                    ? html`<span class="badge match-badge ${h.match_type}">
+                        ${h.match_type === 'both' ? 'Keyword + Semantic' : 'Semantic'}${
+                          typeof h.similarity === 'number' && h.similarity > 0
+                            ? ` · ${Math.round(h.similarity * 100)}%`
+                            : ''
+                        }
+                      </span>`
+                    : null
+                }
               </div>
               <div class="group">
                 <button type="button" class="btn sm" data-quote-idx=${idx} title="Copy quote + deep link">${iconQuote} Quote</button>

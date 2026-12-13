@@ -17,7 +17,7 @@ export {
   reindexMentions,
 } from './api/mentions';
 export { buildClipURL, buildLiveStreamURL } from './api/player';
-export { fetchSearch } from './api/search';
+export { fetchEmbeddingStatus, fetchRelated, fetchSearch } from './api/search';
 export {
   fetchSettings,
   importSettingsYAML,

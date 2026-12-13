@@ -30,9 +30,10 @@ type Config struct {
 	Storage   StorageConfig       `yaml:"storage"`
 	Database  DatabaseConfig      `yaml:"database"`
 	Encoding  EncodingConfig      `yaml:"encoding"`
-	Worker    WorkerConfig        `yaml:"worker"`
-	Alerts    AlertsConfig        `yaml:"alerts"`
-	Stations  []Station           `yaml:"stations"`
+	Worker     WorkerConfig        `yaml:"worker"`
+	Alerts     AlertsConfig        `yaml:"alerts"`
+	Embeddings EmbeddingsConfig    `yaml:"embeddings,omitempty"`
+	Stations   []Station           `yaml:"stations"`
 	Glossary  []string            `yaml:"glossary,omitempty"`
 	Aliases   []SeedSearchAlias   `yaml:"aliases,omitempty"`
 	Watchlist []SeedWatchlistRule `yaml:"watchlist,omitempty"`
@@ -116,6 +117,22 @@ type AlertsConfig struct {
 	To                     string `yaml:"to"`
 
 	SMTPPassword string `yaml:"-"`
+}
+
+// EmbeddingsConfig configures OpenAI-compatible /v1/embeddings generation for
+// pgvector semantic search, hybrid search, and related coverage discovery.
+type EmbeddingsConfig struct {
+	Enabled       bool          `yaml:"enabled"`
+	APIURL        string        `yaml:"api_url"`        // e.g. http://127.0.0.1:11434/v1/embeddings or https://api.openai.com/v1/embeddings
+	APIKeyEnv     string        `yaml:"api_key_env"`    // Optional bearer token env var (default EMBEDDING_API_KEY)
+	Model         string        `yaml:"model"`          // e.g. bge-m3, nomic-embed-text, text-embedding-3-small
+	Dimensions    int           `yaml:"dimensions"`     // Optional requested dimensions (>0 passes "dimensions" in JSON request)
+	WindowSeconds int           `yaml:"window_seconds"` // Sliding transcript window duration in seconds (default 60)
+	StrideSeconds int           `yaml:"stride_seconds"` // Step between consecutive windows in seconds (default 45)
+	BatchSize     int           `yaml:"batch_size"`     // Max windows per /v1/embeddings request (default 16)
+	PollInterval  time.Duration `yaml:"poll_interval"`  // Backfill polling interval (default 15s)
+
+	APIKey string `yaml:"-"`
 }
 
 type Station struct {
@@ -318,6 +335,29 @@ func (c *Config) applyDefaults() {
 		c.Alerts.SMTPPasswordEnv = "SMTP_PASSWORD"
 	}
 	c.Alerts.SMTPPassword = os.Getenv(c.Alerts.SMTPPasswordEnv)
+
+	if envURL := strings.TrimSpace(os.Getenv("EMBEDDING_API_URL")); envURL != "" && strings.TrimSpace(c.Embeddings.APIURL) == "" {
+		c.Embeddings.APIURL = envURL
+	}
+	if envModel := strings.TrimSpace(os.Getenv("EMBEDDING_MODEL")); envModel != "" && strings.TrimSpace(c.Embeddings.Model) == "" {
+		c.Embeddings.Model = envModel
+	}
+	if strings.TrimSpace(c.Embeddings.APIKeyEnv) == "" {
+		c.Embeddings.APIKeyEnv = "EMBEDDING_API_KEY"
+	}
+	c.Embeddings.APIKey = os.Getenv(c.Embeddings.APIKeyEnv)
+	if c.Embeddings.WindowSeconds <= 0 {
+		c.Embeddings.WindowSeconds = 60
+	}
+	if c.Embeddings.StrideSeconds <= 0 {
+		c.Embeddings.StrideSeconds = 45
+	}
+	if c.Embeddings.BatchSize <= 0 {
+		c.Embeddings.BatchSize = 16
+	}
+	if c.Embeddings.PollInterval <= 0 {
+		c.Embeddings.PollInterval = 15 * time.Second
+	}
 }
 
 func (c *Config) Validate() error {
@@ -364,6 +404,25 @@ func (c *Config) Validate() error {
 	if c.Alerts.Enabled {
 		if strings.TrimSpace(c.Alerts.From) == "" || strings.TrimSpace(c.Alerts.To) == "" {
 			return fmt.Errorf("alerts.from and alerts.to are required when alerts.enabled is true")
+		}
+	}
+
+	if c.Embeddings.Enabled {
+		if strings.TrimSpace(c.Embeddings.APIURL) == "" {
+			return fmt.Errorf("embeddings.api_url is required when embeddings.enabled is true")
+		}
+		if u, err := url.Parse(strings.TrimSpace(c.Embeddings.APIURL)); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return fmt.Errorf("embeddings.api_url %q must be a valid http:// or https:// URL", c.Embeddings.APIURL)
+		}
+		if strings.TrimSpace(c.Embeddings.Model) == "" {
+			return fmt.Errorf("embeddings.model is required when embeddings.enabled is true")
+		}
+		if c.Embeddings.StrideSeconds > c.Embeddings.WindowSeconds {
+			return fmt.Errorf("embeddings.stride_seconds (%d) must not exceed embeddings.window_seconds (%d)",
+				c.Embeddings.StrideSeconds, c.Embeddings.WindowSeconds)
+		}
+		if c.Embeddings.BatchSize < 1 || c.Embeddings.BatchSize > 256 {
+			return fmt.Errorf("embeddings.batch_size (%d) must be between 1 and 256", c.Embeddings.BatchSize)
 		}
 	}
 

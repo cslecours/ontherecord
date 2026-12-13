@@ -3,7 +3,8 @@
 
 services:
   database:
-    image: postgres:18-alpine
+    build:
+      context: ./services/database
     restart: unless-stopped
     environment:
       POSTGRES_USER: ontherecord
@@ -38,6 +39,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-ontherecord}
       WORKER_TOKEN: ${WORKER_TOKEN:-dev-worker-token}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
     volumes:
       - ./config.yaml:/etc/ontherecord/config.yaml:ro
       - ontherecord_audio:/audio

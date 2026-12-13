@@ -17,6 +17,7 @@ import (
 
 	"github.com/cslecours/ontherecord/internal/alerts"
 	"github.com/cslecours/ontherecord/internal/config"
+	otrembed "github.com/cslecours/ontherecord/internal/embed"
 	"github.com/cslecours/ontherecord/internal/storage"
 	"github.com/cslecours/ontherecord/internal/store"
 )
@@ -40,6 +41,7 @@ type Server struct {
 	handler          http.Handler
 	onStationsReload func([]config.Station)
 	alertMgr         *alerts.Manager
+	embedder         *otrembed.Worker
 	readOnlyStorage  bool
 	buildInfo        BuildInfo
 }
@@ -62,6 +64,7 @@ func NewServer(cfg *config.Config, st store.Store, backend storage.Backend, log 
 		mux:        http.NewServeMux(),
 		clipSem:    make(chan struct{}, maxConcurrentClipJobs),
 		liveHub:    newLiveHub(cfg, log),
+		embedder:   otrembed.NewWorker(cfg.Embeddings, st, log),
 		distFS:     sub,
 		fileServer: http.FileServer(http.FS(sub)),
 		buildInfo: BuildInfo{
@@ -85,6 +88,16 @@ func (s *Server) SetStationsReloadCallback(fn func([]config.Station)) {
 // SetAlertManager attaches an alerts.Manager for watchlist SMTPS notifications.
 func (s *Server) SetAlertManager(mgr *alerts.Manager) {
 	s.alertMgr = mgr
+}
+
+// EmbedWorker returns the background embedding worker (may be disabled if embeddings.enabled is false).
+func (s *Server) EmbedWorker() *otrembed.Worker {
+	return s.embedder
+}
+
+// SetEmbedWorker replaces the embedding worker (useful for tests).
+func (s *Server) SetEmbedWorker(w *otrembed.Worker) {
+	s.embedder = w
 }
 
 // SetReadOnlyStorage configures /healthz to verify storage readability without writing
@@ -127,6 +140,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /api/clips/{id}", s.handleAPIDeleteClip)
 	s.mux.HandleFunc("GET /api/clips/{id}/audio", s.handleAPISavedClipAudio)
 	s.mux.HandleFunc("GET /api/search", s.handleAPISearch)
+	s.mux.HandleFunc("GET /api/related", s.handleAPIRelated)
+	s.mux.HandleFunc("GET /api/embeddings/status", s.handleAPIEmbeddingStatus)
 	s.mux.HandleFunc("GET /api/transcript", s.handleAPITranscript)
 	s.mux.HandleFunc("GET /api/transcript/export", s.handleAPITranscriptExport)
 	s.mux.HandleFunc("GET /api/live/{station}", s.handleAPILive)

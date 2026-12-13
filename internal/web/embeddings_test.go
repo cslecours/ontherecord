@@ -1,0 +1,171 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cslecours/ontherecord/internal/config"
+	"github.com/cslecours/ontherecord/internal/embed"
+	"github.com/cslecours/ontherecord/internal/storage"
+	"github.com/cslecours/ontherecord/internal/store"
+)
+
+type fakeEmbedder struct {
+	model string
+}
+
+func (f fakeEmbedder) Model() string { return f.model }
+
+func (f fakeEmbedder) Embed(_ context.Context, texts []string) ([][]float32, error) {
+	out := make([][]float32, len(texts))
+	for i, t := range texts {
+		out[i] = f.vec(t)
+	}
+	return out, nil
+}
+
+func (f fakeEmbedder) EmbedOne(_ context.Context, text string) ([]float32, error) {
+	return f.vec(text), nil
+}
+
+func (f fakeEmbedder) vec(text string) []float32 {
+	low := strings.ToLower(text)
+	switch {
+	case strings.Contains(low, "transit") || strings.Contains(low, "metro") || strings.Contains(low, "subway"):
+		return []float32{1, 0, 0}
+	case strings.Contains(low, "housing") || strings.Contains(low, "rent"):
+		return []float32{0, 1, 0}
+	default:
+		return []float32{0, 0, 1}
+	}
+}
+
+func TestHybridSearchAndRelatedCoverage(t *testing.T) {
+	cfg := &config.Config{
+		Timezone: "UTC",
+		Location: time.UTC,
+		Storage:  config.StorageConfig{Path: t.TempDir(), StagingPath: t.TempDir()},
+		Embeddings: config.EmbeddingsConfig{
+			Enabled:       true,
+			APIURL:        "http://127.0.0.1:11434/v1/embeddings",
+			Model:         "bge-m3",
+			WindowSeconds: 60,
+			StrideSeconds: 45,
+			BatchSize:     8,
+		},
+	}
+	st := store.NewMemStore()
+	backend, err := storage.NewLocalFS(cfg.Storage.Path, cfg.Storage.StagingPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := NewServer(cfg, st, backend, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ew := embed.NewWorkerWithClient(cfg.Embeddings, st, fakeEmbedder{model: "bge-m3"}, nil)
+	srv.SetEmbedWorker(ew)
+
+	base := time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC)
+	chunks := []struct {
+		id      string
+		station string
+		show    string
+		start   time.Time
+		text    string
+	}{
+		{"c1", "station-a", "Morning A", base, "The new metro extension budget is under review."},
+		{"c2", "station-b", "Morning B", base.Add(2 * time.Minute), "Subway delays and public transit funding dominated city hall."},
+		{"c3", "station-a", "Afternoon A", base.Add(4 * time.Hour), "Rent prices and housing supply are rising quickly."},
+	}
+
+	ctx := context.Background()
+	for _, c := range chunks {
+		if err := st.InsertChunk(ctx, store.AudioChunk{
+			ID:               c.id,
+			StationID:        c.station,
+			ShowName:         c.show,
+			ObjectKey:        c.station + "/" + c.id + ".ogg",
+			StorageBackend:   "local",
+			StartedAtUTC:     c.start,
+			EndedAtUTC:       c.start.Add(15 * time.Minute),
+			DurationSec:      900,
+			TranscriptStatus: "done",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SaveTranscript(ctx, c.id, "worker-1", 1.0, []store.TranscriptSegment{
+			{
+				ChunkID:      c.id,
+				StationID:    c.station,
+				ShowName:     c.show,
+				StartedAtUTC: c.start,
+				EndedAtUTC:   c.start.Add(30 * time.Second),
+				Text:         c.text,
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if n := ew.ProcessBatch(ctx, 10); n != 3 {
+		t.Fatalf("expected 3 chunks embedded, got %d", n)
+	}
+
+	// 1. Check /api/embeddings/status
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/embeddings/status", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("embeddings status HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+	var embStatus embed.Status
+	if err := json.NewDecoder(rec.Body).Decode(&embStatus); err != nil {
+		t.Fatal(err)
+	}
+	if !embStatus.Enabled || !embStatus.VectorReady || embStatus.EmbeddedChunks != 3 || embStatus.PendingChunks != 0 {
+		t.Fatalf("unexpected embedding status: %+v", embStatus)
+	}
+
+	// 2. Hybrid search for "transit": c2 matches both keyword+semantic, c1 ("metro") matches semantically!
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/search?q=transit&mode=hybrid", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("hybrid search HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+	var sr searchResponse
+	if err := json.NewDecoder(rec.Body).Decode(&sr); err != nil {
+		t.Fatal(err)
+	}
+	if sr.Mode != "hybrid" || !sr.SemanticAvailable {
+		t.Fatalf("expected hybrid+semantic_available, got mode=%q avail=%v", sr.Mode, sr.SemanticAvailable)
+	}
+	if len(sr.Hits) != 2 {
+		t.Fatalf("expected 2 hybrid hits (c2 both + c1 semantic), got %d: %+v", len(sr.Hits), sr.Hits)
+	}
+	if sr.Hits[0].ChunkID != "c2" || sr.Hits[0].MatchType != "both" {
+		t.Errorf("expected top hit c2 with match_type=both, got chunk=%s type=%s", sr.Hits[0].ChunkID, sr.Hits[0].MatchType)
+	}
+	if sr.Hits[1].ChunkID != "c1" || sr.Hits[1].MatchType != "semantic" {
+		t.Errorf("expected second hit c1 with match_type=semantic, got chunk=%s type=%s", sr.Hits[1].ChunkID, sr.Hits[1].MatchType)
+	}
+
+	// 3. Related coverage from station-a at 08:00:10 should find station-b's transit coverage (c2), not c3 (housing).
+	rec = httptest.NewRecorder()
+	reqURL := "/api/related?station=station-a&at=" + base.Add(10*time.Second).Format(time.RFC3339)
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, reqURL, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("related HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+	var rr relatedResponse
+	if err := json.NewDecoder(rec.Body).Decode(&rr); err != nil {
+		t.Fatal(err)
+	}
+	if !rr.SemanticAvailable || len(rr.Related) != 1 || rr.Related[0].ChunkID != "c2" {
+		t.Fatalf("expected c2 as related coverage, got %+v", rr)
+	}
+}

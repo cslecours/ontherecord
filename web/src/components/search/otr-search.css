@@ -29,6 +29,34 @@
   justify-content: space-between;
   gap: var(--space-2);
 }
+.preset-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.preset-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.preset-group.hidden {
+  display: none;
+}
+.match-badge {
+  font-size: var(--font-size-2xs);
+  font-variant-numeric: tabular-nums;
+}
+.match-badge.semantic {
+  background: var(--color-bg-surface-deep);
+  border: 1px solid var(--color-border-default);
+  color: var(--color-text-muted);
+}
+.match-badge.both {
+  background: var(--color-accent-tint);
+  color: var(--color-accent-soft);
+}
 .preset-group {
   display: inline-flex;
   align-items: center;

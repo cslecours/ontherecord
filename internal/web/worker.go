@@ -259,6 +259,9 @@ func (s *Server) handleWorkerSubmitTranscript(w http.ResponseWriter, r *http.Req
 		http.Error(w, "save transcript failed: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if s.embedder != nil {
+		s.embedder.Notify()
+	}
 
 	if workerID != "" {
 		speedRT := 0.0

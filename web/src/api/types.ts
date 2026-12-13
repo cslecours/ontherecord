@@ -203,9 +203,13 @@ export interface ContextSegment {
   text: string;
 }
 
+export type SearchMode = 'hybrid' | 'keyword' | 'semantic';
+
 export interface SearchHit extends TranscriptSegment {
   headline: string;
   rank: number;
+  match_type?: 'keyword' | 'semantic' | 'both';
+  similarity?: number;
   prev_segment?: ContextSegment;
   next_segment?: ContextSegment;
 }
@@ -218,6 +222,8 @@ export interface SearchTimelineBucket {
 
 export interface SearchResponse {
   query: string;
+  mode?: SearchMode;
+  semantic_available?: boolean;
   expanded_terms?: string[];
   timezone: string;
   count: number;
@@ -225,6 +231,40 @@ export interface SearchResponse {
   bucket_interval?: 'hour' | 'day';
   timeline?: SearchTimelineBucket[];
   hits: SearchHit[];
+}
+
+export interface EmbeddingStatus {
+  enabled: boolean;
+  vector_ready: boolean;
+  model?: string;
+  embedded_chunks: number;
+  pending_chunks: number;
+  total_windows: number;
+  last_error?: string;
+  last_embedded_at_utc?: string;
+}
+
+export interface RelatedHit {
+  id: number;
+  chunk_id: string;
+  station_id: string;
+  show_id?: string;
+  show_name?: string;
+  started_at_utc: string;
+  ended_at_utc: string;
+  first_segment_id?: number;
+  last_segment_id?: number;
+  text: string;
+  similarity: number;
+}
+
+export interface RelatedResponse {
+  station: string;
+  at_utc: string;
+  timezone: string;
+  semantic_available: boolean;
+  model?: string;
+  related: RelatedHit[];
 }
 
 export interface SavedClip {

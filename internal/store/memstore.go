@@ -42,9 +42,11 @@ type MemStore struct {
 	watchlistHits  []WatchlistHit
 	entities       []TranscriptEntity
 	segments       []TranscriptSegment
+	windows        []TranscriptWindow
 	nextSeg        int64
 	nextHit        int64
 	nextEnt        int64
+	nextWin        int64
 }
 
 // NewMemStore creates an empty in-memory Store.
@@ -59,6 +61,7 @@ func NewMemStore() *MemStore {
 		nextSeg: 1,
 		nextHit: 1,
 		nextEnt: 1,
+		nextWin: 1,
 	}
 }
 

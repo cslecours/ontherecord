@@ -1,0 +1,368 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func formatVector(v []float32) string {
+	var b strings.Builder
+	b.Grow(len(v)*10 + 2)
+	b.WriteByte('[')
+	for i, x := range v {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(strconv.FormatFloat(float64(x), 'g', 7, 32))
+	}
+	b.WriteByte(']')
+	return b.String()
+}
+
+func (p *PostgresStore) ensureVectorExtension(ctx context.Context, conn *pgxpool.Conn) bool {
+	var available bool
+	if err := conn.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'vector')`).Scan(&available); err != nil || !available {
+		return false
+	}
+	if _, err := conn.Exec(ctx, `CREATE EXTENSION IF NOT EXISTS vector`); err != nil {
+		return false
+	}
+	if _, err := conn.Exec(ctx, `ALTER TABLE transcript_windows ADD COLUMN IF NOT EXISTS embedding vector`); err != nil {
+		return false
+	}
+	return true
+}
+
+func (p *PostgresStore) ensureVectorHNSWIndex(ctx context.Context, dim int) {
+	if !p.vectorReady || dim <= 0 || dim > 2000 {
+		return
+	}
+	if _, loaded := p.hnswDims.LoadOrStore(dim, true); loaded {
+		return
+	}
+	ddl := fmt.Sprintf(
+		`CREATE INDEX IF NOT EXISTS idx_transcript_windows_hnsw_%d ON transcript_windows USING hnsw ((embedding::vector(%d)) vector_cosine_ops) WHERE embedding_dim = %d AND embedding IS NOT NULL`,
+		dim, dim, dim,
+	)
+	if _, err := p.pool.Exec(ctx, ddl); err != nil {
+		p.hnswDims.Delete(dim)
+	}
+}
+
+func (p *PostgresStore) HasVectorSupport(_ context.Context) bool {
+	return p.vectorReady
+}
+
+func (p *PostgresStore) ReplaceChunkWindows(ctx context.Context, chunkID string, windows []TranscriptWindow) error {
+	if !p.vectorReady {
+		return fmt.Errorf("pgvector extension is not installed in PostgreSQL (use pgvector/pgvector:pg18)")
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := tx.Exec(ctx, `DELETE FROM transcript_windows WHERE chunk_id = $1`, chunkID); err != nil {
+		return fmt.Errorf("clear chunk windows: %w", err)
+	}
+
+	dim := 0
+	for _, w := range windows {
+		if len(w.Embedding) == 0 {
+			continue
+		}
+		d := w.EmbeddingDim
+		if d <= 0 {
+			d = len(w.Embedding)
+		}
+		if dim == 0 {
+			dim = d
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO transcript_windows (
+				chunk_id, station_id, show_id, show_name,
+				started_at_utc, ended_at_utc, first_segment_id, last_segment_id,
+				text, embedding_model, embedding_dim, embedding
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::vector)
+		`,
+			chunkID, w.StationID, w.ShowID, w.ShowName,
+			w.StartedAtUTC.UTC(), w.EndedAtUTC.UTC(), w.FirstSegmentID, w.LastSegmentID,
+			w.Text, w.EmbeddingModel, d, formatVector(w.Embedding),
+		); err != nil {
+			return fmt.Errorf("insert transcript window: %w", err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	if dim > 0 {
+		p.ensureVectorHNSWIndex(ctx, dim)
+	}
+	return nil
+}
+
+func (p *PostgresStore) ListChunksNeedingEmbeddings(ctx context.Context, model string, limit int) ([]AudioChunk, error) {
+	if !p.vectorReady {
+		return nil, nil
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 20
+	}
+	rows, err := p.pool.Query(ctx, `
+		SELECT c.id, c.station_id, c.show_id, c.show_name, c.object_key, c.storage_backend,
+		       c.started_at_utc, c.ended_at_utc, c.duration_sec, c.size_bytes, c.sha256,
+		       c.is_partial, c.transcript_status, c.deleted_at_utc
+		FROM audio_chunks c
+		WHERE c.transcript_status = 'done'
+		  AND EXISTS (SELECT 1 FROM transcript_segments s WHERE s.chunk_id = c.id)
+		  AND NOT EXISTS (
+		      SELECT 1 FROM transcript_windows w
+		      WHERE w.chunk_id = c.id AND w.embedding_model = $1 AND w.embedding IS NOT NULL
+		  )
+		ORDER BY c.started_at_utc DESC
+		LIMIT $2
+	`, model, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []AudioChunk
+	for rows.Next() {
+		var c AudioChunk
+		if err := rows.Scan(
+			&c.ID, &c.StationID, &c.ShowID, &c.ShowName, &c.ObjectKey, &c.StorageBackend,
+			&c.StartedAtUTC, &c.EndedAtUTC, &c.DurationSec, &c.SizeBytes, &c.SHA256,
+			&c.IsPartial, &c.TranscriptStatus, &c.DeletedAtUTC,
+		); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (p *PostgresStore) EmbeddingStats(ctx context.Context, model string) (EmbeddingStats, error) {
+	stats := EmbeddingStats{
+		VectorReady: p.vectorReady,
+		Model:       model,
+	}
+	if !p.vectorReady {
+		return stats, nil
+	}
+	err := p.pool.QueryRow(ctx, `
+		SELECT
+			(SELECT COUNT(*) FROM transcript_windows WHERE ($1 = '' OR embedding_model = $1) AND embedding IS NOT NULL),
+			(SELECT COUNT(DISTINCT chunk_id) FROM transcript_windows WHERE ($1 = '' OR embedding_model = $1) AND embedding IS NOT NULL),
+			(SELECT COUNT(*) FROM audio_chunks c
+			 WHERE c.transcript_status = 'done'
+			   AND EXISTS (SELECT 1 FROM transcript_segments s WHERE s.chunk_id = c.id)
+			   AND NOT EXISTS (
+			       SELECT 1 FROM transcript_windows w
+			       WHERE w.chunk_id = c.id AND ($1 = '' OR w.embedding_model = $1) AND w.embedding IS NOT NULL
+			   ))
+	`, model).Scan(&stats.TotalWindows, &stats.EmbeddedChunks, &stats.PendingChunks)
+	if err != nil {
+		return stats, err
+	}
+	return stats, nil
+}
+
+func (p *PostgresStore) SearchSemanticWindows(ctx context.Context, filter SemanticSearchFilter) ([]SemanticHit, error) {
+	if !p.vectorReady || len(filter.Embedding) == 0 {
+		return nil, nil
+	}
+	limit := filter.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	dim := len(filter.Embedding)
+	vecLiteral := formatVector(filter.Embedding)
+
+	distExpr := "embedding <=> $1::vector"
+	if dim <= 2000 {
+		distExpr = fmt.Sprintf("(embedding::vector(%d)) <=> ($1::vector(%d))", dim, dim)
+	}
+
+	args := []any{vecLiteral, dim}
+	conds := []string{
+		"embedding IS NOT NULL",
+		"embedding_dim = $2",
+	}
+	nextArg := 3
+
+	if filter.Model != "" {
+		conds = append(conds, fmt.Sprintf("embedding_model = $%d", nextArg))
+		args = append(args, filter.Model)
+		nextArg++
+	}
+	if filter.StationID != "" {
+		conds = append(conds, fmt.Sprintf("station_id = $%d", nextArg))
+		args = append(args, filter.StationID)
+		nextArg++
+	}
+	if filter.ShowID != "" {
+		conds = append(conds, fmt.Sprintf("show_id = $%d", nextArg))
+		args = append(args, filter.ShowID)
+		nextArg++
+	}
+	if filter.FromUTC != nil {
+		conds = append(conds, fmt.Sprintf("ended_at_utc >= $%d", nextArg))
+		args = append(args, filter.FromUTC.UTC())
+		nextArg++
+	}
+	if filter.ToUTC != nil {
+		conds = append(conds, fmt.Sprintf("started_at_utc < $%d", nextArg))
+		args = append(args, filter.ToUTC.UTC())
+		nextArg++
+	}
+
+	args = append(args, limit)
+	limitArg := nextArg
+
+	query := fmt.Sprintf(`
+		SELECT id, chunk_id, station_id, show_id, show_name,
+		       started_at_utc, ended_at_utc, first_segment_id, last_segment_id,
+		       text, embedding_model, embedding_dim,
+		       GREATEST(0.0, 1.0 - (%s)) AS similarity
+		FROM transcript_windows
+		WHERE %s
+		ORDER BY %s ASC
+		LIMIT $%d
+	`, distExpr, strings.Join(conds, " AND "), distExpr, limitArg)
+
+	rows, err := p.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []SemanticHit
+	for rows.Next() {
+		var h SemanticHit
+		if err := rows.Scan(
+			&h.ID, &h.ChunkID, &h.StationID, &h.ShowID, &h.ShowName,
+			&h.StartedAtUTC, &h.EndedAtUTC, &h.FirstSegmentID, &h.LastSegmentID,
+			&h.Text, &h.EmbeddingModel, &h.EmbeddingDim, &h.Similarity,
+		); err != nil {
+			return nil, err
+		}
+		if filter.MinSimilarity > 0 && h.Similarity < filter.MinSimilarity {
+			continue
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+func (p *PostgresStore) FindRelatedWindows(ctx context.Context, filter RelatedFilter) ([]SemanticHit, error) {
+	if !p.vectorReady || filter.StationID == "" || filter.AtUTC.IsZero() {
+		return nil, nil
+	}
+	limit := filter.Limit
+	if limit <= 0 || limit > 50 {
+		limit = 8
+	}
+	excludeWithin := filter.ExcludeWithin
+	if excludeWithin <= 0 {
+		excludeWithin = 10 * time.Minute
+	}
+
+	// Find the anchor window covering AtUTC (or nearest within ±5 minutes on the same station).
+	var (
+		anchorID    int64
+		anchorDim   int
+		anchorModel string
+		anchorVec   string
+	)
+	atUTC := filter.AtUTC.UTC()
+	err := p.pool.QueryRow(ctx, `
+		SELECT id, embedding_dim, embedding_model, embedding::text
+		FROM transcript_windows
+		WHERE station_id = $1
+		  AND ($2 = '' OR embedding_model = $2)
+		  AND embedding IS NOT NULL
+		  AND started_at_utc <= $3
+		  AND ended_at_utc >= $4
+		ORDER BY
+		  CASE WHEN started_at_utc <= $5 AND ended_at_utc >= $5 THEN 0 ELSE 1 END ASC,
+		  ABS(EXTRACT(EPOCH FROM (started_at_utc - $5))) ASC
+		LIMIT 1
+	`, filter.StationID, filter.Model, atUTC.Add(5*time.Minute), atUTC.Add(-5*time.Minute), atUTC).Scan(
+		&anchorID, &anchorDim, &anchorModel, &anchorVec,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	distExpr := "embedding <=> $1::vector"
+	if anchorDim > 0 && anchorDim <= 2000 {
+		distExpr = fmt.Sprintf("(embedding::vector(%d)) <=> ($1::vector(%d))", anchorDim, anchorDim)
+	}
+
+	args := []any{anchorVec, anchorDim, anchorModel, anchorID, filter.StationID}
+	conds := []string{
+		"embedding IS NOT NULL",
+		"embedding_dim = $2",
+		"embedding_model = $3",
+		"id <> $4",
+	}
+	nextArg := 6
+
+	if filter.ExcludeSameStation {
+		conds = append(conds, "station_id <> $5")
+	} else {
+		conds = append(conds, fmt.Sprintf("(station_id <> $5 OR started_at_utc < $%d OR started_at_utc > $%d)", nextArg, nextArg+1))
+		args = append(args, atUTC.Add(-excludeWithin), atUTC.Add(excludeWithin))
+		nextArg += 2
+	}
+
+	args = append(args, limit)
+	limitArg := nextArg
+
+	query := fmt.Sprintf(`
+		SELECT id, chunk_id, station_id, show_id, show_name,
+		       started_at_utc, ended_at_utc, first_segment_id, last_segment_id,
+		       text, embedding_model, embedding_dim,
+		       GREATEST(0.0, 1.0 - (%s)) AS similarity
+		FROM transcript_windows
+		WHERE %s
+		ORDER BY %s ASC
+		LIMIT $%d
+	`, distExpr, strings.Join(conds, " AND "), distExpr, limitArg)
+
+	rows, err := p.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []SemanticHit
+	for rows.Next() {
+		var h SemanticHit
+		if err := rows.Scan(
+			&h.ID, &h.ChunkID, &h.StationID, &h.ShowID, &h.ShowName,
+			&h.StartedAtUTC, &h.EndedAtUTC, &h.FirstSegmentID, &h.LastSegmentID,
+			&h.Text, &h.EmbeddingModel, &h.EmbeddingDim, &h.Similarity,
+		); err != nil {
+			return nil, err
+		}
+		if filter.MinSimilarity > 0 && h.Similarity < filter.MinSimilarity {
+			continue
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}

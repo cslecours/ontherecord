@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -21,7 +22,9 @@ var pgMigrationsFS embed.FS
 // PostgresStore implements Store on PostgreSQL 17 with unaccent, French FTS,
 // pg_trgm fuzzy name search, and SKIP LOCKED transcription job claiming.
 type PostgresStore struct {
-	pool *pgxpool.Pool
+	pool        *pgxpool.Pool
+	vectorReady bool
+	hnswDims    sync.Map // int -> bool
 }
 
 // OpenPostgres connects to PostgreSQL using dsn and applies embedded migrations.
@@ -93,6 +96,7 @@ func (p *PostgresStore) migrate(ctx context.Context) error {
 		{3, "migrations_pg/003_milestone3_intel.sql"},
 		{4, "migrations_pg/004_worker_presence.sql"},
 		{5, "migrations_pg/005_saved_clips.sql"},
+		{6, "migrations_pg/006_pgvector_embeddings.sql"},
 	}
 
 	for _, m := range migrations {
@@ -125,6 +129,8 @@ func (p *PostgresStore) migrate(ctx context.Context) error {
 			return err
 		}
 	}
+
+	p.vectorReady = p.ensureVectorExtension(ctx, conn)
 	return nil
 }
 

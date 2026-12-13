@@ -7,6 +7,7 @@ import { formatClock } from '../../lib/format';
 import { playerController } from '../../player-controller';
 import { createSheet, sharedStyles } from '../../shared-styles';
 import playerViewCSS from './otr-player.css?inline';
+import './otr-related';
 import './otr-transcript';
 
 const playerViewSheet = createSheet(playerViewCSS);
@@ -68,6 +69,7 @@ export class OtrPlayer extends OtrElement {
         </section>
 
         <otr-transcript></otr-transcript>
+        <otr-related></otr-related>
       </div>
     `);
 

@@ -116,6 +116,8 @@ type SearchHit struct {
 	TranscriptSegment
 	Headline    string          `json:"headline"`
 	Rank        float64         `json:"rank"`
+	MatchType   string          `json:"match_type,omitempty"` // "" | "keyword" | "semantic" | "both"
+	Similarity  float64         `json:"similarity,omitempty"` // 0..1 cosine similarity when matched semantically
 	PrevSegment *ContextSegment `json:"prev_segment,omitempty"`
 	NextSegment *ContextSegment `json:"next_segment,omitempty"`
 }
@@ -347,6 +349,61 @@ type OccurrenceFilter struct {
 	Offset     int
 }
 
+// TranscriptWindow represents a sliding passage (~60s) of transcript segments with a dense vector embedding.
+type TranscriptWindow struct {
+	ID             int64     `json:"id"`
+	ChunkID        string    `json:"chunk_id"`
+	StationID      string    `json:"station_id"`
+	ShowID         string    `json:"show_id,omitempty"`
+	ShowName       string    `json:"show_name,omitempty"`
+	StartedAtUTC   time.Time `json:"started_at_utc"`
+	EndedAtUTC     time.Time `json:"ended_at_utc"`
+	FirstSegmentID int64     `json:"first_segment_id,omitempty"`
+	LastSegmentID  int64     `json:"last_segment_id,omitempty"`
+	Text           string    `json:"text"`
+	EmbeddingModel string    `json:"embedding_model,omitempty"`
+	EmbeddingDim   int       `json:"embedding_dim,omitempty"`
+	Embedding      []float32 `json:"-"`
+}
+
+// EmbeddingStats reports pgvector readiness and backfill progress for the active embedding model.
+type EmbeddingStats struct {
+	VectorReady    bool   `json:"vector_ready"`
+	Model          string `json:"model,omitempty"`
+	EmbeddedChunks int64  `json:"embedded_chunks"`
+	PendingChunks  int64  `json:"pending_chunks"`
+	TotalWindows   int64  `json:"total_windows"`
+}
+
+// SemanticSearchFilter scopes pgvector cosine-similarity window searches.
+type SemanticSearchFilter struct {
+	Embedding     []float32
+	Model         string
+	StationID     string
+	ShowID        string
+	FromUTC       *time.Time
+	ToUTC         *time.Time
+	Limit         int
+	MinSimilarity float64
+}
+
+// SemanticHit pairs a matched TranscriptWindow with its cosine similarity score (0..1).
+type SemanticHit struct {
+	TranscriptWindow
+	Similarity float64 `json:"similarity"`
+}
+
+// RelatedFilter scopes cross-station / cross-time related coverage lookups for a playback timestamp.
+type RelatedFilter struct {
+	StationID          string
+	AtUTC              time.Time
+	Model              string
+	ExcludeSameStation bool
+	ExcludeWithin      time.Duration // Exclude windows within ±ExcludeWithin on the same station (default 10m)
+	Limit              int
+	MinSimilarity      float64
+}
+
 // Store defines the metadata, settings, transcription queue, and search persistence interface.
 type Store interface {
 	Ping(ctx context.Context) error
@@ -412,6 +469,14 @@ type Store interface {
 	// Worker fleet presence
 	UpsertWorkerPresence(ctx context.Context, w WorkerNode, completedDelta int64) error
 	ListWorkers(ctx context.Context) ([]WorkerNode, error)
+
+	// Semantic embeddings & related coverage (pgvector)
+	HasVectorSupport(ctx context.Context) bool
+	ReplaceChunkWindows(ctx context.Context, chunkID string, windows []TranscriptWindow) error
+	ListChunksNeedingEmbeddings(ctx context.Context, model string, limit int) ([]AudioChunk, error)
+	EmbeddingStats(ctx context.Context, model string) (EmbeddingStats, error)
+	SearchSemanticWindows(ctx context.Context, filter SemanticSearchFilter) ([]SemanticHit, error)
+	FindRelatedWindows(ctx context.Context, filter RelatedFilter) ([]SemanticHit, error)
 }
 
 // StationChangeWatcher is optionally implemented by stores that support push

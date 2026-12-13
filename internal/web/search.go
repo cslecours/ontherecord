@@ -12,14 +12,16 @@ import (
 )
 
 type searchResponse struct {
-	Query          string                       `json:"query"`
-	ExpandedTerms  []string                     `json:"expanded_terms,omitempty"`
-	Timezone       string                       `json:"timezone"`
-	Count          int                          `json:"count"`
-	Total          int                          `json:"total"`
-	BucketInterval string                       `json:"bucket_interval,omitempty"`
-	Timeline       []store.SearchTimelineBucket `json:"timeline,omitempty"`
-	Hits           []store.SearchHit            `json:"hits"`
+	Query             string                       `json:"query"`
+	Mode              string                       `json:"mode"`
+	SemanticAvailable bool                         `json:"semantic_available"`
+	ExpandedTerms     []string                     `json:"expanded_terms,omitempty"`
+	Timezone          string                       `json:"timezone"`
+	Count             int                          `json:"count"`
+	Total             int                          `json:"total"`
+	BucketInterval    string                       `json:"bucket_interval,omitempty"`
+	Timeline          []store.SearchTimelineBucket `json:"timeline,omitempty"`
+	Hits              []store.SearchHit            `json:"hits"`
 }
 
 func (s *Server) handleAPISearch(w http.ResponseWriter, r *http.Request) {
@@ -65,6 +67,76 @@ func (s *Server) handleAPISearch(w http.ResponseWriter, r *http.Request) {
 		filter.BucketInterval = "day"
 	}
 
+	semAvail := s.semanticAvailable(r.Context())
+	mode := strings.ToLower(strings.TrimSpace(q.Get("mode")))
+	switch mode {
+	case "keyword", "semantic", "hybrid":
+	case "":
+		if semAvail {
+			mode = "hybrid"
+		} else {
+			mode = "keyword"
+		}
+	default:
+		mode = "keyword"
+	}
+
+	if mode == "semantic" {
+		if !semAvail || queryStr == "" {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(searchResponse{
+				Query:             queryStr,
+				Mode:              mode,
+				SemanticAvailable: semAvail,
+				Timezone:          s.cfg.Timezone,
+				Hits:              []store.SearchHit{},
+			})
+			return
+		}
+		qVec, err := s.embedder.EmbedQuery(r.Context(), queryStr)
+		if err != nil {
+			http.Error(w, "semantic query embedding failed: "+err.Error(), http.StatusBadGateway)
+			return
+		}
+		semLimit := filter.Offset + filter.Limit
+		if semLimit > 200 {
+			semLimit = 200
+		}
+		semHits, err := s.store.SearchSemanticWindows(r.Context(), store.SemanticSearchFilter{
+			Embedding:     qVec,
+			Model:         s.embedder.Model(),
+			StationID:     filter.StationID,
+			ShowID:        filter.ShowID,
+			FromUTC:       filter.FromUTC,
+			ToUTC:         filter.ToUTC,
+			Limit:         semLimit,
+			MinSimilarity: 0.25,
+		})
+		if err != nil {
+			http.Error(w, "semantic search failed: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		total := len(semHits)
+		start := min(filter.Offset, total)
+		end := min(start+filter.Limit, total)
+		hits := make([]store.SearchHit, 0, end-start)
+		for _, sh := range semHits[start:end] {
+			hits = append(hits, semanticHitToSearchHit(sh))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(searchResponse{
+			Query:             queryStr,
+			Mode:              mode,
+			SemanticAvailable: semAvail,
+			Timezone:          s.cfg.Timezone,
+			Count:             len(hits),
+			Total:             total,
+			BucketInterval:    filter.BucketInterval,
+			Hits:              hits,
+		})
+		return
+	}
+
 	var addedAliases []string
 	if queryStr != "" {
 		if aliases, err := s.store.ListSearchAliases(r.Context()); err == nil && len(aliases) > 0 {
@@ -83,16 +155,46 @@ func (s *Server) handleAPISearch(w http.ResponseWriter, r *http.Request) {
 		res.Hits = []store.SearchHit{}
 	}
 
+	if mode == "hybrid" && semAvail && queryStr != "" && filter.Offset == 0 {
+		qVec, embErr := s.embedder.EmbedQuery(r.Context(), queryStr)
+		if embErr != nil {
+			s.log.Warn("hybrid search semantic query failed, falling back to keyword", "err", embErr)
+		} else {
+			semHits, semErr := s.store.SearchSemanticWindows(r.Context(), store.SemanticSearchFilter{
+				Embedding:     qVec,
+				Model:         s.embedder.Model(),
+				StationID:     filter.StationID,
+				ShowID:        filter.ShowID,
+				FromUTC:       filter.FromUTC,
+				ToUTC:         filter.ToUTC,
+				Limit:         filter.Limit,
+				MinSimilarity: 0.25,
+			})
+			if semErr != nil {
+				s.log.Warn("hybrid search semantic lookup failed, falling back to keyword", "err", semErr)
+			} else if len(semHits) > 0 {
+				res.Hits = fuseHybridHits(res.Hits, semHits, filter.Limit)
+				if len(res.Hits) > res.Total {
+					res.Total = len(res.Hits)
+				}
+			}
+		}
+	} else if mode == "hybrid" && !semAvail {
+		mode = "keyword"
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(searchResponse{
-		Query:          queryStr,
-		ExpandedTerms:  addedAliases,
-		Timezone:       s.cfg.Timezone,
-		Count:          len(res.Hits),
-		Total:          res.Total,
-		BucketInterval: filter.BucketInterval,
-		Timeline:       res.Buckets,
-		Hits:           res.Hits,
+		Query:             queryStr,
+		Mode:              mode,
+		SemanticAvailable: semAvail,
+		ExpandedTerms:     addedAliases,
+		Timezone:          s.cfg.Timezone,
+		Count:             len(res.Hits),
+		Total:             res.Total,
+		BucketInterval:    filter.BucketInterval,
+		Timeline:          res.Buckets,
+		Hits:              res.Hits,
 	})
 }
 
