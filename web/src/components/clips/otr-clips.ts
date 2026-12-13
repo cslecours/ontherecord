@@ -530,9 +530,11 @@ export class OtrClips extends OtrElement {
             ? null
             : html`
           <div class="clip-player" data-player-id=${c.id}>
-            <button type="button" class=${`btn sm primary ${this.playingClipId === c.id && this.inlinePlaying ? 'is-playing' : ''}`} data-clip-play=${c.id}>
-              <span class="clip-play-label">${iconPlay} Play</span>
-              <span class="clip-pause-label">${iconPause} Pause</span>
+            <button type="button" class="btn sm primary" data-clip-play=${c.id}>
+              <span data-play-state="play" ?hidden=${this.playingClipId === c.id && this.inlinePlaying}>${iconPlay}</span>
+              <span data-play-state="play" ?hidden=${this.playingClipId === c.id && this.inlinePlaying}>Play</span>
+              <span data-play-state="pause" ?hidden=${!(this.playingClipId === c.id && this.inlinePlaying)}>${iconPause}</span>
+              <span data-play-state="pause" ?hidden=${!(this.playingClipId === c.id && this.inlinePlaying)}>Pause</span>
             </button>
             <div class="clip-scrubber" data-clip-scrub=${c.id} role="progressbar" aria-label="Clip playback progress">
               <div class="clip-scrubber-fill" data-clip-fill=${c.id}></div>
@@ -658,7 +660,12 @@ export class OtrClips extends OtrElement {
       const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
 
       if (btn) {
-        btn.classList.toggle('is-playing', isPlaying);
+        for (const el of btn.querySelectorAll<HTMLElement>('[data-play-state="play"]')) {
+          el.hidden = isPlaying;
+        }
+        for (const el of btn.querySelectorAll<HTMLElement>('[data-play-state="pause"]')) {
+          el.hidden = !isPlaying;
+        }
       }
       if (fill) {
         fill.style.width = `${pct.toFixed(1)}%`;

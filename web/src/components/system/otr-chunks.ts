@@ -27,14 +27,24 @@ export class OtrChunks extends OtrElement {
   }
 
   protected bindEvents(): void {
+    const syncField = (target: EventTarget | null) => {
+      if (target instanceof HTMLSelectElement && target.name === 'station') {
+        this.station = target.value;
+      } else if (target instanceof HTMLInputElement && target.name === 'show') {
+        this.show = target.value;
+      } else if (target instanceof HTMLInputElement && target.name === 'date') {
+        this.date = target.value;
+      }
+    };
+
+    this.root.addEventListener('input', (e) => syncField(e.target));
+    this.root.addEventListener('change', (e) => syncField(e.target));
+
     this.root.addEventListener('submit', (e) => {
       const form = (e.target as HTMLElement | null)?.closest<HTMLFormElement>('#filter-form');
       if (!form) return;
       e.preventDefault();
-      const fd = new FormData(form);
-      this.station = String(fd.get('station') || '');
-      this.show = String(fd.get('show') || '').trim();
-      this.date = String(fd.get('date') || '');
+      this.show = this.show.trim();
       void this.loadChunks();
     });
 

@@ -65,7 +65,7 @@ export class OtrTranscript extends OtrElement {
               <span id="tx-active-ts">--:--:--</span>
               <button type="button" class="tx-chip" id="btn-active-in">In</button>
               <button type="button" class="tx-chip" id="btn-active-out">Out</button>
-              <button type="button" class="tx-chip quote" id="btn-active-quote" title="Copy current phrase as quote"><span class="ic-quote">${iconQuote}</span><span class="ic-check">${iconCheck}</span></button>
+              <button type="button" class="tx-chip quote" id="btn-active-quote" title="Copy current phrase as quote"><span data-ic-quote>${iconQuote}</span><span data-ic-check hidden>${iconCheck}</span></button>
             </div>
             <div class="export-popover">
               <button type="button" class="btn sm" id="btn-export-toggle" aria-haspopup="true" aria-expanded="false" title="Export transcript as .txt, .md, .srt, or .vtt">${iconDownload} Export</button>
@@ -399,9 +399,15 @@ export class OtrTranscript extends OtrElement {
       timezone: tl.timezone,
     });
     if (ok) {
+      const quoteIc = btn.querySelector<HTMLElement>('[data-ic-quote]');
+      const checkIc = btn.querySelector<HTMLElement>('[data-ic-check]');
       btn.classList.add('copied');
+      if (quoteIc) quoteIc.hidden = true;
+      if (checkIc) checkIc.hidden = false;
       window.setTimeout(() => {
         btn.classList.remove('copied');
+        if (quoteIc) quoteIc.hidden = false;
+        if (checkIc) checkIc.hidden = true;
       }, 1400);
     }
   }
@@ -650,7 +656,7 @@ export class OtrTranscript extends OtrElement {
             <span class="tx-turn-actions">
               <button type="button" class="tx-chip" data-turn-in=${blk.turnIdx} title="Set clip start to this turn">In</button>
               <button type="button" class="tx-chip" data-turn-out=${blk.turnIdx} title="Set clip end to this turn">Out</button>
-              <button type="button" class="tx-chip quote" data-turn-quote=${blk.turnIdx} title="Copy quote + deep link" aria-label="Copy quote"><span class="ic-quote">${iconQuote}</span><span class="ic-check">${iconCheck}</span></button>
+              <button type="button" class="tx-chip quote" data-turn-quote=${blk.turnIdx} title="Copy quote + deep link" aria-label="Copy quote"><span data-ic-quote>${iconQuote}</span><span data-ic-check hidden>${iconCheck}</span></button>
             </span>
           </div>
           <p class="tx-prose">${proseTemplates}</p>

@@ -91,18 +91,6 @@
   border-color: var(--color-status-success);
   color: var(--color-status-success);
 }
-.tx-chip.quote .ic-quote,
-.tx-chip.quote .ic-check {
-  display: inline-flex;
-  align-items: center;
-}
-.tx-chip.quote .ic-check,
-.tx-chip.quote.copied .ic-quote {
-  display: none;
-}
-.tx-chip.quote.copied .ic-check {
-  display: inline-flex;
-}
 
 .export-popover {
   position: relative;
