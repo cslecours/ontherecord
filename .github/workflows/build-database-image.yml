@@ -46,13 +46,21 @@ jobs:
         run: |
           CID=$(docker run -d --rm -e POSTGRES_PASSWORD=test ontherecord-postgres:scan)
           trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
+          READY=0
           for i in $(seq 1 30); do
-            if docker exec "$CID" pg_isready -U postgres >/dev/null 2>&1; then
+            # -h 127.0.0.1 ensures we wait for the final TCP-listening server,
+            # not the temporary Unix-socket-only initdb instance.
+            if docker exec "$CID" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then
+              READY=1
               break
             fi
             sleep 1
           done
-          docker exec "$CID" psql -U postgres -c "CREATE EXTENSION vector; SELECT '[1,2,3]'::vector <=> '[1,2,4]'::vector;"
+          if [ "$READY" -ne 1 ]; then
+            docker logs "$CID" || true
+            exit 1
+          fi
+          docker exec -e PGPASSWORD=test "$CID" psql -h 127.0.0.1 -U postgres -c "CREATE EXTENSION vector; SELECT '[1,2,3]'::vector <=> '[1,2,4]'::vector;"
 
       - name: Scan database image with Trivy (CRITICAL, HIGH)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
