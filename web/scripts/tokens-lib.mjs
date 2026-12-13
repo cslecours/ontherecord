@@ -367,6 +367,19 @@ export function buildArtifacts(path = resolverPath) {
   const sharedDecls = sharedTokens.map((t) => ({ cssVar: t.token.cssVar, value: t.css }));
   const darkDecls = themedTokens.map((t) => ({ cssVar: t.cssVar, value: t.dark.css }));
   const lightDecls = themedTokens.map((t) => ({ cssVar: t.cssVar, value: t.light.css }));
+  const shadowTokens = themedTokens.filter((t) => t.type === 'shadow');
+  const colorDarkDecls = themedTokens
+    .filter((t) => t.type === 'color')
+    .map((t) => ({
+      cssVar: t.cssVar,
+      value: `light-dark(${t.light.css}, ${t.dark.css})`,
+    }));
+  const shadowDarkDecls = darkDecls.filter((d) =>
+    shadowTokens.some((t) => t.cssVar === d.cssVar),
+  );
+  const shadowLightDecls = lightDecls.filter((d) =>
+    shadowTokens.some((t) => t.cssVar === d.cssVar),
+  );
 
   const css = [
     '/* Auto-generated from web/tokens/ontherecord.resolver.json (W3C DTCG 2025.10). */',
@@ -375,24 +388,25 @@ export function buildArtifacts(path = resolverPath) {
     ':root {',
     '  color-scheme: light dark;',
     renderDeclarations(sharedDecls),
-    renderDeclarations(darkDecls),
+    renderDeclarations(colorDarkDecls),
+    renderDeclarations(shadowDarkDecls),
     '}',
     '',
     '@media (prefers-color-scheme: light) {',
     '  :root:not([data-theme="dark"]) {',
     '    color-scheme: light;',
-    renderDeclarations(lightDecls, '    '),
+    renderDeclarations(shadowLightDecls, '    '),
     '  }',
     '}',
     '',
     ':root[data-theme="dark"] {',
     '  color-scheme: dark;',
-    renderDeclarations(darkDecls),
+    renderDeclarations(shadowDarkDecls),
     '}',
     '',
     ':root[data-theme="light"] {',
     '  color-scheme: light;',
-    renderDeclarations(lightDecls),
+    renderDeclarations(shadowLightDecls),
     '}',
     '',
   ].join('\n');
@@ -402,7 +416,6 @@ export function buildArtifacts(path = resolverPath) {
     aliasOf ? `\`${escMd(val)}\` (\`${escMd(aliasOf)}\`)` : `\`${escMd(val)}\``;
 
   const colorTokens = themedTokens.filter((t) => t.type === 'color');
-  const shadowTokens = themedTokens.filter((t) => t.type === 'shadow');
 
   const groupLabels = [
     ['font.', 'Typography'],

@@ -52,6 +52,18 @@ describe('DTCG 2025.10 design tokens', () => {
     }
   });
 
+  it('uses light-dark() for semantic colors and theme attributes only for color scheme', () => {
+    assert.match(artifacts.css, /--color-bg-canvas: light-dark\(#f6f8fc, #0c0f16\);/);
+    assert.doesNotMatch(
+      artifacts.css,
+      /:root\[data-theme="light"\] \{[\s\S]*?--color-bg-canvas:/,
+    );
+    assert.doesNotMatch(
+      artifacts.css,
+      /:root\[data-theme="dark"\] \{[\s\S]*?--color-bg-canvas:/,
+    );
+  });
+
   it('enforces strict token usage in all handwritten CSS files', () => {
     const srcDir = join(webDir, 'src');
     const cssFiles = collectFiles(srcDir, ['.css']).filter((f) => f !== generatedCssPath);
