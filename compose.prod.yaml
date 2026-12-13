@@ -103,6 +103,21 @@ services:
       - ${AUDIO_HOST_DIR:-ontherecord_audio}:/audio:ro
       - ontherecord_models:/models
 
+  embedder:
+    profiles: ["embedder"]
+    image: ${ONTHERECORD_EMBEDDER_IMAGE:-ghcr.io/cslecours/ontherecord-embedder}:latest
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TZ: ${TZ:-UTC}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2}
+      EMBEDDING_THREADS: ${EMBEDDING_THREADS:-2}
+    volumes:
+      - ontherecord_models:/models
+
 volumes:
   ontherecord_audio:
   ontherecord_pgdata:

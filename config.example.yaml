@@ -57,17 +57,16 @@ alerts:
   from: "ontherecord@example.com"
   to: "you@example.com"
 
-# Optional semantic search & related coverage (requires pgvector/pgvector:pg18).
-# Works with any OpenAI-compatible POST /v1/embeddings endpoint:
-#   - Local Ollama:       http://127.0.0.1:11434/v1/embeddings (model: bge-m3 or nomic-embed-text)
-#   - Local llama-server: http://127.0.0.1:8081/v1/embeddings
-#   - OpenAI API:         https://api.openai.com/v1/embeddings (model: text-embedding-3-small)
-#   - Gemini OpenAI API:  https://generativelanguage.googleapis.com/v1beta/openai/embeddings (model: gemini-embedding-001)
+# Optional semantic search & related coverage (requires pgvector).
+# Works with the bundled self-hosted ONNX sidecar (services/embedder) OR any OpenAI-compatible POST /v1/embeddings endpoint:
+#   - Bundled ONNX sidecar: http://embedder:8081/v1/embeddings (model: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2)
+#   - Local Ollama:         http://127.0.0.1:11434/v1/embeddings (model: bge-m3 or nomic-embed-text)
+#   - OpenAI / Gemini API:  https://api.openai.com/v1/embeddings (model: text-embedding-3-small)
 embeddings:
   enabled: false
-  api_url: "http://127.0.0.1:11434/v1/embeddings"
+  api_url: "http://embedder:8081/v1/embeddings"
   api_key_env: "EMBEDDING_API_KEY"
-  model: "bge-m3"
+  model: "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
   # dimensions: 1024        # Optional: request truncated output dimensions if supported by your provider
   window_seconds: 60        # Sliding transcript passage length (default 60s)
   stride_seconds: 45        # Step between consecutive windows (default 45s -> 15s overlap)
