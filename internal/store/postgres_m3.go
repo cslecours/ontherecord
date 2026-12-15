@@ -10,10 +10,13 @@ import (
 
 func (p *PostgresStore) ListChunkTranscriptSegments(ctx context.Context, chunkID string) ([]TranscriptSegment, error) {
 	rows, err := p.pool.Query(ctx, `
-		SELECT id, chunk_id, station_id, show_id, show_name, started_at_utc, ended_at_utc, text, avg_logprob
-		FROM transcript_segments
-		WHERE chunk_id = $1
-		ORDER BY started_at_utc ASC, id ASC
+		SELECT s.id, s.chunk_id, s.station_id, s.show_id, s.show_name,
+		       s.started_at_utc, s.ended_at_utc, s.text, s.avg_logprob,
+		       COALESCE(s.speaker_id, ''), COALESCE(sp.display_name, ''), COALESCE(sp.seq_num, 0), s.speaker_confidence
+		FROM transcript_segments s
+		LEFT JOIN speakers sp ON sp.id = s.speaker_id
+		WHERE s.chunk_id = $1
+		ORDER BY s.started_at_utc ASC, s.id ASC
 	`, chunkID)
 	if err != nil {
 		return nil, err
@@ -23,8 +26,17 @@ func (p *PostgresStore) ListChunkTranscriptSegments(ctx context.Context, chunkID
 	var out []TranscriptSegment
 	for rows.Next() {
 		var seg TranscriptSegment
-		if err := rows.Scan(&seg.ID, &seg.ChunkID, &seg.StationID, &seg.ShowID, &seg.ShowName, &seg.StartedAtUTC, &seg.EndedAtUTC, &seg.Text, &seg.AvgLogProb); err != nil {
+		var spDisplay string
+		var spSeq int64
+		if err := rows.Scan(
+			&seg.ID, &seg.ChunkID, &seg.StationID, &seg.ShowID, &seg.ShowName,
+			&seg.StartedAtUTC, &seg.EndedAtUTC, &seg.Text, &seg.AvgLogProb,
+			&seg.SpeakerID, &spDisplay, &spSeq, &seg.SpeakerConfidence,
+		); err != nil {
 			return nil, err
+		}
+		if seg.SpeakerID != "" {
+			seg.SpeakerName = FormatSpeakerLabel(spDisplay, spSeq)
 		}
 		out = append(out, seg)
 	}

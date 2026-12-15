@@ -1,8 +1,22 @@
 import { html, type TemplateResult } from 'lit-html';
 import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
-import { buildTranscriptExportURL } from '../../api';
+import {
+  buildTranscriptExportURL,
+  fetchSpeakers,
+  reassignSegmentsSpeaker,
+  type Speaker,
+  updateSpeaker,
+} from '../../api';
 import type { PlaybackSnapshot } from '../../audio-engine';
-import { iconCheck, iconDownload, iconLocate, iconQuote, iconTranscript } from '../../icons';
+import { navigateTo } from '../../dom';
+import {
+  iconCheck,
+  iconDownload,
+  iconLocate,
+  iconMic,
+  iconQuote,
+  iconTranscript,
+} from '../../icons';
 import { OtrElement } from '../../lib/element';
 import { formatClock, formatHumanDuration } from '../../lib/format';
 import { playerController } from '../../player-controller';
@@ -46,6 +60,9 @@ export class OtrTranscript extends OtrElement {
   private searchBannerTextEl!: HTMLElement;
   private streamEl!: HTMLElement;
   private countsEl!: HTMLElement;
+  private speakerDialog!: HTMLDialogElement;
+  private editingTurn: Extract<TranscriptBlock, { kind: 'turn' }> | null = null;
+  private speakerOptions: Speaker[] = [];
 
   constructor() {
     super([sharedStyles, transcriptSheet]);
@@ -98,6 +115,7 @@ export class OtrTranscript extends OtrElement {
           <span>Click any phrase to play · Hover a turn for In/Out marks or 1-click Quote copy</span>
         </div>
         <div class="tx-stream" id="tx-stream"></div>
+        <dialog class="spk-dialog" id="spk-dialog" aria-label="Edit speaker"></dialog>
       </section>
     `);
 
@@ -114,6 +132,7 @@ export class OtrTranscript extends OtrElement {
     this.searchBannerTextEl = this.$('#tx-search-banner-text');
     this.streamEl = this.$('#tx-stream');
     this.countsEl = this.$('#tx-counts');
+    this.speakerDialog = this.$<HTMLDialogElement>('#spk-dialog');
   }
 
   protected bindEvents(): void {
@@ -209,6 +228,15 @@ export class OtrTranscript extends OtrElement {
     this.streamEl.addEventListener('click', (e) => {
       const target = e.target as HTMLElement | null;
       if (!target) return;
+
+      const spkBtn = target.closest<HTMLButtonElement>('[data-turn-speaker]');
+      if (spkBtn) {
+        const blk = this.turnBlocks.get(Number(spkBtn.dataset.turnSpeaker));
+        if (blk?.speakerId) {
+          void this.openSpeakerDialog(blk);
+        }
+        return;
+      }
 
       const quoteBtn = target.closest<HTMLButtonElement>('[data-turn-quote]');
       if (quoteBtn) {
@@ -644,6 +672,17 @@ export class OtrTranscript extends OtrElement {
             > `;
       });
 
+      const speakerHtml = blk.speakerId
+        ? html`<button
+            type="button"
+            class=${`tx-speaker-pill ${blk.speakerName?.startsWith('Speaker #') ? 'unnamed' : 'named'}`}
+            data-turn-speaker=${blk.turnIdx}
+            title="Rename, reassign, or browse speaker appearances"
+          >
+            ${iconMic}<span>${blk.speakerName || 'Speaker'}</span>
+          </button>`
+        : null;
+
       templates.push(html`
         <article class=${turnClasses} data-turn-idx=${blk.turnIdx}>
           <div class="tx-gutter">
@@ -652,6 +691,7 @@ export class OtrTranscript extends OtrElement {
               <span class="turn-dot" aria-hidden="true"></span>
               <span>${formatClock(blk.startMs, tz, true)}</span>
             </button>
+            ${speakerHtml}
             ${pauseHtml}
             <span class="tx-turn-actions">
               <button type="button" class="tx-chip" data-turn-in=${blk.turnIdx} title="Set clip start to this turn">In</button>
@@ -791,6 +831,129 @@ export class OtrTranscript extends OtrElement {
       }
     }
     this.inTrimSegIds = nextIds;
+  }
+
+  private async openSpeakerDialog(blk: Extract<TranscriptBlock, { kind: 'turn' }>): Promise<void> {
+    if (!blk.speakerId) return;
+    this.editingTurn = blk;
+    try {
+      const res = await fetchSpeakers({ limit: 200, sort: 'name' });
+      this.speakerOptions = res.speakers;
+    } catch {
+      this.speakerOptions = [];
+    }
+    this.renderSpeakerDialog('');
+    if (!this.speakerDialog.open) {
+      this.speakerDialog.showModal();
+    }
+  }
+
+  private renderSpeakerDialog(errMsg: string): void {
+    const blk = this.editingTurn;
+    if (!blk?.speakerId) return;
+    const spkId = blk.speakerId;
+    const currentLabel = blk.speakerName || 'Speaker';
+    const currentSpk = this.speakerOptions.find((s) => s.id === spkId);
+    const currentDisplayName =
+      currentSpk?.display_name ?? (currentLabel.startsWith('Speaker #') ? '' : currentLabel);
+
+    const onRename = async (e: Event) => {
+      e.preventDefault();
+      const input = this.speakerDialog.querySelector<HTMLInputElement>('#spk-rename-input');
+      const name = (input?.value || '').trim();
+      try {
+        const updated = await updateSpeaker(spkId, {
+          display_name: name,
+          notes: currentSpk?.notes || '',
+          verified: name !== '',
+        });
+        for (const item of playerController.segments) {
+          if (item.seg.speaker_id === spkId) {
+            item.seg.speaker_name = updated.label;
+          }
+        }
+        this.speakerDialog.close();
+        this.renderTranscript();
+      } catch (err) {
+        this.renderSpeakerDialog(err instanceof Error ? err.message : 'Rename failed');
+      }
+    };
+
+    const onReassign = async () => {
+      const sel = this.speakerDialog.querySelector<HTMLSelectElement>('#spk-reassign-select');
+      const targetId = (sel?.value || '').trim();
+      if (targetId === spkId) {
+        this.speakerDialog.close();
+        return;
+      }
+      const segIds = blk.segments.map((s) => s.item.seg.id);
+      try {
+        await reassignSegmentsSpeaker(segIds, targetId);
+        const targetSpk = this.speakerOptions.find((s) => s.id === targetId);
+        const segIdSet = new Set(segIds);
+        for (const item of playerController.segments) {
+          if (segIdSet.has(item.seg.id)) {
+            item.seg.speaker_id = targetId || undefined;
+            item.seg.speaker_name = targetId ? targetSpk?.label || 'Speaker' : undefined;
+          }
+        }
+        this.speakerDialog.close();
+        this.renderTranscript();
+      } catch (err) {
+        this.renderSpeakerDialog(err instanceof Error ? err.message : 'Reassign failed');
+      }
+    };
+
+    this.renderLit(
+      html`
+        <h3>${currentLabel}</h3>
+        <form @submit=${onRename}>
+          <div class="spk-dialog-field">
+            <label for="spk-rename-input">Speaker name (updates all appearances)</label>
+            <input
+              id="spk-rename-input"
+              type="text"
+              .value=${currentDisplayName}
+              placeholder="e.g. Marie-Louise Arsenault"
+              autocomplete="off"
+            />
+          </div>
+          <div class="spk-dialog-field">
+            <label for="spk-reassign-select">Or reassign just this turn (${blk.segments.length} segs)</label>
+            <div class="group">
+              <select id="spk-reassign-select" style="flex:1;">
+                <option value="">Unassigned</option>
+                ${this.speakerOptions.map(
+                  (s) =>
+                    html`<option value=${s.id} ?selected=${s.id === spkId}>${s.label}</option>`,
+                )}
+              </select>
+              <button type="button" class="btn sm" @click=${onReassign}>Reassign</button>
+            </div>
+          </div>
+          ${errMsg ? html`<div class="err" role="alert">${errMsg}</div>` : null}
+          <div class="spk-dialog-actions">
+            <button
+              type="button"
+              class="btn sm"
+              @click=${() => {
+                this.speakerDialog.close();
+                navigateTo(this, `/search?speaker=${encodeURIComponent(spkId)}`);
+              }}
+            >
+              View appearances
+            </button>
+            <div class="group">
+              <button type="button" class="btn sm" @click=${() => this.speakerDialog.close()}>
+                Cancel
+              </button>
+              <button type="submit" class="btn sm primary">Save name</button>
+            </div>
+          </div>
+        </form>
+      `,
+      this.speakerDialog,
+    );
   }
 }
 

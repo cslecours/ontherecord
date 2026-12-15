@@ -31,6 +31,7 @@ func (s *Server) handleAPISearch(w http.ResponseWriter, r *http.Request) {
 		Query:     queryStr,
 		StationID: strings.TrimSpace(q.Get("station")),
 		ShowID:    strings.TrimSpace(q.Get("show")),
+		SpeakerID: strings.TrimSpace(q.Get("speaker")),
 		Limit:     50,
 		Timezone:  s.cfg.Timezone,
 	}

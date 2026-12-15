@@ -3,6 +3,7 @@ export type NavSection =
   | 'search'
   | 'clips'
   | 'mentions'
+  | 'speakers'
   | 'system'
   | 'settings'
   | 'help';
@@ -24,6 +25,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { section: 'search', path: '/search', label: 'Search', group: 'editorial' },
   { section: 'clips', path: '/clips', label: 'Clips', group: 'editorial' },
   { section: 'mentions', path: '/mentions', label: 'Mentions', group: 'editorial' },
+  { section: 'speakers', path: '/speakers', label: 'Speakers', group: 'editorial' },
   { section: 'system', path: '/status', label: 'System', group: 'admin' },
   { section: 'settings', path: '/settings', label: 'Settings', group: 'admin' },
   { section: 'help', path: '/help', label: 'Guide', group: 'admin' },
@@ -33,6 +35,7 @@ export function sectionForPath(pathname: string): NavSection {
   if (pathname.startsWith('/search')) return 'search';
   if (pathname.startsWith('/clips')) return 'clips';
   if (pathname.startsWith('/mentions')) return 'mentions';
+  if (pathname.startsWith('/speakers')) return 'speakers';
   if (
     pathname.startsWith('/status') ||
     pathname.startsWith('/jobs') ||

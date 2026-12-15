@@ -13,7 +13,13 @@ function makeSeg(
   startSec: number,
   endSec: number,
   text: string,
-  opts: { show_id?: string; show_name?: string; index?: number } = {},
+  opts: {
+    show_id?: string;
+    show_name?: string;
+    index?: number;
+    speaker_id?: string;
+    speaker_name?: string;
+  } = {},
 ): IndexedSegment {
   const baseMs = Date.parse('2026-01-15T12:00:00Z');
   const startMs = baseMs + startSec * 1000;
@@ -28,6 +34,8 @@ function makeSeg(
       started_at_utc: new Date(startMs).toISOString(),
       ended_at_utc: new Date(endMs).toISOString(),
       text,
+      speaker_id: opts.speaker_id,
+      speaker_name: opts.speaker_name,
     },
     startMs,
     endMs,
@@ -126,5 +134,23 @@ describe('buildTranscriptBlocks', () => {
       blocks.map((b) => b.kind),
       ['turn', 'turn'],
     );
+  });
+
+  it('starts new turns and switches bands when speaker_id changes', () => {
+    const segs = [
+      makeSeg(1, 0, 3, 'Bonjour.', { speaker_id: 'spk_a', speaker_name: 'Host' }),
+      makeSeg(2, 3.2, 6, 'Bienvenue à tous.', { speaker_id: 'spk_a', speaker_name: 'Host' }),
+      makeSeg(3, 6.3, 9, 'Merci beaucoup.', { speaker_id: 'spk_b', speaker_name: 'Guest' }),
+    ];
+
+    const blocks = buildTranscriptBlocks(segs);
+    const turns = blocks.filter((b) => b.kind === 'turn');
+    assert.equal(turns.length, 2);
+    assert.equal(turns[0].speakerId, 'spk_a');
+    assert.equal(turns[0].speakerName, 'Host');
+    assert.equal(turns[0].segments.length, 2);
+    assert.equal(turns[1].speakerId, 'spk_b');
+    assert.equal(turns[1].speakerName, 'Guest');
+    assert.equal(turns[1].speakerBand, 1);
   });
 });

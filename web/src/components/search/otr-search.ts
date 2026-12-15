@@ -5,10 +5,12 @@ import {
   type EmbeddingStatus,
   fetchEmbeddingStatus,
   fetchSearch,
+  fetchSpeakers,
   fetchStatus,
   type SearchHit,
   type SearchMode,
   type SearchTimelineBucket,
+  type Speaker,
   type StationView,
 } from '../../api';
 import { navigateTo, sanitizeHeadline } from '../../dom';
@@ -31,6 +33,8 @@ const searchSheet = createSheet(searchCSS);
 export class OtrSearch extends OtrElement {
   private stations: StationView[] = [];
   private stationNames = new Map<string, string>();
+  private speakers: Speaker[] = [];
+  private speakerNames = new Map<string, string>();
   private timezone = 'UTC';
   private hits: SearchHit[] = [];
   private totalMatches = 0;
@@ -38,6 +42,7 @@ export class OtrSearch extends OtrElement {
   private bucketInterval: 'hour' | 'day' = 'day';
   private expandedTerms: string[] = [];
   private lastQuery = '';
+  private lastSpeaker = '';
   private searchMode: SearchMode = 'hybrid';
   private semanticAvailable = false;
   private embeddingStatus: EmbeddingStatus | null = null;
@@ -48,6 +53,7 @@ export class OtrSearch extends OtrElement {
   private qInput!: HTMLInputElement;
   private stationSelect!: HTMLSelectElement;
   private showSelect!: HTMLSelectElement;
+  private speakerSelect!: HTMLSelectElement;
   private fromInput!: HTMLInputElement;
   private toInput!: HTMLInputElement;
   private presetBtns: HTMLButtonElement[] = [];
@@ -83,6 +89,7 @@ export class OtrSearch extends OtrElement {
             <input type="search" id="q" class="q-input" placeholder="Person name, quote, or keyword…" autocomplete="off" />
             <select id="station" title="Filter by station"></select>
             <select id="show" title="Filter by show"></select>
+            <select id="speaker" title="Filter by speaker"></select>
             <input type="date" id="from" title="From date" />
             <input type="date" id="to" title="To date" />
             <button type="submit" class="btn primary">${iconSearch} Search</button>
@@ -122,8 +129,10 @@ export class OtrSearch extends OtrElement {
     this.qInput = this.$<HTMLInputElement>('#q');
     this.stationSelect = this.$<HTMLSelectElement>('#station');
     this.showSelect = this.$<HTMLSelectElement>('#show');
+    this.speakerSelect = this.$<HTMLSelectElement>('#speaker');
     this.renderLit(html`<option value="">All stations</option>`, this.stationSelect);
     this.renderLit(html`<option value="">All shows</option>`, this.showSelect);
+    this.renderLit(html`<option value="">All speakers</option>`, this.speakerSelect);
     this.fromInput = this.$<HTMLInputElement>('#from');
     this.toInput = this.$<HTMLInputElement>('#to');
     this.presetBtns = this.$all<HTMLButtonElement>('[data-preset]');
@@ -146,13 +155,21 @@ export class OtrSearch extends OtrElement {
 
     this.stationSelect.addEventListener('change', () => {
       this.populateShowOptions('');
-      if (this.qInput.value.trim()) {
+      if (this.qInput.value.trim() || this.speakerSelect.value) {
         void this.runSearch(false);
       }
     });
 
     this.showSelect.addEventListener('change', () => {
-      if (this.qInput.value.trim()) {
+      if (this.qInput.value.trim() || this.speakerSelect.value) {
+        void this.runSearch(false);
+      }
+    });
+
+    this.speakerSelect.addEventListener('change', () => {
+      if (this.qInput.value.trim() || this.speakerSelect.value) {
+        void this.runSearch(false);
+      } else {
         void this.runSearch(false);
       }
     });
@@ -255,8 +272,10 @@ export class OtrSearch extends OtrElement {
     this.loadURLParams();
     const pendingStation = this.stationSelect.dataset.pending || '';
     const pendingShow = this.showSelect.dataset.pending || '';
+    const pendingSpeaker = this.speakerSelect.dataset.pending || '';
     this.stationSelect.value = pendingStation;
     this.populateShowOptions(pendingShow);
+    this.speakerSelect.value = pendingSpeaker;
     this.syncPresetHighlight();
     void this.runSearch(false);
   }
@@ -268,6 +287,7 @@ export class OtrSearch extends OtrElement {
     this.toInput.value = p.get('to') || '';
     this.stationSelect.dataset.pending = p.get('station') || '';
     this.showSelect.dataset.pending = p.get('show') || '';
+    this.speakerSelect.dataset.pending = p.get('speaker') || '';
     const m = p.get('mode');
     if (m === 'hybrid' || m === 'keyword' || m === 'semantic') {
       this.searchMode = m;
@@ -318,7 +338,30 @@ export class OtrSearch extends OtrElement {
       // Semantic search is optional; keep keyword mode silently.
     }
 
-    if (this.qInput.value.trim()) {
+    try {
+      const spkRes = await fetchSpeakers({ limit: 200, sort: 'name' }, signal);
+      if (!signal.aborted) {
+        this.speakers = spkRes.speakers || [];
+        this.speakerNames.clear();
+        for (const sp of this.speakers) this.speakerNames.set(sp.id, sp.label);
+        const pendingSpeaker = this.speakerSelect.dataset.pending || '';
+        this.renderLit(
+          html`
+            <option value="">All speakers</option>
+            ${this.speakers.map(
+              (sp) =>
+                html`<option value=${sp.id} .selected=${live(sp.id === pendingSpeaker)}>${sp.label}</option>`,
+            )}
+          `,
+          this.speakerSelect,
+        );
+        this.speakerSelect.value = pendingSpeaker;
+      }
+    } catch {
+      // Speakers index is optional.
+    }
+
+    if (this.qInput.value.trim() || this.speakerSelect.value) {
       void this.runSearch(false);
     }
   }
@@ -393,12 +436,14 @@ export class OtrSearch extends OtrElement {
     const q = this.qInput.value.trim();
     const station = this.stationSelect.value;
     const show = this.showSelect.value;
+    const speaker = this.speakerSelect.value;
     const from = this.fromInput.value;
     const to = this.toInput.value;
     const params = new URLSearchParams();
     if (q) params.set('q', q);
     if (station) params.set('station', station);
     if (show) params.set('show', show);
+    if (speaker) params.set('speaker', speaker);
     if (from) params.set('from', from);
     if (to) params.set('to', to);
     if (this.semanticAvailable && this.searchMode !== 'hybrid') {
@@ -412,16 +457,18 @@ export class OtrSearch extends OtrElement {
     const q = this.qInput.value.trim();
     const station = this.stationSelect.value;
     const show = this.showSelect.value;
+    const speaker = this.speakerSelect.value;
     const from = this.fromInput.value;
     const to = this.toInput.value;
     this.errEl.textContent = '';
 
-    if (!q) {
+    if (!q && !speaker) {
       this.hits = [];
       this.totalMatches = 0;
       this.timelineBuckets = [];
       this.expandedTerms = [];
       this.lastQuery = '';
+      this.lastSpeaker = '';
       this.hasMore = false;
       this.syncURL();
       this.renderResults();
@@ -440,15 +487,17 @@ export class OtrSearch extends OtrElement {
     const signal = this.nextRequestSignal('search');
     this.loading = true;
     this.lastQuery = q;
+    this.lastSpeaker = speaker;
     this.renderResults();
 
     try {
       const res = await fetchSearch(
         {
           q,
-          mode: this.semanticAvailable ? this.searchMode : 'keyword',
+          mode: !q ? 'keyword' : this.semanticAvailable ? this.searchMode : 'keyword',
           station: station || undefined,
           show: show || undefined,
+          speaker: speaker || undefined,
           from: from || undefined,
           to: to || undefined,
           limit: PAGE_SIZE,
@@ -552,20 +601,22 @@ export class OtrSearch extends OtrElement {
     }
 
     if (this.loading && this.hits.length === 0) {
-      this.summaryEl.textContent = `Searching for "${this.lastQuery}"…`;
+      this.summaryEl.textContent = this.lastQuery
+        ? `Searching for "${this.lastQuery}"…`
+        : 'Loading speaker appearances…';
       this.timelineEl.classList.add('hidden');
       this.renderLit(html``, this.resultsEl);
       this.renderLit(html``, this.pagerEl);
       return;
     }
 
-    if (!this.lastQuery) {
+    if (!this.lastQuery && !this.lastSpeaker) {
       this.summaryEl.textContent = '';
       this.timelineEl.classList.add('hidden');
       this.renderLit(
         html`
         <div class="empty-state">
-          Search across transcribed broadcasts by person name, topic, or quote.<br>
+          Search across transcribed broadcasts by person name, topic, speaker, or quote.<br>
           <span class="meta">Accent-insensitive full-text + fuzzy name matching with ±1 surrounding context.</span>
         </div>
       `,
@@ -580,7 +631,12 @@ export class OtrSearch extends OtrElement {
       total > this.hits.length
         ? `Showing ${this.hits.length.toLocaleString()} of ${total.toLocaleString()} matches`
         : `${total.toLocaleString()} match${total === 1 ? '' : 'es'}`;
-    this.summaryEl.textContent = `${countText} for "${this.lastQuery}" (${this.timezone})`;
+    const spkLabel = this.lastSpeaker
+      ? this.speakerNames.get(this.lastSpeaker) || 'selected speaker'
+      : '';
+    this.summaryEl.textContent = this.lastQuery
+      ? `${countText} for "${this.lastQuery}"${spkLabel ? ` · ${spkLabel}` : ''} (${this.timezone})`
+      : `${countText} for ${spkLabel} (${this.timezone})`;
     this.renderTimelineStrip();
 
     if (this.hits.length === 0) {
@@ -606,6 +662,7 @@ export class OtrSearch extends OtrElement {
               <div class="hit-meta">
                 <span class="badge blue">${stName}</span>
                 ${h.show_name ? html`<span class="hit-show">${h.show_name}</span>` : null}
+                ${h.speaker_name ? html`<span class="badge">${h.speaker_name}</span>` : null}
                 <span class="hit-time">${dateStr} ${clockStr}</span>
                 ${
                   h.match_type === 'semantic' || h.match_type === 'both'

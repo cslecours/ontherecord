@@ -14,7 +14,7 @@ import (
 func (p *PostgresStore) SearchTranscriptsRich(ctx context.Context, f SearchFilter) (SearchResult, error) {
 	q := strings.TrimSpace(f.Query)
 	variants := collectSearchVariants(q, f.ExpandedQueries)
-	if len(variants) == 0 {
+	if len(variants) == 0 && strings.TrimSpace(f.SpeakerID) == "" {
 		return SearchResult{Hits: []SearchHit{}}, nil
 	}
 
@@ -28,8 +28,12 @@ func (p *PostgresStore) SearchTranscriptsRich(ctx context.Context, f SearchFilte
 	}
 
 	var filters []string
-	baseArgs := []any{variants}
-	argN := 2
+	var baseArgs []any
+	argN := 1
+	if len(variants) > 0 {
+		baseArgs = append(baseArgs, variants)
+		argN = 2
+	}
 
 	if f.StationID != "" {
 		filters = append(filters, fmt.Sprintf("s.station_id = $%d", argN))
@@ -39,6 +43,11 @@ func (p *PostgresStore) SearchTranscriptsRich(ctx context.Context, f SearchFilte
 	if f.ShowID != "" {
 		filters = append(filters, fmt.Sprintf("s.show_id = $%d", argN))
 		baseArgs = append(baseArgs, f.ShowID)
+		argN++
+	}
+	if strings.TrimSpace(f.SpeakerID) != "" {
+		filters = append(filters, fmt.Sprintf("s.speaker_id = $%d", argN))
+		baseArgs = append(baseArgs, strings.TrimSpace(f.SpeakerID))
 		argN++
 	}
 	if f.FromUTC != nil {
@@ -57,7 +66,9 @@ func (p *PostgresStore) SearchTranscriptsRich(ctx context.Context, f SearchFilte
 		extraWhere = "WHERE " + strings.Join(filters, " AND ")
 	}
 
-	matchedCTE := fmt.Sprintf(`
+	var matchedCTE string
+	if len(variants) > 0 {
+		matchedCTE = fmt.Sprintf(`
 		WITH variants AS (
 			SELECT
 				lower(immutable_unaccent(v)) AS norm,
@@ -69,6 +80,7 @@ func (p *PostgresStore) SearchTranscriptsRich(ctx context.Context, f SearchFilte
 			SELECT
 				s.id, s.chunk_id, s.station_id, s.show_id, s.show_name,
 				s.started_at_utc, s.ended_at_utc, s.text, s.avg_logprob,
+				COALESCE(s.speaker_id, '') AS speaker_id, s.speaker_confidence,
 				MAX(
 					COALESCE(ts_rank_cd(s.tsv, v.tsq), 0) * 2.0
 					+ CASE WHEN length(v.norm) >= 3 AND s.text_norm LIKE '%%' || v.norm || '%%' THEN 1.5 ELSE 0 END
@@ -82,9 +94,23 @@ func (p *PostgresStore) SearchTranscriptsRich(ctx context.Context, f SearchFilte
 			)
 			%s
 			GROUP BY s.id, s.chunk_id, s.station_id, s.show_id, s.show_name,
-			         s.started_at_utc, s.ended_at_utc, s.text, s.avg_logprob
+			         s.started_at_utc, s.ended_at_utc, s.text, s.avg_logprob,
+			         s.speaker_id, s.speaker_confidence
 		)
 	`, extraWhere)
+	} else {
+		matchedCTE = fmt.Sprintf(`
+		WITH matched AS (
+			SELECT
+				s.id, s.chunk_id, s.station_id, s.show_id, s.show_name,
+				s.started_at_utc, s.ended_at_utc, s.text, s.avg_logprob,
+				COALESCE(s.speaker_id, '') AS speaker_id, s.speaker_confidence,
+				1.0::DOUBLE PRECISION AS rank_score
+			FROM transcript_segments s
+			%s
+		)
+	`, extraWhere)
+	}
 
 	pageSQL := matchedCTE + fmt.Sprintf(`,
 		paged AS (
@@ -95,10 +121,13 @@ func (p *PostgresStore) SearchTranscriptsRich(ctx context.Context, f SearchFilte
 		)
 		SELECT
 			p.id, p.chunk_id, p.station_id, p.show_id, p.show_name,
-			p.started_at_utc, p.ended_at_utc, p.text, p.avg_logprob, p.rank_score, p.total_count,
+			p.started_at_utc, p.ended_at_utc, p.text, p.avg_logprob,
+			p.speaker_id, COALESCE(sp.display_name, ''), COALESCE(sp.seq_num, 0), p.speaker_confidence,
+			p.rank_score, p.total_count,
 			prev_seg.id, prev_seg.started_at_utc, prev_seg.ended_at_utc, prev_seg.text,
 			next_seg.id, next_seg.started_at_utc, next_seg.ended_at_utc, next_seg.text
 		FROM paged p
+		LEFT JOIN speakers sp ON sp.id = p.speaker_id
 		LEFT JOIN LATERAL (
 			SELECT ps.id, ps.started_at_utc, ps.ended_at_utc, ps.text
 			FROM transcript_segments ps
@@ -133,16 +162,23 @@ func (p *PostgresStore) SearchTranscriptsRich(ctx context.Context, f SearchFilte
 	for rows.Next() {
 		var h SearchHit
 		var rowTotal int
+		var spDisplay string
+		var spSeq int64
 		var prevID, nextID *int64
 		var prevStart, prevEnd, nextStart, nextEnd *time.Time
 		var prevText, nextText *string
 		if err := rows.Scan(
 			&h.ID, &h.ChunkID, &h.StationID, &h.ShowID, &h.ShowName,
-			&h.StartedAtUTC, &h.EndedAtUTC, &h.Text, &h.AvgLogProb, &h.Rank, &rowTotal,
+			&h.StartedAtUTC, &h.EndedAtUTC, &h.Text, &h.AvgLogProb,
+			&h.SpeakerID, &spDisplay, &spSeq, &h.SpeakerConfidence,
+			&h.Rank, &rowTotal,
 			&prevID, &prevStart, &prevEnd, &prevText,
 			&nextID, &nextStart, &nextEnd, &nextText,
 		); err != nil {
 			return SearchResult{}, err
+		}
+		if h.SpeakerID != "" {
+			h.SpeakerName = FormatSpeakerLabel(spDisplay, spSeq)
 		}
 		if rowTotal > total {
 			total = rowTotal

@@ -188,6 +188,60 @@ export interface TranscriptSegment {
   ended_at_utc: string;
   text: string;
   avg_logprob?: number;
+  speaker_id?: string;
+  speaker_name?: string;
+  speaker_confidence?: number;
+}
+
+export interface Speaker {
+  id: string;
+  seq_num: number;
+  display_name: string;
+  label: string;
+  notes?: string;
+  verified: boolean;
+  embedding_model?: string;
+  embedding_dim?: number;
+  sample_count: number;
+  total_speech_sec: number;
+  chunk_count?: number;
+  top_shows?: string[];
+  stations?: string[];
+  first_seen_at_utc: string;
+  last_seen_at_utc: string;
+}
+
+export interface SimilarSpeaker {
+  speaker: Speaker;
+  similarity: number;
+}
+
+export interface SpeakerDetail {
+  speaker: Speaker;
+  similar: SimilarSpeaker[];
+  recent_segments: TranscriptSegment[];
+}
+
+export interface SpeakerListResponse {
+  total: number;
+  count: number;
+  speakers: Speaker[];
+}
+
+export interface SpeakerStats {
+  vector_ready: boolean;
+  total_speakers: number;
+  named_speakers: number;
+  unnamed_speakers: number;
+  diarized_chunks: number;
+  pending_chunks: number;
+  eligible_chunks: number;
+  failed_chunks: number;
+}
+
+export interface SpeakerStatsResponse {
+  enabled: boolean;
+  stats: SpeakerStats;
 }
 
 export interface TranscriptResponse {

@@ -1,0 +1,855 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/cslecours/ontherecord/internal/config"
+)
+
+func (p *PostgresStore) ensureSpeakerHNSWIndex(ctx context.Context, dim int) {
+	if !p.vectorReady || dim <= 0 || dim > 2000 {
+		return
+	}
+	if _, loaded := p.speakerHnswDims.LoadOrStore(dim, true); loaded {
+		return
+	}
+	ddl1 := fmt.Sprintf(
+		`CREATE INDEX IF NOT EXISTS idx_speaker_embeddings_hnsw_%d ON speaker_embeddings USING hnsw ((embedding::vector(%d)) vector_cosine_ops) WHERE embedding_dim = %d AND embedding IS NOT NULL`,
+		dim, dim, dim,
+	)
+	ddl2 := fmt.Sprintf(
+		`CREATE INDEX IF NOT EXISTS idx_speakers_centroid_hnsw_%d ON speakers USING hnsw ((centroid::vector(%d)) vector_cosine_ops) WHERE embedding_dim = %d AND centroid IS NOT NULL`,
+		dim, dim, dim,
+	)
+	if _, err := p.pool.Exec(ctx, ddl1); err != nil {
+		p.speakerHnswDims.Delete(dim)
+		return
+	}
+	if _, err := p.pool.Exec(ctx, ddl2); err != nil {
+		p.speakerHnswDims.Delete(dim)
+	}
+}
+
+func (p *PostgresStore) MarkChunkSpeakerPending(ctx context.Context, chunkID string) error {
+	_, err := p.pool.Exec(ctx, `
+		UPDATE audio_chunks
+		SET speaker_status = 'pending',
+		    speaker_claimed_by = '',
+		    speaker_lease_expires_at_utc = NULL,
+		    speaker_attempts = 0,
+		    speaker_error = ''
+		WHERE id = $1
+		  AND transcript_status = 'done'
+		  AND deleted_at_utc IS NULL
+	`, chunkID)
+	return err
+}
+
+func (p *PostgresStore) QueueSpeakerBackfill(ctx context.Context, stationID string) (int64, error) {
+	var (
+		query string
+		args  []any
+	)
+	if strings.TrimSpace(stationID) != "" {
+		query = `
+			UPDATE audio_chunks c
+			SET speaker_status = 'pending',
+			    speaker_claimed_by = '',
+			    speaker_lease_expires_at_utc = NULL,
+			    speaker_attempts = 0,
+			    speaker_error = ''
+			WHERE c.deleted_at_utc IS NULL
+			  AND c.transcript_status = 'done'
+			  AND c.speaker_status IN ('none', 'failed')
+			  AND c.station_id = $1
+			  AND EXISTS (SELECT 1 FROM transcript_segments s WHERE s.chunk_id = c.id)
+		`
+		args = []any{strings.TrimSpace(stationID)}
+	} else {
+		query = `
+			UPDATE audio_chunks c
+			SET speaker_status = 'pending',
+			    speaker_claimed_by = '',
+			    speaker_lease_expires_at_utc = NULL,
+			    speaker_attempts = 0,
+			    speaker_error = ''
+			WHERE c.deleted_at_utc IS NULL
+			  AND c.transcript_status = 'done'
+			  AND c.speaker_status IN ('none', 'failed')
+			  AND EXISTS (SELECT 1 FROM transcript_segments s WHERE s.chunk_id = c.id)
+		`
+	}
+	tag, err := p.pool.Exec(ctx, query, args...)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
+func (p *PostgresStore) ClaimNextSpeakerJob(ctx context.Context, workerID string, lease time.Duration) (*ClaimedSpeakerJob, error) {
+	if lease <= 0 {
+		lease = 20 * time.Minute
+	}
+	now := time.Now().UTC()
+	leaseExp := now.Add(lease)
+
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// Reclaim any expired speaker leases first.
+	_, _ = tx.Exec(ctx, `
+		UPDATE audio_chunks
+		SET speaker_status = 'pending',
+		    speaker_claimed_by = '',
+		    speaker_lease_expires_at_utc = NULL
+		WHERE speaker_status = 'processing'
+		  AND speaker_lease_expires_at_utc IS NOT NULL
+		  AND speaker_lease_expires_at_utc < $1
+	`, now)
+
+	var c AudioChunk
+	err = tx.QueryRow(ctx, `
+		SELECT id, station_id, show_id, show_name, object_key, storage_backend,
+		       started_at_utc, ended_at_utc, duration_sec, size_bytes, sha256,
+		       is_partial, transcript_status, deleted_at_utc
+		FROM audio_chunks
+		WHERE deleted_at_utc IS NULL
+		  AND transcript_status = 'done'
+		  AND speaker_status = 'pending'
+		  AND EXISTS (SELECT 1 FROM transcript_segments s WHERE s.chunk_id = audio_chunks.id)
+		ORDER BY started_at_utc DESC
+		LIMIT 1
+		FOR UPDATE SKIP LOCKED
+	`).Scan(
+		&c.ID, &c.StationID, &c.ShowID, &c.ShowName, &c.ObjectKey, &c.StorageBackend,
+		&c.StartedAtUTC, &c.EndedAtUTC, &c.DurationSec, &c.SizeBytes, &c.SHA256,
+		&c.IsPartial, &c.TranscriptStatus, &c.DeletedAtUTC,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE audio_chunks
+		SET speaker_status = 'processing',
+		    speaker_claimed_by = $1,
+		    speaker_lease_expires_at_utc = $2,
+		    speaker_attempts = speaker_attempts + 1,
+		    speaker_error = ''
+		WHERE id = $3
+	`, workerID, leaseExp, c.ID); err != nil {
+		return nil, err
+	}
+
+	rows, err := tx.Query(ctx, `
+		SELECT id, started_at_utc, ended_at_utc
+		FROM transcript_segments
+		WHERE chunk_id = $1
+		ORDER BY started_at_utc ASC, id ASC
+	`, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	segs := make([]SpeakerJobSegment, 0)
+	for rows.Next() {
+		var id int64
+		var sUTC, eUTC time.Time
+		if err := rows.Scan(&id, &sUTC, &eUTC); err != nil {
+			return nil, err
+		}
+		startSec := sUTC.Sub(c.StartedAtUTC).Seconds()
+		endSec := eUTC.Sub(c.StartedAtUTC).Seconds()
+		if startSec < 0 {
+			startSec = 0
+		}
+		if endSec < startSec {
+			endSec = startSec
+		}
+		segs = append(segs, SpeakerJobSegment{
+			ID:       id,
+			StartSec: math.Round(startSec*100) / 100,
+			EndSec:   math.Round(endSec*100) / 100,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return &ClaimedSpeakerJob{Chunk: c, Segments: segs}, nil
+}
+
+func (p *PostgresStore) FailSpeakerJob(ctx context.Context, chunkID, workerID, errMsg string, retryable bool) error {
+	status := "failed"
+	if retryable {
+		var attempts int
+		_ = p.pool.QueryRow(ctx, `SELECT speaker_attempts FROM audio_chunks WHERE id = $1`, chunkID).Scan(&attempts)
+		if attempts < 3 {
+			status = "pending"
+		}
+	}
+	_, err := p.pool.Exec(ctx, `
+		UPDATE audio_chunks
+		SET speaker_status = $1,
+		    speaker_claimed_by = CASE WHEN $1 = 'pending' THEN '' ELSE $2 END,
+		    speaker_lease_expires_at_utc = NULL,
+		    speaker_error = $3
+		WHERE id = $4
+	`, status, workerID, strings.TrimSpace(errMsg), chunkID)
+	return err
+}
+
+func (p *PostgresStore) recomputeSpeakerCentroidTx(ctx context.Context, tx pgx.Tx, speakerID string) error {
+	rows, err := tx.Query(ctx, `
+		SELECT embedding::text, speech_sec
+		FROM speaker_embeddings
+		WHERE speaker_id = $1 AND embedding IS NOT NULL
+		ORDER BY created_at_utc DESC
+		LIMIT 50
+	`, speakerID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	var vecs [][]float32
+	var weights []float64
+	for rows.Next() {
+		var vecText string
+		var speechSec float64
+		if err := rows.Scan(&vecText, &speechSec); err != nil {
+			return err
+		}
+		if v := parseVectorText(vecText); len(v) > 0 {
+			vecs = append(vecs, v)
+			if speechSec <= 0 {
+				speechSec = 1
+			}
+			weights = append(weights, speechSec)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	centroid := weightedAverageEmbeddings(vecs, weights)
+	if len(centroid) > 0 && p.vectorReady {
+		_, err = tx.Exec(ctx, `
+			UPDATE speakers
+			SET centroid = $1::vector,
+			    embedding_dim = $2,
+			    sample_count = COALESCE((SELECT COUNT(*) FROM speaker_embeddings WHERE speaker_id = $3), 0),
+			    total_speech_sec = COALESCE((SELECT SUM(speech_sec) FROM speaker_embeddings WHERE speaker_id = $3), 0),
+			    updated_at_utc = NOW()
+			WHERE id = $3
+		`, formatVector(centroid), len(centroid), speakerID)
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+		UPDATE speakers
+		SET sample_count = COALESCE((SELECT COUNT(*) FROM speaker_embeddings WHERE speaker_id = $1), 0),
+		    total_speech_sec = COALESCE((SELECT SUM(speech_sec) FROM speaker_embeddings WHERE speaker_id = $1), 0),
+		    updated_at_utc = NOW()
+		WHERE id = $1
+	`, speakerID)
+	return err
+}
+
+func (p *PostgresStore) SaveChunkSpeakers(
+	ctx context.Context,
+	chunkID, workerID, model string,
+	speakers []LocalSpeakerInput,
+	assignments []SegmentSpeakerAssignment,
+	cfg config.SpeakersConfig,
+) (int, error) {
+	if !p.vectorReady {
+		return 0, fmt.Errorf("pgvector extension is not installed in PostgreSQL")
+	}
+	chunk, err := p.GetChunk(ctx, chunkID)
+	if err != nil {
+		return 0, err
+	}
+
+	threshold := cfg.AutoMatchThreshold
+	if threshold <= 0 {
+		threshold = 0.72
+	}
+	showBoost := cfg.ShowBoost
+	if showBoost < 0 {
+		showBoost = 0
+	}
+	minEnroll := cfg.MinEnrollSpeechSec
+	if minEnroll <= 0 {
+		minEnroll = 2.0
+	}
+	model = strings.TrimSpace(model)
+	if model == "" {
+		model = "wespeaker_en_voxceleb_resnet34_LM"
+	}
+
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// Idempotent re-run: remove previous exemplars for this chunk and clear prior segment speaker links.
+	var affectedSpeakers []string
+	prevRows, err := tx.Query(ctx, `SELECT DISTINCT speaker_id FROM speaker_embeddings WHERE chunk_id = $1`, chunkID)
+	if err != nil {
+		return 0, err
+	}
+	for prevRows.Next() {
+		var sid string
+		if err := prevRows.Scan(&sid); err == nil && sid != "" {
+			affectedSpeakers = append(affectedSpeakers, sid)
+		}
+	}
+	prevRows.Close()
+
+	if _, err := tx.Exec(ctx, `DELETE FROM speaker_embeddings WHERE chunk_id = $1`, chunkID); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE transcript_segments SET speaker_id = NULL, speaker_confidence = 0 WHERE chunk_id = $1`, chunkID); err != nil {
+		return 0, err
+	}
+
+	type resolvedLocal struct {
+		speakerID  string
+		confidence float64
+	}
+	resolved := make(map[string]resolvedLocal, len(speakers))
+	usedSpeakers := make(map[string]struct{})
+	touchedSpeakers := make(map[string]struct{})
+	for _, sid := range affectedSpeakers {
+		touchedSpeakers[sid] = struct{}{}
+	}
+	dim := 0
+
+	for _, ls := range speakers {
+		localID := strings.TrimSpace(ls.LocalID)
+		if localID == "" {
+			continue
+		}
+		normVec := normalizeEmbedding(ls.Embedding)
+		if len(normVec) == 0 {
+			continue
+		}
+		if dim == 0 {
+			dim = len(normVec)
+		}
+		vecStr := formatVector(normVec)
+
+		// Query top-10 nearest exemplars across speaker_embeddings with same model & dim.
+		candRows, err := tx.Query(ctx, `
+			SELECT se.speaker_id,
+			       MAX(1.0 - (se.embedding <=> $1::vector)) AS max_sim,
+			       BOOL_OR(se.show_id <> '' AND se.show_id = $4) AS same_show
+			FROM speaker_embeddings se
+			WHERE se.embedding_model = $2
+			  AND se.embedding_dim = $3
+			  AND se.embedding IS NOT NULL
+			GROUP BY se.speaker_id
+			ORDER BY max_sim DESC
+			LIMIT 10
+		`, vecStr, model, len(normVec), chunk.ShowID)
+		if err != nil {
+			return 0, fmt.Errorf("match speaker embeddings: %w", err)
+		}
+		bestID := ""
+		bestScore := 0.0
+		for candRows.Next() {
+			var sid string
+			var sim float64
+			var sameShow bool
+			if err := candRows.Scan(&sid, &sim, &sameShow); err != nil {
+				candRows.Close()
+				return 0, err
+			}
+			if _, alreadyUsed := usedSpeakers[sid]; alreadyUsed {
+				continue
+			}
+			score := sim
+			if sameShow && chunk.ShowID != "" {
+				score = math.Min(1.0, score+showBoost)
+			}
+			if score > bestScore {
+				bestScore = score
+				bestID = sid
+			}
+		}
+		candRows.Close()
+
+		var matchedID string
+		var confidence float64
+		if bestID != "" && bestScore >= threshold {
+			matchedID = bestID
+			confidence = math.Round(bestScore*1000) / 1000
+			if _, err := tx.Exec(ctx, `
+				UPDATE speakers
+				SET first_seen_at_utc = LEAST(first_seen_at_utc, $1),
+				    last_seen_at_utc = GREATEST(last_seen_at_utc, $2),
+				    updated_at_utc = NOW()
+				WHERE id = $3
+			`, chunk.StartedAtUTC.UTC(), chunk.EndedAtUTC.UTC(), matchedID); err != nil {
+				return 0, err
+			}
+		} else if ls.SpeechSec >= minEnroll {
+			matchedID = newSpeakerID()
+			confidence = 1.0
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO speakers (
+					id, display_name, notes, verified, embedding_model, embedding_dim,
+					sample_count, total_speech_sec, first_seen_at_utc, last_seen_at_utc, centroid
+				) VALUES ($1, '', '', FALSE, $2, $3, 1, $4, $5, $6, $7::vector)
+			`, matchedID, model, len(normVec), ls.SpeechSec, chunk.StartedAtUTC.UTC(), chunk.EndedAtUTC.UTC(), vecStr); err != nil {
+				return 0, fmt.Errorf("create speaker: %w", err)
+			}
+		} else {
+			// Too short to enroll as a brand-new speaker profile and didn't match an existing one.
+			continue
+		}
+
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO speaker_embeddings (
+				speaker_id, chunk_id, station_id, show_id, speech_sec, embedding_model, embedding_dim, embedding
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::vector)
+		`, matchedID, chunkID, chunk.StationID, chunk.ShowID, ls.SpeechSec, model, len(normVec), vecStr); err != nil {
+			return 0, fmt.Errorf("insert speaker exemplar: %w", err)
+		}
+
+		usedSpeakers[matchedID] = struct{}{}
+		touchedSpeakers[matchedID] = struct{}{}
+		resolved[localID] = resolvedLocal{speakerID: matchedID, confidence: confidence}
+	}
+
+	for sid := range touchedSpeakers {
+		if err := p.recomputeSpeakerCentroidTx(ctx, tx, sid); err != nil {
+			return 0, fmt.Errorf("recompute centroid for %s: %w", sid, err)
+		}
+	}
+
+	assignedCount := 0
+	for _, a := range assignments {
+		res, ok := resolved[strings.TrimSpace(a.LocalSpeaker)]
+		if !ok || res.speakerID == "" || a.SegmentID <= 0 {
+			continue
+		}
+		tag, err := tx.Exec(ctx, `
+			UPDATE transcript_segments
+			SET speaker_id = $1, speaker_confidence = $2
+			WHERE id = $3 AND chunk_id = $4
+		`, res.speakerID, res.confidence, a.SegmentID, chunkID)
+		if err != nil {
+			return 0, err
+		}
+		if tag.RowsAffected() > 0 {
+			assignedCount++
+		}
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE audio_chunks
+		SET speaker_status = 'done',
+		    speaker_claimed_by = $1,
+		    speaker_lease_expires_at_utc = NULL,
+		    speaker_error = ''
+		WHERE id = $2
+	`, workerID, chunkID); err != nil {
+		return 0, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
+	if dim > 0 {
+		p.ensureSpeakerHNSWIndex(ctx, dim)
+	}
+	return assignedCount, nil
+}
+
+func (p *PostgresStore) ListSpeakers(ctx context.Context, f SpeakerFilter) ([]Speaker, int, error) {
+	limit := f.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	offset := f.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	var wheres []string
+	var args []any
+	argN := 1
+
+	if q := strings.TrimSpace(f.Query); q != "" {
+		wheres = append(wheres, fmt.Sprintf(`(lower(immutable_unaccent(sp.display_name)) LIKE '%%' || lower(immutable_unaccent($%d)) || '%%' OR ('speaker #' || sp.seq_num::text) LIKE '%%' || lower($%d) || '%%')`, argN, argN))
+		args = append(args, q)
+		argN++
+	}
+	switch strings.ToLower(strings.TrimSpace(f.Named)) {
+	case "named":
+		wheres = append(wheres, `sp.display_name <> ''`)
+	case "unnamed":
+		wheres = append(wheres, `sp.display_name = ''`)
+	}
+	if st := strings.TrimSpace(f.StationID); st != "" {
+		wheres = append(wheres, fmt.Sprintf(`EXISTS (SELECT 1 FROM speaker_embeddings se WHERE se.speaker_id = sp.id AND se.station_id = $%d)`, argN))
+		args = append(args, st)
+		argN++
+	}
+	if sh := strings.TrimSpace(f.ShowID); sh != "" {
+		wheres = append(wheres, fmt.Sprintf(`EXISTS (SELECT 1 FROM speaker_embeddings se WHERE se.speaker_id = sp.id AND se.show_id = $%d)`, argN))
+		args = append(args, sh)
+		argN++
+	}
+
+	whereSQL := ""
+	if len(wheres) > 0 {
+		whereSQL = "WHERE " + strings.Join(wheres, " AND ")
+	}
+
+	orderSQL := "sp.last_seen_at_utc DESC, sp.seq_num DESC"
+	switch strings.ToLower(strings.TrimSpace(f.Sort)) {
+	case "speech":
+		orderSQL = "sp.total_speech_sec DESC, sp.last_seen_at_utc DESC"
+	case "name":
+		orderSQL = "CASE WHEN sp.display_name = '' THEN 1 ELSE 0 END ASC, lower(sp.display_name) ASC, sp.seq_num ASC"
+	}
+
+	query := fmt.Sprintf(`
+		SELECT sp.id, sp.seq_num, sp.display_name, sp.notes, sp.verified,
+		       sp.embedding_model, sp.embedding_dim, sp.sample_count, sp.total_speech_sec,
+		       sp.first_seen_at_utc, sp.last_seen_at_utc,
+		       COUNT(*) OVER()::INTEGER AS total_count,
+		       COALESCE((SELECT COUNT(DISTINCT se.chunk_id) FROM speaker_embeddings se WHERE se.speaker_id = sp.id), 0)::INTEGER AS chunk_count,
+		       COALESCE((SELECT ARRAY_AGG(DISTINCT se.station_id) FROM speaker_embeddings se WHERE se.speaker_id = sp.id), ARRAY[]::text[]) AS stations,
+		       COALESCE((
+		           SELECT ARRAY_AGG(show_name) FROM (
+		               SELECT ts.show_name
+		               FROM transcript_segments ts
+		               WHERE ts.speaker_id = sp.id AND ts.show_name <> ''
+		               GROUP BY ts.show_name
+		               ORDER BY COUNT(*) DESC
+		               LIMIT 3
+		           ) sub
+		       ), ARRAY[]::text[]) AS top_shows
+		FROM speakers sp
+		%s
+		ORDER BY %s
+		LIMIT $%d OFFSET $%d
+	`, whereSQL, orderSQL, argN, argN+1)
+
+	args = append(args, limit, offset)
+	rows, err := p.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]Speaker, 0)
+	total := 0
+	for rows.Next() {
+		var sp Speaker
+		var rowTotal int
+		if err := rows.Scan(
+			&sp.ID, &sp.SeqNum, &sp.DisplayName, &sp.Notes, &sp.Verified,
+			&sp.EmbeddingModel, &sp.EmbeddingDim, &sp.SampleCount, &sp.TotalSpeechSec,
+			&sp.FirstSeenAtUTC, &sp.LastSeenAtUTC,
+			&rowTotal, &sp.ChunkCount, &sp.Stations, &sp.TopShows,
+		); err != nil {
+			return nil, 0, err
+		}
+		sp.Label = FormatSpeakerLabel(sp.DisplayName, sp.SeqNum)
+		if rowTotal > total {
+			total = rowTotal
+		}
+		out = append(out, sp)
+	}
+	return out, total, rows.Err()
+}
+
+func (p *PostgresStore) GetSpeaker(ctx context.Context, id string) (SpeakerDetail, error) {
+	var sp Speaker
+	err := p.pool.QueryRow(ctx, `
+		SELECT sp.id, sp.seq_num, sp.display_name, sp.notes, sp.verified,
+		       sp.embedding_model, sp.embedding_dim, sp.sample_count, sp.total_speech_sec,
+		       sp.first_seen_at_utc, sp.last_seen_at_utc,
+		       COALESCE((SELECT COUNT(DISTINCT se.chunk_id) FROM speaker_embeddings se WHERE se.speaker_id = sp.id), 0)::INTEGER,
+		       COALESCE((SELECT ARRAY_AGG(DISTINCT se.station_id) FROM speaker_embeddings se WHERE se.speaker_id = sp.id), ARRAY[]::text[]),
+		       COALESCE((
+		           SELECT ARRAY_AGG(show_name) FROM (
+		               SELECT ts.show_name
+		               FROM transcript_segments ts
+		               WHERE ts.speaker_id = sp.id AND ts.show_name <> ''
+		               GROUP BY ts.show_name
+		               ORDER BY COUNT(*) DESC
+		               LIMIT 5
+		           ) sub
+		       ), ARRAY[]::text[])
+		FROM speakers sp
+		WHERE sp.id = $1
+	`, id).Scan(
+		&sp.ID, &sp.SeqNum, &sp.DisplayName, &sp.Notes, &sp.Verified,
+		&sp.EmbeddingModel, &sp.EmbeddingDim, &sp.SampleCount, &sp.TotalSpeechSec,
+		&sp.FirstSeenAtUTC, &sp.LastSeenAtUTC,
+		&sp.ChunkCount, &sp.Stations, &sp.TopShows,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return SpeakerDetail{}, ErrNotFound
+	}
+	if err != nil {
+		return SpeakerDetail{}, err
+	}
+	sp.Label = FormatSpeakerLabel(sp.DisplayName, sp.SeqNum)
+
+	detail := SpeakerDetail{
+		Speaker:        sp,
+		Similar:        make([]SimilarSpeaker, 0),
+		RecentSegments: make([]TranscriptSegment, 0),
+	}
+
+	if p.vectorReady && sp.EmbeddingDim > 0 {
+		simRows, err := p.pool.Query(ctx, `
+			SELECT other.id, other.seq_num, other.display_name, other.notes, other.verified,
+			       other.embedding_model, other.embedding_dim, other.sample_count, other.total_speech_sec,
+			       other.first_seen_at_utc, other.last_seen_at_utc,
+			       (1.0 - (other.centroid <=> target.centroid)) AS similarity
+			FROM speakers target
+			JOIN speakers other ON other.id <> target.id
+			WHERE target.id = $1
+			  AND target.centroid IS NOT NULL
+			  AND other.centroid IS NOT NULL
+			  AND other.embedding_model = target.embedding_model
+			  AND other.embedding_dim = target.embedding_dim
+			ORDER BY other.centroid <=> target.centroid ASC
+			LIMIT 8
+		`, id)
+		if err == nil {
+			defer simRows.Close()
+			for simRows.Next() {
+				var cand Speaker
+				var sim float64
+				if err := simRows.Scan(
+					&cand.ID, &cand.SeqNum, &cand.DisplayName, &cand.Notes, &cand.Verified,
+					&cand.EmbeddingModel, &cand.EmbeddingDim, &cand.SampleCount, &cand.TotalSpeechSec,
+					&cand.FirstSeenAtUTC, &cand.LastSeenAtUTC, &sim,
+				); err == nil && sim >= 0.40 {
+					cand.Label = FormatSpeakerLabel(cand.DisplayName, cand.SeqNum)
+					detail.Similar = append(detail.Similar, SimilarSpeaker{
+						Speaker:    cand,
+						Similarity: math.Round(sim*1000) / 1000,
+					})
+				}
+			}
+		}
+	}
+
+	segRows, err := p.pool.Query(ctx, `
+		SELECT id, chunk_id, station_id, show_id, show_name, started_at_utc, ended_at_utc, text, avg_logprob, speaker_confidence
+		FROM transcript_segments
+		WHERE speaker_id = $1
+		ORDER BY started_at_utc DESC
+		LIMIT 10
+	`, id)
+	if err == nil {
+		defer segRows.Close()
+		for segRows.Next() {
+			var seg TranscriptSegment
+			if err := segRows.Scan(
+				&seg.ID, &seg.ChunkID, &seg.StationID, &seg.ShowID, &seg.ShowName,
+				&seg.StartedAtUTC, &seg.EndedAtUTC, &seg.Text, &seg.AvgLogProb, &seg.SpeakerConfidence,
+			); err == nil {
+				seg.SpeakerID = sp.ID
+				seg.SpeakerName = sp.Label
+				detail.RecentSegments = append(detail.RecentSegments, seg)
+			}
+		}
+	}
+
+	return detail, nil
+}
+
+func (p *PostgresStore) UpdateSpeaker(ctx context.Context, id, displayName, notes string, verified *bool) (Speaker, error) {
+	name := strings.TrimSpace(displayName)
+	notes = strings.TrimSpace(notes)
+	var ver bool
+	if verified != nil {
+		ver = *verified
+	} else {
+		ver = name != ""
+	}
+
+	var sp Speaker
+	err := p.pool.QueryRow(ctx, `
+		UPDATE speakers
+		SET display_name = $1,
+		    notes = $2,
+		    verified = $3,
+		    updated_at_utc = NOW()
+		WHERE id = $4
+		RETURNING id, seq_num, display_name, notes, verified,
+		          embedding_model, embedding_dim, sample_count, total_speech_sec,
+		          first_seen_at_utc, last_seen_at_utc
+	`, name, notes, ver, id).Scan(
+		&sp.ID, &sp.SeqNum, &sp.DisplayName, &sp.Notes, &sp.Verified,
+		&sp.EmbeddingModel, &sp.EmbeddingDim, &sp.SampleCount, &sp.TotalSpeechSec,
+		&sp.FirstSeenAtUTC, &sp.LastSeenAtUTC,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Speaker{}, ErrNotFound
+	}
+	if err != nil {
+		return Speaker{}, err
+	}
+	sp.Label = FormatSpeakerLabel(sp.DisplayName, sp.SeqNum)
+	return sp, nil
+}
+
+func (p *PostgresStore) MergeSpeakers(ctx context.Context, sourceID, targetID string) (Speaker, error) {
+	sourceID = strings.TrimSpace(sourceID)
+	targetID = strings.TrimSpace(targetID)
+	if sourceID == "" || targetID == "" || sourceID == targetID {
+		return Speaker{}, fmt.Errorf("source_id and target_id must be distinct non-empty speaker IDs")
+	}
+
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return Speaker{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var srcFirst, srcLast time.Time
+	err = tx.QueryRow(ctx, `SELECT first_seen_at_utc, last_seen_at_utc FROM speakers WHERE id = $1`, sourceID).Scan(&srcFirst, &srcLast)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Speaker{}, ErrNotFound
+	}
+	if err != nil {
+		return Speaker{}, err
+	}
+
+	var exists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM speakers WHERE id = $1)`, targetID).Scan(&exists); err != nil {
+		return Speaker{}, err
+	}
+	if !exists {
+		return Speaker{}, ErrNotFound
+	}
+
+	if _, err := tx.Exec(ctx, `UPDATE transcript_segments SET speaker_id = $1 WHERE speaker_id = $2`, targetID, sourceID); err != nil {
+		return Speaker{}, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE speaker_embeddings SET speaker_id = $1 WHERE speaker_id = $2`, targetID, sourceID); err != nil {
+		return Speaker{}, err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE speakers
+		SET first_seen_at_utc = LEAST(first_seen_at_utc, $1),
+		    last_seen_at_utc = GREATEST(last_seen_at_utc, $2),
+		    updated_at_utc = NOW()
+		WHERE id = $3
+	`, srcFirst.UTC(), srcLast.UTC(), targetID); err != nil {
+		return Speaker{}, err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM speakers WHERE id = $1`, sourceID); err != nil {
+		return Speaker{}, err
+	}
+	if err := p.recomputeSpeakerCentroidTx(ctx, tx, targetID); err != nil {
+		return Speaker{}, err
+	}
+
+	var sp Speaker
+	if err := tx.QueryRow(ctx, `
+		SELECT id, seq_num, display_name, notes, verified,
+		       embedding_model, embedding_dim, sample_count, total_speech_sec,
+		       first_seen_at_utc, last_seen_at_utc
+		FROM speakers WHERE id = $1
+	`, targetID).Scan(
+		&sp.ID, &sp.SeqNum, &sp.DisplayName, &sp.Notes, &sp.Verified,
+		&sp.EmbeddingModel, &sp.EmbeddingDim, &sp.SampleCount, &sp.TotalSpeechSec,
+		&sp.FirstSeenAtUTC, &sp.LastSeenAtUTC,
+	); err != nil {
+		return Speaker{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Speaker{}, err
+	}
+	sp.Label = FormatSpeakerLabel(sp.DisplayName, sp.SeqNum)
+	return sp, nil
+}
+
+func (p *PostgresStore) DeleteSpeaker(ctx context.Context, id string) error {
+	tag, err := p.pool.Exec(ctx, `DELETE FROM speakers WHERE id = $1`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (p *PostgresStore) ReassignSegmentsSpeaker(ctx context.Context, segmentIDs []int64, speakerID string) error {
+	if len(segmentIDs) == 0 {
+		return nil
+	}
+	speakerID = strings.TrimSpace(speakerID)
+	if speakerID == "" {
+		_, err := p.pool.Exec(ctx, `
+			UPDATE transcript_segments
+			SET speaker_id = NULL, speaker_confidence = 0
+			WHERE id = ANY($1::bigint[])
+		`, segmentIDs)
+		return err
+	}
+	var exists bool
+	if err := p.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM speakers WHERE id = $1)`, speakerID).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return ErrNotFound
+	}
+	_, err := p.pool.Exec(ctx, `
+		UPDATE transcript_segments
+		SET speaker_id = $1, speaker_confidence = 1.0
+		WHERE id = ANY($2::bigint[])
+	`, speakerID, segmentIDs)
+	return err
+}
+
+func (p *PostgresStore) SpeakerStats(ctx context.Context) (SpeakerStats, error) {
+	stats := SpeakerStats{VectorReady: p.vectorReady}
+	_ = p.pool.QueryRow(ctx, `
+		SELECT COUNT(*),
+		       COUNT(*) FILTER (WHERE display_name <> ''),
+		       COUNT(*) FILTER (WHERE display_name = '')
+		FROM speakers
+	`).Scan(&stats.TotalSpeakers, &stats.NamedSpeakers, &stats.UnnamedSpeakers)
+
+	_ = p.pool.QueryRow(ctx, `
+		SELECT COUNT(*) FILTER (WHERE speaker_status = 'done'),
+		       COUNT(*) FILTER (WHERE speaker_status IN ('pending', 'processing')),
+		       COUNT(*) FILTER (WHERE speaker_status = 'none' AND EXISTS (SELECT 1 FROM transcript_segments s WHERE s.chunk_id = audio_chunks.id)),
+		       COUNT(*) FILTER (WHERE speaker_status = 'failed')
+		FROM audio_chunks
+		WHERE deleted_at_utc IS NULL AND transcript_status = 'done'
+	`).Scan(&stats.DiarizedChunks, &stats.PendingChunks, &stats.EligibleChunks, &stats.FailedChunks)
+
+	return stats, nil
+}

@@ -19,8 +19,9 @@ test-go:
 	go test -race -v ./...
 
 test-py:
-	$(PY_BIN) -m py_compile services/transcriber/vad.py services/transcriber/filters.py services/transcriber/worker.py services/transcriber/bench.py
+	$(PY_BIN) -m py_compile services/transcriber/vad.py services/transcriber/filters.py services/transcriber/worker.py services/transcriber/bench.py services/diarizer/diarize.py services/diarizer/worker.py
 	$(PY_BIN) -m unittest discover -s services/transcriber -p 'test_*.py' -v
+	$(PY_BIN) -m unittest discover -s services/diarizer -p 'test_*.py' -v
 
 test: test-web test-go test-py
 

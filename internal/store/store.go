@@ -77,15 +77,18 @@ type StorageStats struct {
 
 // TranscriptSegment represents one timestamped spoken utterance inside an audio chunk.
 type TranscriptSegment struct {
-	ID           int64     `json:"id"`
-	ChunkID      string    `json:"chunk_id"`
-	StationID    string    `json:"station_id"`
-	ShowID       string    `json:"show_id,omitempty"`
-	ShowName     string    `json:"show_name,omitempty"`
-	StartedAtUTC time.Time `json:"started_at_utc"`
-	EndedAtUTC   time.Time `json:"ended_at_utc"`
-	Text         string    `json:"text"`
-	AvgLogProb   float64   `json:"avg_logprob,omitempty"`
+	ID                int64     `json:"id"`
+	ChunkID           string    `json:"chunk_id"`
+	StationID         string    `json:"station_id"`
+	ShowID            string    `json:"show_id,omitempty"`
+	ShowName          string    `json:"show_name,omitempty"`
+	StartedAtUTC      time.Time `json:"started_at_utc"`
+	EndedAtUTC        time.Time `json:"ended_at_utc"`
+	Text              string    `json:"text"`
+	AvgLogProb        float64   `json:"avg_logprob,omitempty"`
+	SpeakerID         string    `json:"speaker_id,omitempty"`
+	SpeakerName       string    `json:"speaker_name,omitempty"`
+	SpeakerConfidence float64   `json:"speaker_confidence,omitempty"`
 }
 
 // SearchFilter scopes full-text & fuzzy transcript queries.
@@ -94,6 +97,7 @@ type SearchFilter struct {
 	ExpandedQueries []string
 	StationID       string
 	ShowID          string
+	SpeakerID       string
 	FromUTC         *time.Time
 	ToUTC           *time.Time
 	Limit           int
@@ -404,6 +408,98 @@ type RelatedFilter struct {
 	MinSimilarity      float64
 }
 
+// Speaker represents a voice-indexed speaker profile across recordings.
+type Speaker struct {
+	ID             string    `json:"id"`
+	SeqNum         int64     `json:"seq_num"`
+	DisplayName    string    `json:"display_name"`
+	Label          string    `json:"label"` // DisplayName if set, otherwise "Speaker #<SeqNum>"
+	Notes          string    `json:"notes,omitempty"`
+	Verified       bool      `json:"verified"`
+	EmbeddingModel string    `json:"embedding_model,omitempty"`
+	EmbeddingDim   int       `json:"embedding_dim,omitempty"`
+	SampleCount    int       `json:"sample_count"`
+	TotalSpeechSec float64   `json:"total_speech_sec"`
+	ChunkCount     int       `json:"chunk_count,omitempty"`
+	TopShows       []string  `json:"top_shows,omitempty"`
+	Stations       []string  `json:"stations,omitempty"`
+	FirstSeenAtUTC time.Time `json:"first_seen_at_utc"`
+	LastSeenAtUTC  time.Time `json:"last_seen_at_utc"`
+}
+
+// SimilarSpeaker pairs a candidate speaker with its cosine similarity to another speaker.
+type SimilarSpeaker struct {
+	Speaker    Speaker `json:"speaker"`
+	Similarity float64 `json:"similarity"`
+}
+
+// SpeakerDetail enriches a Speaker with similar merge candidates and recent sample segments.
+type SpeakerDetail struct {
+	Speaker        Speaker             `json:"speaker"`
+	Similar        []SimilarSpeaker    `json:"similar"`
+	RecentSegments []TranscriptSegment `json:"recent_segments"`
+}
+
+// SpeakerFilter scopes ListSpeakers queries.
+type SpeakerFilter struct {
+	Query     string
+	Named     string // "" | "all" | "named" | "unnamed"
+	StationID string
+	ShowID    string
+	Sort      string // "recent" | "speech" | "name"
+	Limit     int
+	Offset    int
+}
+
+// SpeakerStats summarizes voice-indexed speaker coverage and diarizer queue progress.
+type SpeakerStats struct {
+	VectorReady     bool  `json:"vector_ready"`
+	TotalSpeakers   int64 `json:"total_speakers"`
+	NamedSpeakers   int64 `json:"named_speakers"`
+	UnnamedSpeakers int64 `json:"unnamed_speakers"`
+	DiarizedChunks  int64 `json:"diarized_chunks"`
+	PendingChunks   int64 `json:"pending_chunks"`
+	EligibleChunks  int64 `json:"eligible_chunks"` // done chunks with speaker_status='none' available for backfill
+	FailedChunks    int64 `json:"failed_chunks"`
+}
+
+// LocalSpeakerInput is one local diarized speaker cluster + L2-normalized voiceprint submitted by services/diarizer.
+type LocalSpeakerInput struct {
+	LocalID   string    `json:"local_id"`
+	SpeechSec float64   `json:"speech_sec"`
+	Embedding []float32 `json:"embedding"`
+}
+
+// SegmentSpeakerAssignment maps a transcript segment ID to a local speaker label from the diarizer.
+type SegmentSpeakerAssignment struct {
+	SegmentID    int64  `json:"segment_id"`
+	LocalSpeaker string `json:"local_speaker"`
+}
+
+// SpeakerJobSegment is a lightweight segment range sent to services/diarizer on claim.
+type SpeakerJobSegment struct {
+	ID       int64   `json:"id"`
+	StartSec float64 `json:"start_sec"`
+	EndSec   float64 `json:"end_sec"`
+}
+
+// ClaimedSpeakerJob is returned by POST /api/worker/speakers/claim.
+type ClaimedSpeakerJob struct {
+	Chunk    AudioChunk          `json:"chunk"`
+	Segments []SpeakerJobSegment `json:"segments"`
+}
+
+// FormatSpeakerLabel returns DisplayName if non-empty, else "Speaker #<seqNum>".
+func FormatSpeakerLabel(displayName string, seqNum int64) string {
+	if s := displayName; s != "" {
+		return s
+	}
+	if seqNum > 0 {
+		return "Speaker #" + formatInt64(seqNum)
+	}
+	return "Speaker"
+}
+
 // Store defines the metadata, settings, transcription queue, and search persistence interface.
 type Store interface {
 	Ping(ctx context.Context) error
@@ -477,6 +573,20 @@ type Store interface {
 	EmbeddingStats(ctx context.Context, model string) (EmbeddingStats, error)
 	SearchSemanticWindows(ctx context.Context, filter SemanticSearchFilter) ([]SemanticHit, error)
 	FindRelatedWindows(ctx context.Context, filter RelatedFilter) ([]SemanticHit, error)
+
+	// Voice-indexed speakers & diarizer queue
+	MarkChunkSpeakerPending(ctx context.Context, chunkID string) error
+	QueueSpeakerBackfill(ctx context.Context, stationID string) (int64, error)
+	ClaimNextSpeakerJob(ctx context.Context, workerID string, lease time.Duration) (*ClaimedSpeakerJob, error)
+	SaveChunkSpeakers(ctx context.Context, chunkID, workerID, model string, speakers []LocalSpeakerInput, assignments []SegmentSpeakerAssignment, cfg config.SpeakersConfig) (int, error)
+	FailSpeakerJob(ctx context.Context, chunkID, workerID, errMsg string, retryable bool) error
+	ListSpeakers(ctx context.Context, filter SpeakerFilter) ([]Speaker, int, error)
+	GetSpeaker(ctx context.Context, id string) (SpeakerDetail, error)
+	UpdateSpeaker(ctx context.Context, id, displayName, notes string, verified *bool) (Speaker, error)
+	MergeSpeakers(ctx context.Context, sourceID, targetID string) (Speaker, error)
+	DeleteSpeaker(ctx context.Context, id string) error
+	ReassignSegmentsSpeaker(ctx context.Context, segmentIDs []int64, speakerID string) error
+	SpeakerStats(ctx context.Context) (SpeakerStats, error)
 }
 
 // StationChangeWatcher is optionally implemented by stores that support push

@@ -118,6 +118,31 @@ services:
     volumes:
       - ontherecord_models:/models
 
+  diarizer:
+    profiles: ["diarizer"]
+    image: ${ONTHERECORD_DIARIZER_IMAGE:-ghcr.io/cslecours/ontherecord-diarizer}:latest
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TZ: ${TZ:-UTC}
+      ONTHERECORD_API_URL: http://web:8080
+      WORKER_TOKEN: ${WORKER_TOKEN:?set WORKER_TOKEN}
+      WORKER_ID: ${DIARIZER_WORKER_ID:-nas-diarizer}
+      AUDIO_DIR: /audio
+      DIARIZE_THREADS: ${DIARIZE_THREADS:-2}
+      DIARIZE_CLUSTER_THRESHOLD: ${DIARIZE_CLUSTER_THRESHOLD:-0.50}
+      MAX_LOAD_AVG: ${MAX_LOAD_AVG:-2.5}
+      BLACKOUT_WINDOWS: ${BLACKOUT_WINDOWS:-}
+    volumes:
+      - ${AUDIO_HOST_DIR:-ontherecord_audio}:/audio:ro
+      - ontherecord_models:/models
+
 volumes:
   ontherecord_audio:
   ontherecord_pgdata:

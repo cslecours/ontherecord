@@ -1,8 +1,12 @@
 package store
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"html"
+	"math"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -248,4 +252,85 @@ func itoaSimple(n int) string {
 		n /= 10
 	}
 	return string(buf[i:])
+}
+
+func formatInt64(n int64) string {
+	return strconv.FormatInt(n, 10)
+}
+
+func newSpeakerID() string {
+	var buf [8]byte
+	_, _ = rand.Read(buf[:])
+	return "spk_" + hex.EncodeToString(buf[:])
+}
+
+func normalizeEmbedding(v []float32) []float32 {
+	if len(v) == 0 {
+		return nil
+	}
+	var sum float64
+	for _, x := range v {
+		sum += float64(x) * float64(x)
+	}
+	norm := math.Sqrt(sum)
+	if norm == 0 || math.IsNaN(norm) || math.IsInf(norm, 0) {
+		return nil
+	}
+	out := make([]float32, len(v))
+	for i, x := range v {
+		out[i] = float32(float64(x) / norm)
+	}
+	return out
+}
+
+func parseVectorText(raw string) []float32 {
+	s := strings.TrimSpace(raw)
+	s = strings.TrimPrefix(s, "[")
+	s = strings.TrimSuffix(s, "]")
+	if s == "" {
+		return nil
+	}
+	parts := strings.Split(s, ",")
+	out := make([]float32, 0, len(parts))
+	for _, p := range parts {
+		f, err := strconv.ParseFloat(strings.TrimSpace(p), 32)
+		if err != nil {
+			return nil
+		}
+		out = append(out, float32(f))
+	}
+	return out
+}
+
+func weightedAverageEmbeddings(vecs [][]float32, weights []float64) []float32 {
+	if len(vecs) == 0 {
+		return nil
+	}
+	dim := len(vecs[0])
+	if dim == 0 {
+		return nil
+	}
+	acc := make([]float64, dim)
+	var totalW float64
+	for i, v := range vecs {
+		if len(v) != dim {
+			continue
+		}
+		w := 1.0
+		if i < len(weights) && weights[i] > 0 {
+			w = weights[i]
+		}
+		totalW += w
+		for j, x := range v {
+			acc[j] += float64(x) * w
+		}
+	}
+	if totalW == 0 {
+		return nil
+	}
+	out := make([]float32, dim)
+	for j, x := range acc {
+		out[j] = float32(x / totalW)
+	}
+	return normalizeEmbedding(out)
 }

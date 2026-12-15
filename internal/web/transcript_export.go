@@ -155,7 +155,11 @@ func formatTranscriptTXT(stationName, scopeLabel string, segs []store.Transcript
 			b.WriteString(fmt.Sprintf("\n--- %s (%s) ---\n\n", show, seg.StartedAtUTC.In(loc).Format("15:04")))
 			prevShow = show
 		}
-		b.WriteString(fmt.Sprintf("[%s] %s\n", seg.StartedAtUTC.In(loc).Format("15:04:05"), txt))
+		if sp := strings.TrimSpace(seg.SpeakerName); sp != "" {
+			b.WriteString(fmt.Sprintf("[%s] %s: %s\n", seg.StartedAtUTC.In(loc).Format("15:04:05"), sp, txt))
+		} else {
+			b.WriteString(fmt.Sprintf("[%s] %s\n", seg.StartedAtUTC.In(loc).Format("15:04:05"), txt))
+		}
 	}
 	return b.String()
 }
@@ -170,6 +174,7 @@ func formatTranscriptMD(stationName, scopeLabel string, segs []store.TranscriptS
 	}
 
 	prevShow := ""
+	prevSpeaker := ""
 	var prevEnd time.Time
 	paraStart := true
 	paraChars := 0
@@ -186,6 +191,7 @@ func formatTranscriptMD(stationName, scopeLabel string, segs []store.TranscriptS
 			}
 			b.WriteString(fmt.Sprintf("\n## %s (%s)\n\n", show, seg.StartedAtUTC.In(loc).Format("15:04")))
 			prevShow = show
+			prevSpeaker = ""
 			paraStart = true
 			paraChars = 0
 		}
@@ -194,20 +200,28 @@ func formatTranscriptMD(stationName, scopeLabel string, segs []store.TranscriptS
 		if !prevEnd.IsZero() && seg.StartedAtUTC.After(prevEnd) {
 			gap = seg.StartedAtUTC.Sub(prevEnd)
 		}
+		speakerChanged := seg.SpeakerID != "" && seg.SpeakerID != prevSpeaker
 
-		if !paraStart && (gap >= 2*time.Second || paraChars >= 420) {
+		if !paraStart && (speakerChanged || gap >= 2*time.Second || paraChars >= 420) {
 			b.WriteString("\n\n")
 			paraStart = true
 			paraChars = 0
 		}
 
 		if paraStart {
-			b.WriteString(fmt.Sprintf("**[%s]** %s", seg.StartedAtUTC.In(loc).Format("15:04:05"), txt))
+			if sp := strings.TrimSpace(seg.SpeakerName); sp != "" {
+				b.WriteString(fmt.Sprintf("**[%s] %s:** %s", seg.StartedAtUTC.In(loc).Format("15:04:05"), sp, txt))
+			} else {
+				b.WriteString(fmt.Sprintf("**[%s]** %s", seg.StartedAtUTC.In(loc).Format("15:04:05"), txt))
+			}
 			paraStart = false
 			paraChars = len(txt)
 		} else {
 			b.WriteString(" " + txt)
 			paraChars += len(txt) + 1
+		}
+		if seg.SpeakerID != "" {
+			prevSpeaker = seg.SpeakerID
 		}
 		prevEnd = seg.EndedAtUTC
 	}
@@ -251,10 +265,18 @@ func formatTranscriptSubtitles(segs []store.TranscriptSegment, anchor *time.Time
 		if !vtt {
 			b.WriteString(fmt.Sprintf("%d\n", cueIdx))
 		}
+		cueText := txt
+		if sp := strings.TrimSpace(seg.SpeakerName); sp != "" {
+			if vtt {
+				cueText = fmt.Sprintf("<v %s>%s", sp, txt)
+			} else {
+				cueText = fmt.Sprintf("%s: %s", sp, txt)
+			}
+		}
 		b.WriteString(fmt.Sprintf("%s --> %s\n%s\n\n",
 			formatCueTime(startOff, vtt),
 			formatCueTime(endOff, vtt),
-			txt,
+			cueText,
 		))
 	}
 	return b.String()

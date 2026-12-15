@@ -22,9 +22,10 @@ var pgMigrationsFS embed.FS
 // PostgresStore implements Store on PostgreSQL 17 with unaccent, French FTS,
 // pg_trgm fuzzy name search, and SKIP LOCKED transcription job claiming.
 type PostgresStore struct {
-	pool        *pgxpool.Pool
-	vectorReady bool
-	hnswDims    sync.Map // int -> bool
+	pool            *pgxpool.Pool
+	vectorReady     bool
+	hnswDims        sync.Map // int -> bool
+	speakerHnswDims sync.Map // int -> bool
 }
 
 // OpenPostgres connects to PostgreSQL using dsn and applies embedded migrations.
@@ -97,6 +98,7 @@ func (p *PostgresStore) migrate(ctx context.Context) error {
 		{4, "migrations_pg/004_worker_presence.sql"},
 		{5, "migrations_pg/005_saved_clips.sql"},
 		{6, "migrations_pg/006_pgvector_embeddings.sql"},
+		{7, "migrations_pg/007_speakers.sql"},
 	}
 
 	for _, m := range migrations {
@@ -1049,10 +1051,13 @@ func (p *PostgresStore) RetryFailedTranscriptionJobs(ctx context.Context) (int64
 
 func (p *PostgresStore) ListTranscriptSegments(ctx context.Context, stationID string, startUTC, endUTC time.Time) ([]TranscriptSegment, error) {
 	rows, err := p.pool.Query(ctx, `
-		SELECT id, chunk_id, station_id, show_id, show_name, started_at_utc, ended_at_utc, text, avg_logprob
-		FROM transcript_segments
-		WHERE station_id = $1 AND started_at_utc < $2 AND ended_at_utc > $3
-		ORDER BY started_at_utc ASC, id ASC
+		SELECT s.id, s.chunk_id, s.station_id, s.show_id, s.show_name,
+		       s.started_at_utc, s.ended_at_utc, s.text, s.avg_logprob,
+		       COALESCE(s.speaker_id, ''), COALESCE(sp.display_name, ''), COALESCE(sp.seq_num, 0), s.speaker_confidence
+		FROM transcript_segments s
+		LEFT JOIN speakers sp ON sp.id = s.speaker_id
+		WHERE s.station_id = $1 AND s.started_at_utc < $2 AND s.ended_at_utc > $3
+		ORDER BY s.started_at_utc ASC, s.id ASC
 	`, stationID, endUTC.UTC(), startUTC.UTC())
 	if err != nil {
 		return nil, err
@@ -1062,8 +1067,17 @@ func (p *PostgresStore) ListTranscriptSegments(ctx context.Context, stationID st
 	var out []TranscriptSegment
 	for rows.Next() {
 		var seg TranscriptSegment
-		if err := rows.Scan(&seg.ID, &seg.ChunkID, &seg.StationID, &seg.ShowID, &seg.ShowName, &seg.StartedAtUTC, &seg.EndedAtUTC, &seg.Text, &seg.AvgLogProb); err != nil {
+		var spDisplay string
+		var spSeq int64
+		if err := rows.Scan(
+			&seg.ID, &seg.ChunkID, &seg.StationID, &seg.ShowID, &seg.ShowName,
+			&seg.StartedAtUTC, &seg.EndedAtUTC, &seg.Text, &seg.AvgLogProb,
+			&seg.SpeakerID, &spDisplay, &spSeq, &seg.SpeakerConfidence,
+		); err != nil {
 			return nil, err
+		}
+		if seg.SpeakerID != "" {
+			seg.SpeakerName = FormatSpeakerLabel(spDisplay, spSeq)
 		}
 		out = append(out, seg)
 	}

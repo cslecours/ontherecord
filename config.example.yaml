@@ -73,6 +73,14 @@ embeddings:
   batch_size: 16            # Windows per /v1/embeddings call (default 16)
   poll_interval: "15s"      # Backfill polling interval (default 15s)
 
+# Optional voice-based speaker indexing (paired with services/diarizer + pgvector).
+# Newly transcribed chunks enter the diarizer queue automatically when enabled.
+speakers:
+  enabled: true
+  auto_match_threshold: 0.72  # Cosine similarity to auto-assign an existing speaker
+  show_boost: 0.04            # Slight prior boost for speakers already seen on the same show
+  min_enroll_speech_sec: 2.0  # Minimum clean speech seconds to enroll a new speaker profile
+
 # Optional initial seed glossary (proper nouns, hosts, institutions for Whisper prompt).
 glossary:
   - "Example Host"

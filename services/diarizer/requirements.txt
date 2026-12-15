@@ -1,0 +1,4 @@
+# Standalone speaker diarization & voiceprint worker (CPU / Apple Silicon, zero PyTorch)
+sherpa-onnx
+numpy
+requests

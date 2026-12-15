@@ -23,6 +23,11 @@ type memChunkRec struct {
 	segmentsCount         int
 	attempts              int
 	transcriptError       string
+	speakerStatus         string
+	speakerClaimedBy      string
+	speakerLeaseExpiresAt *time.Time
+	speakerAttempts       int
+	speakerError          string
 }
 
 // MemStore is a thread-safe in-memory Store implementation used for fast,
@@ -41,27 +46,34 @@ type MemStore struct {
 	watchlistRules []WatchlistRule
 	watchlistHits  []WatchlistHit
 	entities       []TranscriptEntity
-	segments       []TranscriptSegment
-	windows        []TranscriptWindow
-	nextSeg        int64
-	nextHit        int64
-	nextEnt        int64
-	nextWin        int64
+	segments          []TranscriptSegment
+	windows           []TranscriptWindow
+	speakers          map[string]*memSpeakerRec
+	speakerEmbeddings []memSpeakerEmbedding
+	nextSeg           int64
+	nextHit           int64
+	nextEnt           int64
+	nextWin           int64
+	nextSpeakerSeq    int64
+	nextSpeakerEmbID  int64
 }
 
 // NewMemStore creates an empty in-memory Store.
 func NewMemStore() *MemStore {
 	return &MemStore{
-		chunks:  make(map[string]*memChunkRec),
-		byKey:   make(map[string]string),
-		states:  make(map[string]StationState),
-		alerts:  make(map[string]AlertState),
-		workers: make(map[string]WorkerNode),
-		clips:   make(map[string]SavedClip),
-		nextSeg: 1,
-		nextHit: 1,
-		nextEnt: 1,
-		nextWin: 1,
+		chunks:           make(map[string]*memChunkRec),
+		byKey:            make(map[string]string),
+		states:           make(map[string]StationState),
+		alerts:           make(map[string]AlertState),
+		workers:          make(map[string]WorkerNode),
+		clips:            make(map[string]SavedClip),
+		speakers:         make(map[string]*memSpeakerRec),
+		nextSeg:          1,
+		nextHit:          1,
+		nextEnt:          1,
+		nextWin:          1,
+		nextSpeakerSeq:   1,
+		nextSpeakerEmbID: 1,
 	}
 }
 
@@ -83,7 +95,7 @@ func (m *MemStore) InsertChunk(_ context.Context, c AudioChunk) error {
 	cp := c
 	cp.StartedAtUTC = cp.StartedAtUTC.UTC()
 	cp.EndedAtUTC = cp.EndedAtUTC.UTC()
-	m.chunks[cp.ID] = &memChunkRec{chunk: cp}
+	m.chunks[cp.ID] = &memChunkRec{chunk: cp, speakerStatus: "none"}
 	m.byKey[cp.ObjectKey] = cp.ID
 	return nil
 }
@@ -747,7 +759,7 @@ func (m *MemStore) ListTranscriptSegments(_ context.Context, stationID string, s
 	var out []TranscriptSegment
 	for _, seg := range m.segments {
 		if seg.StationID == stationID && seg.StartedAtUTC.Before(end) && seg.EndedAtUTC.After(start) {
-			out = append(out, seg)
+			out = append(out, m.enrichSegmentSpeakerLocked(seg))
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -772,7 +784,7 @@ func (m *MemStore) SearchTranscriptsRich(_ context.Context, f SearchFilter) (Sea
 	defer m.mu.RUnlock()
 
 	variants := collectSearchVariants(f.Query, f.ExpandedQueries)
-	if len(variants) == 0 {
+	if len(variants) == 0 && strings.TrimSpace(f.SpeakerID) == "" {
 		return SearchResult{Hits: []SearchHit{}}, nil
 	}
 	limit := f.Limit
@@ -800,13 +812,16 @@ func (m *MemStore) SearchTranscriptsRich(_ context.Context, f SearchFilter) (Sea
 		if f.ShowID != "" && seg.ShowID != f.ShowID {
 			continue
 		}
+		if strings.TrimSpace(f.SpeakerID) != "" && seg.SpeakerID != strings.TrimSpace(f.SpeakerID) {
+			continue
+		}
 		if f.FromUTC != nil && seg.StartedAtUTC.Before(f.FromUTC.UTC()) {
 			continue
 		}
 		if f.ToUTC != nil && !seg.StartedAtUTC.Before(f.ToUTC.UTC()) {
 			continue
 		}
-		all = append(all, seg)
+		all = append(all, m.enrichSegmentSpeakerLocked(seg))
 	}
 	sort.Slice(all, func(i, j int) bool {
 		if !all[i].StartedAtUTC.Equal(all[j].StartedAtUTC) {
@@ -816,39 +831,43 @@ func (m *MemStore) SearchTranscriptsRich(_ context.Context, f SearchFilter) (Sea
 	})
 
 	var matchedSegs []TranscriptSegment
-	for _, seg := range all {
-		hay := foldAccentsLower(seg.Text)
-		hayWords := strings.FieldsFunc(hay, func(r rune) bool {
-			return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'))
-		})
-		segMatch := false
-		for _, toks := range variantTokens {
-			allMatch := true
-			for _, tok := range toks {
-				if len([]rune(tok)) <= 2 {
-					foundWord := false
-					for _, w := range hayWords {
-						if w == tok {
-							foundWord = true
+	if len(variantTokens) == 0 {
+		matchedSegs = all
+	} else {
+		for _, seg := range all {
+			hay := foldAccentsLower(seg.Text)
+			hayWords := strings.FieldsFunc(hay, func(r rune) bool {
+				return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'))
+			})
+			segMatch := false
+			for _, toks := range variantTokens {
+				allMatch := true
+				for _, tok := range toks {
+					if len([]rune(tok)) <= 2 {
+						foundWord := false
+						for _, w := range hayWords {
+							if w == tok {
+								foundWord = true
+								break
+							}
+						}
+						if !foundWord {
+							allMatch = false
 							break
 						}
-					}
-					if !foundWord {
+					} else if !strings.Contains(hay, tok) {
 						allMatch = false
 						break
 					}
-				} else if !strings.Contains(hay, tok) {
-					allMatch = false
+				}
+				if allMatch {
+					segMatch = true
 					break
 				}
 			}
-			if allMatch {
-				segMatch = true
-				break
+			if segMatch {
+				matchedSegs = append(matchedSegs, seg)
 			}
-		}
-		if segMatch {
-			matchedSegs = append(matchedSegs, seg)
 		}
 	}
 

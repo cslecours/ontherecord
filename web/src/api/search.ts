@@ -7,6 +7,7 @@ export function fetchSearch(
     mode?: SearchMode;
     station?: string;
     show?: string;
+    speaker?: string;
     from?: string;
     to?: string;
     limit?: number;
@@ -18,6 +19,7 @@ export function fetchSearch(
   if (opts.mode) params.set('mode', opts.mode);
   if (opts.station) params.set('station', opts.station);
   if (opts.show) params.set('show', opts.show);
+  if (opts.speaker) params.set('speaker', opts.speaker);
   if (opts.from) params.set('from', opts.from);
   if (opts.to) params.set('to', opts.to);
   if (opts.limit) params.set('limit', String(opts.limit));

@@ -33,6 +33,7 @@ type Config struct {
 	Worker     WorkerConfig        `yaml:"worker"`
 	Alerts     AlertsConfig        `yaml:"alerts"`
 	Embeddings EmbeddingsConfig    `yaml:"embeddings,omitempty"`
+	Speakers   SpeakersConfig      `yaml:"speakers,omitempty"`
 	Stations   []Station           `yaml:"stations"`
 	Glossary  []string            `yaml:"glossary,omitempty"`
 	Aliases   []SeedSearchAlias   `yaml:"aliases,omitempty"`
@@ -133,6 +134,21 @@ type EmbeddingsConfig struct {
 	PollInterval  time.Duration `yaml:"poll_interval"`  // Backfill polling interval (default 15s)
 
 	APIKey string `yaml:"-"`
+}
+
+// SpeakersConfig controls voice-based speaker diarization queueing and pgvector voiceprint matching.
+type SpeakersConfig struct {
+	Enabled            *bool   `yaml:"enabled,omitempty"`               // default true; auto-queues newly transcribed chunks for diarizer
+	AutoMatchThreshold float64 `yaml:"auto_match_threshold,omitempty"`  // cosine similarity threshold to match an existing speaker (default 0.72)
+	ShowBoost          float64 `yaml:"show_boost,omitempty"`            // cosine bonus when candidate speaker appeared on the same show (default 0.04)
+	MinEnrollSpeechSec float64 `yaml:"min_enroll_speech_sec,omitempty"` // min clean speech seconds to create a new speaker profile (default 2.0)
+}
+
+func (s SpeakersConfig) IsEnabled() bool {
+	if s.Enabled == nil {
+		return true
+	}
+	return *s.Enabled
 }
 
 type Station struct {
@@ -357,6 +373,18 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Embeddings.PollInterval <= 0 {
 		c.Embeddings.PollInterval = 15 * time.Second
+	}
+
+	if c.Speakers.AutoMatchThreshold <= 0 {
+		c.Speakers.AutoMatchThreshold = 0.72
+	}
+	if c.Speakers.ShowBoost < 0 {
+		c.Speakers.ShowBoost = 0
+	} else if c.Speakers.ShowBoost == 0 {
+		c.Speakers.ShowBoost = 0.04
+	}
+	if c.Speakers.MinEnrollSpeechSec <= 0 {
+		c.Speakers.MinEnrollSpeechSec = 2.0
 	}
 }
 

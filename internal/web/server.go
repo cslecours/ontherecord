@@ -164,12 +164,25 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/watchlist/hits", s.handleAPIWatchlistHits)
 	s.mux.HandleFunc("POST /api/mentions/reindex", s.handleAPIMentionsReindex)
 
-	// Pull-based Transcription Worker API
+	// Voice-indexed Speakers
+	s.mux.HandleFunc("GET /api/speakers", s.handleAPIListSpeakers)
+	s.mux.HandleFunc("GET /api/speakers/stats", s.handleAPISpeakerStats)
+	s.mux.HandleFunc("POST /api/speakers/backfill", s.handleAPISpeakerBackfill)
+	s.mux.HandleFunc("GET /api/speakers/{id}", s.handleAPIGetSpeaker)
+	s.mux.HandleFunc("PUT /api/speakers/{id}", s.handleAPIUpdateSpeaker)
+	s.mux.HandleFunc("POST /api/speakers/{id}/merge", s.handleAPIMergeSpeaker)
+	s.mux.HandleFunc("DELETE /api/speakers/{id}", s.handleAPIDeleteSpeaker)
+	s.mux.HandleFunc("PUT /api/segments/speaker", s.handleAPIReassignSegmentsSpeaker)
+
+	// Pull-based Transcription & Diarization Worker API
 	s.mux.HandleFunc("POST /api/worker/ping", s.handleWorkerPing)
 	s.mux.HandleFunc("POST /api/worker/claim", s.handleWorkerClaim)
 	s.mux.HandleFunc("POST /api/worker/chunks/{id}/heartbeat", s.handleWorkerHeartbeat)
 	s.mux.HandleFunc("POST /api/worker/chunks/{id}/transcript", s.handleWorkerSubmitTranscript)
 	s.mux.HandleFunc("POST /api/worker/chunks/{id}/fail", s.handleWorkerFail)
+	s.mux.HandleFunc("POST /api/worker/speakers/claim", s.handleWorkerSpeakersClaim)
+	s.mux.HandleFunc("POST /api/worker/chunks/{id}/speakers", s.handleWorkerSubmitSpeakers)
+	s.mux.HandleFunc("POST /api/worker/chunks/{id}/speakers/fail", s.handleWorkerSpeakersFail)
 
 	s.mux.HandleFunc("GET /", s.handleSPA)
 }

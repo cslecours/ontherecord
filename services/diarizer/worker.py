@@ -1,0 +1,293 @@
+#!/usr/bin/env python3
+"""
+ontherecord-diarizer — standalone 24/7 idle-aware speaker diarization & voiceprint worker.
+
+Polls POST /api/worker/speakers/claim for transcribed chunks, decodes the Opus/OGG audio
+in memory via ffmpeg (zero disk writes), runs pure-ONNX sherpa-onnx diarization + WeSpeaker
+voiceprint extraction, aligns local speakers to existing transcript segments, and posts
+results back to PostgreSQL via POST /api/worker/chunks/{id}/speakers.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import signal
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, Optional, Tuple
+from zoneinfo import ZoneInfo
+
+import numpy as np
+import requests
+
+from diarize import SAMPLE_RATE, SpeakerDiarizer, assign_speakers_to_segments
+
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s level=%(levelname)s msg=%(message)s",
+)
+log = logging.getLogger("diarizer")
+
+
+class DiarizerConfig:
+    def __init__(self) -> None:
+        self.api_url = os.getenv("ONTHERECORD_API_URL", "http://ontherecord:8080").rstrip("/")
+        self.token = os.getenv("WORKER_TOKEN", "").strip()
+        self.worker_id = os.getenv("WORKER_ID", "").strip() or f"{socket.gethostname()}-diarizer"
+        self.models_dir = Path(os.path.expanduser(os.getenv("MODELS_DIR", "/models")))
+        audio_dir_raw = os.getenv("AUDIO_DIR", "").strip()
+        self.audio_dir: Optional[Path] = (
+            Path(os.path.expanduser(audio_dir_raw)) if audio_dir_raw else None
+        )
+        self.poll_sec = max(2.0, float(os.getenv("POLL_INTERVAL_SEC", "10")))
+        self.lease_minutes = max(5, int(os.getenv("LEASE_MINUTES", "20")))
+        self.threads = max(1, int(os.getenv("DIARIZE_THREADS", "2")))
+        self.cluster_threshold = float(os.getenv("DIARIZE_CLUSTER_THRESHOLD", "0.50"))
+        self.max_load_avg = float(os.getenv("MAX_LOAD_AVG", "2.5"))
+        self.blackout_windows = os.getenv("BLACKOUT_WINDOWS", "").strip()
+        self.timezone = os.getenv("TZ", "UTC").strip() or "UTC"
+
+
+def in_blackout_window(spec: str, tz_name: str, now: Optional[datetime] = None) -> bool:
+    if not spec:
+        return False
+    tz = ZoneInfo(tz_name)
+    cur = (now or datetime.now(tz)).astimezone(tz)
+    cur_min = cur.hour * 60 + cur.minute
+    for part in spec.split(","):
+        win = part.strip()
+        if "-" not in win:
+            continue
+        start_s, end_s = [p.strip() for p in win.split("-", 1)]
+        try:
+            sh, sm = [int(x) for x in start_s.split(":", 1)]
+            eh, em = [int(x) for x in end_s.split(":", 1)]
+        except ValueError:
+            continue
+        s_min = sh * 60 + sm
+        e_min = eh * 60 + em
+        if s_min <= e_min:
+            if s_min <= cur_min < e_min:
+                return True
+        else:
+            if cur_min >= s_min or cur_min < e_min:
+                return True
+    return False
+
+
+def host_load_too_high(max_load_avg: float) -> Tuple[bool, float]:
+    if max_load_avg <= 0:
+        return False, 0.0
+    try:
+        _, load5, _ = os.getloadavg()
+        return load5 > max_load_avg, load5
+    except (AttributeError, OSError):
+        return False, 0.0
+
+
+def decode_audio_to_f32(audio_path: Path, sample_rate: int = SAMPLE_RATE) -> np.ndarray:
+    """Decode any audio file in memory to 16 kHz mono float32 PCM via ffmpeg."""
+    cmd = [
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        str(audio_path),
+        "-ac",
+        "1",
+        "-ar",
+        str(sample_rate),
+        "-f",
+        "f32le",
+        "pipe:1",
+    ]
+    proc = subprocess.run(cmd, capture_output=True, check=False)
+    if proc.returncode != 0:
+        err = proc.stderr.decode("utf-8", errors="replace").strip()
+        raise RuntimeError(f"ffmpeg decode failed (rc={proc.returncode}): {err}")
+    if not proc.stdout:
+        return np.empty(0, dtype=np.float32)
+    return np.frombuffer(proc.stdout, dtype=np.float32).copy()
+
+
+class DiarizerWorker:
+    def __init__(self, cfg: DiarizerConfig) -> None:
+        self.cfg = cfg
+        self.stop_event = threading.Event()
+        self.session = requests.Session()
+        if cfg.token:
+            self.session.headers["Authorization"] = f"Bearer {cfg.token}"
+        self.diarizer: Optional[SpeakerDiarizer] = None
+
+    def init_models(self) -> None:
+        try:
+            os.nice(19)
+        except (AttributeError, OSError):
+            pass
+        t0 = time.monotonic()
+        self.diarizer = SpeakerDiarizer(
+            models_dir=self.cfg.models_dir,
+            num_threads=self.cfg.threads,
+            cluster_threshold=self.cfg.cluster_threshold,
+        )
+        log.info(
+            "Speaker diarizer ready in %.1fs (model=%s threads=%d threshold=%.2f)",
+            time.monotonic() - t0,
+            self.diarizer.embedding_model,
+            self.cfg.threads,
+            self.cfg.cluster_threshold,
+        )
+
+    def resolve_chunk_file(self, chunk: Dict[str, Any], dest: Path) -> Path:
+        obj_key = str(chunk.get("object_key") or "").lstrip("/")
+        if self.cfg.audio_dir is not None and obj_key:
+            direct = self.cfg.audio_dir / obj_key
+            if direct.is_file():
+                return direct
+        chunk_id = chunk["id"]
+        with self.session.get(
+            f"{self.cfg.api_url}/audio/{chunk_id}", stream=True, timeout=120
+        ) as resp:
+            resp.raise_for_status()
+            with dest.open("wb") as fh:
+                for block in resp.iter_content(chunk_size=1 << 16):
+                    if block:
+                        fh.write(block)
+        return dest
+
+    def claim_job(self) -> Optional[Dict[str, Any]]:
+        resp = self.session.post(
+            f"{self.cfg.api_url}/api/worker/speakers/claim",
+            json={
+                "worker_id": self.cfg.worker_id,
+                "lease_minutes": self.cfg.lease_minutes,
+            },
+            timeout=30,
+        )
+        if resp.status_code == 204:
+            return None
+        resp.raise_for_status()
+        return resp.json()
+
+    def process_job(self, job: Dict[str, Any]) -> None:
+        assert self.diarizer is not None
+        chunk = job["chunk"]
+        chunk_id = chunk["id"]
+        station_id = chunk["station_id"]
+        segments = job.get("segments") or []
+
+        log.info(
+            "Diarizing chunk=%s station=%s dur=%.1fs segments=%d",
+            chunk_id,
+            station_id,
+            chunk.get("duration_sec", 0.0),
+            len(segments),
+        )
+        t0 = time.monotonic()
+
+        try:
+            with tempfile.TemporaryDirectory(prefix="otr-diar-") as tmp:
+                audio_file = self.resolve_chunk_file(chunk, Path(tmp) / "chunk.ogg")
+                samples = decode_audio_to_f32(audio_file)
+
+            result = self.diarizer.diarize(samples, SAMPLE_RATE)
+            assignments = assign_speakers_to_segments(segments, result.turns)
+            elapsed = time.monotonic() - t0
+
+            payload = {
+                "worker_id": self.cfg.worker_id,
+                "wall_sec": round(elapsed, 2),
+                "embedding_model": result.embedding_model,
+                "speakers": [
+                    {
+                        "local_id": sp.local_id,
+                        "speech_sec": sp.speech_sec,
+                        "embedding": sp.embedding,
+                    }
+                    for sp in result.speakers
+                ],
+                "assignments": assignments,
+            }
+            resp = self.session.post(
+                f"{self.cfg.api_url}/api/worker/chunks/{chunk_id}/speakers",
+                json=payload,
+                timeout=30,
+            )
+            resp.raise_for_status()
+            log.info(
+                "Completed diarization chunk=%s station=%s speakers=%d turns=%d assigned=%d/%d wall=%.1fs",
+                chunk_id,
+                station_id,
+                len(result.speakers),
+                len(result.turns),
+                len(assignments),
+                len(segments),
+                elapsed,
+            )
+        except Exception as exc:
+            log.error("Diarization failed chunk=%s: %s", chunk_id, exc)
+            try:
+                self.session.post(
+                    f"{self.cfg.api_url}/api/worker/chunks/{chunk_id}/speakers/fail",
+                    json={
+                        "worker_id": self.cfg.worker_id,
+                        "error": str(exc)[:500],
+                        "retryable": True,
+                    },
+                    timeout=15,
+                )
+            except Exception as report_exc:
+                log.warning("Could not report diarization failure for %s: %s", chunk_id, report_exc)
+
+    def run(self) -> None:
+        self.init_models()
+        log.info(
+            "Diarizer %s polling %s (poll=%.1fs max_load=%.2f blackout=%r)",
+            self.cfg.worker_id,
+            self.cfg.api_url,
+            self.cfg.poll_sec,
+            self.cfg.max_load_avg,
+            self.cfg.blackout_windows,
+        )
+        while not self.stop_event.is_set():
+            if in_blackout_window(self.cfg.blackout_windows, self.cfg.timezone):
+                self.stop_event.wait(self.cfg.poll_sec * 3)
+                continue
+            busy, _ = host_load_too_high(self.cfg.max_load_avg)
+            if busy:
+                self.stop_event.wait(self.cfg.poll_sec * 2)
+                continue
+            try:
+                job = self.claim_job()
+            except Exception as exc:
+                log.warning("Claim error: %s", exc)
+                self.stop_event.wait(self.cfg.poll_sec)
+                continue
+            if job is None:
+                self.stop_event.wait(self.cfg.poll_sec)
+                continue
+            self.process_job(job)
+
+
+def main() -> None:
+    cfg = DiarizerConfig()
+    worker = DiarizerWorker(cfg)
+
+    def handle_sig(signum: int, _frame: Any) -> None:
+        log.info("Received signal %d; shutting down diarizer", signum)
+        worker.stop_event.set()
+
+    signal.signal(signal.SIGTERM, handle_sig)
+    signal.signal(signal.SIGINT, handle_sig)
+    worker.run()
+
+
+if __name__ == "__main__":
+    main()

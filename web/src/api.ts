@@ -26,6 +26,16 @@ export {
   saveStations,
   saveWatchlist,
 } from './api/settings';
+export {
+  deleteSpeaker,
+  fetchSpeakerDetail,
+  fetchSpeakerStats,
+  fetchSpeakers,
+  mergeSpeaker,
+  reassignSegmentsSpeaker,
+  triggerSpeakerBackfill,
+  updateSpeaker,
+} from './api/speakers';
 export { fetchStatus } from './api/status';
 export {
   buildTranscriptExportURL,

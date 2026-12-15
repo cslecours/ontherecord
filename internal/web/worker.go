@@ -259,6 +259,11 @@ func (s *Server) handleWorkerSubmitTranscript(w http.ResponseWriter, r *http.Req
 		http.Error(w, "save transcript failed: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if s.cfg.Speakers.IsEnabled() && len(segs) > 0 {
+		if err := s.store.MarkChunkSpeakerPending(r.Context(), chunkID); err != nil {
+			s.log.Warn("failed to queue chunk for speaker diarization", "chunk_id", chunkID, "err", err)
+		}
+	}
 	if s.embedder != nil {
 		s.embedder.Notify()
 	}

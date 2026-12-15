@@ -30,6 +30,8 @@ export type TranscriptBlock =
       kind: 'turn';
       turnIdx: number;
       speakerBand: 0 | 1;
+      speakerId?: string;
+      speakerName?: string;
       isTurnChange: boolean;
       pauseBeforeSec: number;
       hasDialogueDash: boolean;
@@ -118,6 +120,14 @@ export function buildTranscriptBlocks(
     const displayText = hasLeadingDash ? rawText.replace(LEADING_DASH_RE, '').trim() : rawText;
 
     // 3. Determine whether to start a new turn vs continuation paragraph vs append inline
+    const segSpeakerId = item.seg.speaker_id || '';
+    const segSpeakerName = item.seg.speaker_name || '';
+    const curSpeakerId: string = currentTurn?.speakerId || '';
+    const speakerChanged =
+      Boolean(segSpeakerId) && Boolean(curSpeakerId) && segSpeakerId !== curSpeakerId;
+    const sameKnownSpeaker =
+      Boolean(segSpeakerId) && Boolean(curSpeakerId) && segSpeakerId === curSpeakerId;
+
     let startNewBlock = currentTurn == null;
     let isTurnChange = false;
     let pauseBeforeSec = 0;
@@ -131,18 +141,26 @@ export function buildTranscriptBlocks(
       if (isNonAdjacentFiltered) {
         startNewBlock = true;
         isTurnChange = true;
-      } else if (hasLeadingDash) {
+      } else if (speakerChanged) {
+        startNewBlock = true;
+        isTurnChange = true;
+        if (gapMs >= 1_000) pauseBeforeSec = gapMs / 1000;
+      } else if (hasLeadingDash && !sameKnownSpeaker) {
         startNewBlock = true;
         isTurnChange = true;
       } else if (gapMs >= TURN_PAUSE_MS) {
         startNewBlock = true;
-        isTurnChange = true;
+        isTurnChange = !sameKnownSpeaker;
         pauseBeforeSec = gapMs / 1000;
-      } else if (prevEndedQuestion && (gapMs >= QUESTION_PAUSE_MS || startsUpper)) {
+      } else if (
+        !sameKnownSpeaker &&
+        prevEndedQuestion &&
+        (gapMs >= QUESTION_PAUSE_MS || startsUpper)
+      ) {
         startNewBlock = true;
         isTurnChange = true;
         if (gapMs >= 1_000) pauseBeforeSec = gapMs / 1000;
-      } else if (prevEndedSentence && gapMs >= SENTENCE_PAUSE_MS) {
+      } else if (!sameKnownSpeaker && prevEndedSentence && gapMs >= SENTENCE_PAUSE_MS) {
         startNewBlock = true;
         isTurnChange = true;
         if (gapMs >= 1_000) pauseBeforeSec = gapMs / 1000;
@@ -167,6 +185,8 @@ export function buildTranscriptBlocks(
         kind: 'turn',
         turnIdx: turnIdx++,
         speakerBand,
+        speakerId: segSpeakerId || undefined,
+        speakerName: segSpeakerName || undefined,
         isTurnChange,
         pauseBeforeSec,
         hasDialogueDash: hasLeadingDash,
@@ -177,6 +197,10 @@ export function buildTranscriptBlocks(
       blocks.push(currentTurn);
       currentCharCount = displayText.length;
     } else if (currentTurn) {
+      if (!currentTurn.speakerId && segSpeakerId) {
+        currentTurn.speakerId = segSpeakerId;
+        currentTurn.speakerName = segSpeakerName || undefined;
+      }
       currentTurn.segments.push({ item, displayText, hasLeadingDash });
       currentTurn.endMs = Math.max(currentTurn.endMs, item.endMs);
       currentCharCount += displayText.length + 1;
