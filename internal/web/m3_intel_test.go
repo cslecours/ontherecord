@@ -41,15 +41,15 @@ func TestMilestone3AliasesWatchlistAlertsAndMentions(t *testing.T) {
 	// 2026-06-10 12:00 UTC = 08:00 EDT
 	t1 := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
 	t2 := time.Date(2026, 6, 10, 12, 15, 0, 0, time.UTC)
-	seedChunk(t, backend, st, stagingDir, "m3-chunk-1", "morning", "Matinale", t1, 15*time.Minute, []byte("audio-1"))
-	seedChunk(t, backend, st, stagingDir, "m3-chunk-2", "morning", "Matinale", t2, 15*time.Minute, []byte("audio-2"))
+	seedChunk(t, backend, st, stagingDir, "m3-chunk-1", "morning", "Morning Show", t1, 15*time.Minute, []byte("audio-1"))
+	seedChunk(t, backend, st, stagingDir, "m3-chunk-2", "morning", "Morning Show", t2, 15*time.Minute, []byte("audio-2"))
 
 	// 1. Configure Search Aliases via Settings API
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPut, "/api/settings/aliases", strings.NewReader(`{
 		"aliases": [
-			{"canonical": "Hydro-Québec", "entity_type": "ORG", "aliases": ["HQ", "Hydro"]},
-			{"canonical": "François Legault", "entity_type": "PERSON", "aliases": ["Legault"]}
+			{"canonical": "Acme-Grid", "entity_type": "ORG", "aliases": ["AG", "Acme"]},
+			{"canonical": "Zoë Patel", "entity_type": "PERSON", "aliases": ["Patel"]}
 		]
 	}`))
 	srv.Handler().ServeHTTP(rec, req)
@@ -62,9 +62,9 @@ func TestMilestone3AliasesWatchlistAlertsAndMentions(t *testing.T) {
 	req = httptest.NewRequest(http.MethodPut, "/api/settings/watchlist", strings.NewReader(`{
 		"watchlist": [
 			{
-				"id": "hydro-watch",
-				"name": "Hydro-Québec",
-				"terms": ["Hydro-Québec"],
+				"id": "acme-watch",
+				"name": "Acme-Grid",
+				"terms": ["Acme-Grid"],
 				"enabled": true,
 				"email_enabled": true,
 				"cooldown_minutes": 60
@@ -81,7 +81,7 @@ func TestMilestone3AliasesWatchlistAlertsAndMentions(t *testing.T) {
 		"worker_id": "w1",
 		"wall_sec": 90,
 		"segments": [
-			{"start_sec": 30, "end_sec": 42, "text": "François Legault et Mark Carney commentent les tarifs chez HQ aujourd'hui."}
+			{"start_sec": 30, "end_sec": 42, "text": "Zoë Patel and Alex Rivera comment on rates at AG today."}
 		]
 	}`
 	rec = httptest.NewRecorder()
@@ -104,7 +104,7 @@ func TestMilestone3AliasesWatchlistAlertsAndMentions(t *testing.T) {
 		"worker_id": "w1",
 		"wall_sec": 85,
 		"segments": [
-			{"start_sec": 15, "end_sec": 25, "text": "Encore une réaction d'Hydro-Québec et de M. Legault sur le réseau."}
+			{"start_sec": 15, "end_sec": 25, "text": "Another response from Acme-Grid and Ms. Patel on the network."}
 		]
 	}`
 	rec = httptest.NewRecorder()
@@ -118,12 +118,12 @@ func TestMilestone3AliasesWatchlistAlertsAndMentions(t *testing.T) {
 		t.Fatalf("expected cooldown to suppress duplicate email, got %d emails", len(mailSpy.subjects))
 	}
 
-	// 5. Search using alias "HQ" -> expands to "Hydro-Québec" and matches both chunks
+	// 5. Search using alias "AG" -> expands to "Acme-Grid" and matches both chunks
 	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodGet, "/api/search?q=HQ", nil)
+	req = httptest.NewRequest(http.MethodGet, "/api/search?q=AG", nil)
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /api/search?q=HQ expected 200, got %d: %s", rec.Code, rec.Body.String())
+		t.Fatalf("GET /api/search?q=AG expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
 	var sResp searchResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &sResp); err != nil {
@@ -147,23 +147,23 @@ func TestMilestone3AliasesWatchlistAlertsAndMentions(t *testing.T) {
 	if len(mResp.WatchlistHits) != 2 {
 		t.Fatalf("expected 2 watchlist hits, got %+v", mResp.WatchlistHits)
 	}
-	foundHydro := false
-	foundLegault := false
+	foundAcme := false
+	foundPatel := false
 	for _, e := range mResp.Entities {
-		if e.EntityNorm == "hydro-quebec" && e.EntityType == "ORG" && e.MentionCount == 2 {
-			foundHydro = true
+		if e.EntityNorm == "acme-grid" && e.EntityType == "ORG" && e.MentionCount == 2 {
+			foundAcme = true
 		}
-		if e.EntityNorm == "francois legault" && e.EntityType == "PERSON" && e.MentionCount == 2 {
-			foundLegault = true
+		if e.EntityNorm == "zoe patel" && e.EntityType == "PERSON" && e.MentionCount == 2 {
+			foundPatel = true
 		}
 	}
-	if !foundHydro || !foundLegault {
-		t.Fatalf("expected Hydro-Québec (2) and François Legault (2), got %+v", mResp.Entities)
+	if !foundAcme || !foundPatel {
+		t.Fatalf("expected Acme-Grid (2) and Zoë Patel (2), got %+v", mResp.Entities)
 	}
 
-	// 7. GET /api/mentions/occurrences -> drill-down for hydro-quebec
+	// 7. GET /api/mentions/occurrences -> drill-down for acme-grid
 	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodGet, "/api/mentions/occurrences?entity=hydro-quebec&date=2026-06-10&days=1", nil)
+	req = httptest.NewRequest(http.MethodGet, "/api/mentions/occurrences?entity=acme-grid&date=2026-06-10&days=1", nil)
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/mentions/occurrences expected 200, got %d: %s", rec.Code, rec.Body.String())
@@ -173,7 +173,7 @@ func TestMilestone3AliasesWatchlistAlertsAndMentions(t *testing.T) {
 		t.Fatal(err)
 	}
 	if oResp.Count != 2 {
-		t.Fatalf("expected 2 occurrences for hydro-quebec, got %+v", oResp)
+		t.Fatalf("expected 2 occurrences for acme-grid, got %+v", oResp)
 	}
 
 	// 8. POST /api/mentions/reindex (all chunks, days=0)
@@ -195,7 +195,7 @@ func TestMilestone3AliasesWatchlistAlertsAndMentions(t *testing.T) {
 		t.Fatalf("export YAML expected 200, got %d", rec.Code)
 	}
 	exportedYAML := rec.Body.String()
-	if !strings.Contains(exportedYAML, "Hydro-Québec") || !strings.Contains(exportedYAML, "hydro-watch") {
+	if !strings.Contains(exportedYAML, "Acme-Grid") || !strings.Contains(exportedYAML, "acme-watch") {
 		t.Fatalf("expected exported YAML to contain aliases and watchlist, got:\n%s", exportedYAML)
 	}
 

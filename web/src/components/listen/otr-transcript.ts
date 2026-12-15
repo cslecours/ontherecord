@@ -914,7 +914,7 @@ export class OtrTranscript extends OtrElement {
               id="spk-rename-input"
               type="text"
               .value=${currentDisplayName}
-              placeholder="e.g. Marie-Louise Arsenault"
+              placeholder="e.g. Alex Rivera"
               autocomplete="off"
             />
           </div>

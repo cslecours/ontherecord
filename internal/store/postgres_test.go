@@ -92,7 +92,7 @@ func TestPostgresIntegrationLifecycleAndM3Intel(t *testing.T) {
 		ID:             "pg-chunk-1",
 		StationID:      "station-alpha",
 		ShowID:         "morning",
-		ShowName:       "Matinale",
+		ShowName:       "Morning Show",
 		ObjectKey:      "stations/station-alpha/2026/06/10/20260610T120000Z.ogg",
 		StorageBackend: "local",
 		StartedAtUTC:   t1,
@@ -117,7 +117,7 @@ func TestPostgresIntegrationLifecycleAndM3Intel(t *testing.T) {
 		{
 			StartedAtUTC: t1.Add(10 * time.Second),
 			EndedAtUTC:   t1.Add(18 * time.Second),
-			Text:         "Entrevue avec François Legault au sujet d'Hydro-Québec et du PQ.",
+			Text:         "Interview with Zoë Patel about Acme-Grid and PN.",
 		},
 	}); err != nil {
 		t.Fatalf("SaveTranscript: %v", err)
@@ -125,8 +125,8 @@ func TestPostgresIntegrationLifecycleAndM3Intel(t *testing.T) {
 
 	// 3. Accent-insensitive + alias-expanded search
 	hits, err := ps.SearchTranscripts(ctx, SearchFilter{
-		Query:           "HQ",
-		ExpandedQueries: []string{"HQ", "Hydro-Québec", "Hydro"},
+		Query:           "AG",
+		ExpandedQueries: []string{"AG", "Acme-Grid", "Acme"},
 		Limit:           20,
 	})
 	if err != nil || len(hits) != 1 {
@@ -135,21 +135,21 @@ func TestPostgresIntegrationLifecycleAndM3Intel(t *testing.T) {
 
 	// 4. Search Aliases + Watchlist Rules + Watchlist Hits
 	if err := ps.ReplaceSearchAliases(ctx, []SearchAlias{{
-		Canonical:  "Hydro-Québec",
+		Canonical:  "Acme-Grid",
 		EntityType: "ORG",
-		Aliases:    []string{"HQ", "Hydro"},
+		Aliases:    []string{"AG", "Acme"},
 	}}); err != nil {
 		t.Fatalf("ReplaceSearchAliases: %v", err)
 	}
 	gotAliases, err := ps.ListSearchAliases(ctx)
-	if err != nil || len(gotAliases) != 1 || gotAliases[0].Canonical != "Hydro-Québec" {
+	if err != nil || len(gotAliases) != 1 || gotAliases[0].Canonical != "Acme-Grid" {
 		t.Fatalf("ListSearchAliases: %+v err=%v", gotAliases, err)
 	}
 
 	if err := ps.ReplaceWatchlistRules(ctx, []WatchlistRule{{
-		ID:              "hydro-watch",
-		Name:            "Hydro-Québec",
-		Terms:           []string{"Hydro-Québec"},
+		ID:              "acme-watch",
+		Name:            "Acme-Grid",
+		Terms:           []string{"Acme-Grid"},
 		Enabled:         true,
 		EmailEnabled:    true,
 		CooldownMinutes: 30,
@@ -157,15 +157,15 @@ func TestPostgresIntegrationLifecycleAndM3Intel(t *testing.T) {
 		t.Fatalf("ReplaceWatchlistRules: %v", err)
 	}
 	if err := ps.ReplaceChunkWatchlistHits(ctx, "pg-chunk-1", []WatchlistHit{{
-		RuleID:       "hydro-watch",
-		RuleName:     "Hydro-Québec",
-		MatchedTerm:  "Hydro-Québec",
+		RuleID:       "acme-watch",
+		RuleName:     "Acme-Grid",
+		MatchedTerm:  "Acme-Grid",
 		StationID:    "station-alpha",
 		ShowID:       "morning",
-		ShowName:     "Matinale",
+		ShowName:     "Morning Show",
 		StartedAtUTC: t1.Add(10 * time.Second),
 		EndedAtUTC:   t1.Add(18 * time.Second),
-		Snippet:      "Entrevue avec François Legault au sujet d'Hydro-Québec.",
+		Snippet:      "Interview with Zoë Patel about Acme-Grid.",
 		Notified:     true,
 	}}); err != nil {
 		t.Fatalf("ReplaceChunkWatchlistHits: %v", err)
@@ -180,26 +180,26 @@ func TestPostgresIntegrationLifecycleAndM3Intel(t *testing.T) {
 		{
 			StationID:    "station-alpha",
 			ShowID:       "morning",
-			ShowName:     "Matinale",
+			ShowName:     "Morning Show",
 			StartedAtUTC: t1.Add(10 * time.Second),
 			EndedAtUTC:   t1.Add(18 * time.Second),
-			EntityText:   "François Legault",
-			EntityNorm:   "francois legault",
+			EntityText:   "Zoë Patel",
+			EntityNorm:   "zoe patel",
 			EntityType:   "PERSON",
 			Source:       "glossary",
-			Snippet:      "Entrevue avec François Legault au sujet d'Hydro-Québec.",
+			Snippet:      "Interview with Zoë Patel about Acme-Grid.",
 		},
 		{
 			StationID:    "station-alpha",
 			ShowID:       "morning",
-			ShowName:     "Matinale",
+			ShowName:     "Morning Show",
 			StartedAtUTC: t1.Add(10 * time.Second),
 			EndedAtUTC:   t1.Add(18 * time.Second),
-			EntityText:   "Hydro-Québec",
-			EntityNorm:   "hydro-quebec",
+			EntityText:   "Acme-Grid",
+			EntityNorm:   "acme-grid",
 			EntityType:   "ORG",
 			Source:       "alias",
-			Snippet:      "Entrevue avec François Legault au sujet d'Hydro-Québec.",
+			Snippet:      "Interview with Zoë Patel about Acme-Grid.",
 		},
 	}); err != nil {
 		t.Fatalf("ReplaceChunkEntities: %v", err)
@@ -211,8 +211,8 @@ func TestPostgresIntegrationLifecycleAndM3Intel(t *testing.T) {
 	if err != nil || len(summaries) != 2 {
 		t.Fatalf("ListMentionSummaries: len=%d err=%v summaries=%+v", len(summaries), err, summaries)
 	}
-	occ, err := ps.ListEntityOccurrences(ctx, OccurrenceFilter{EntityNorm: "francois legault", FromUTC: &from, ToUTC: &to})
-	if err != nil || len(occ) != 1 || occ[0].EntityText != "François Legault" {
+	occ, err := ps.ListEntityOccurrences(ctx, OccurrenceFilter{EntityNorm: "zoe patel", FromUTC: &from, ToUTC: &to})
+	if err != nil || len(occ) != 1 || occ[0].EntityText != "Zoë Patel" {
 		t.Fatalf("ListEntityOccurrences: %+v err=%v", occ, err)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"golang.org/x/text/runes"
@@ -333,4 +334,39 @@ func weightedAverageEmbeddings(vecs [][]float32, weights []float64) []float32 {
 		out[j] = float32(x / totalW)
 	}
 	return normalizeEmbedding(out)
+}
+
+const episodeGapThreshold = 20 * time.Minute
+
+func truncatePreviewText(parts []string, maxChars int) string {
+	if maxChars <= 0 {
+		maxChars = 220
+	}
+	var b strings.Builder
+	for _, raw := range parts {
+		t := strings.Join(strings.Fields(raw), " ")
+		if t == "" {
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString(t)
+		if len([]rune(b.String())) >= maxChars {
+			break
+		}
+	}
+	runes := []rune(b.String())
+	if len(runes) <= maxChars {
+		return string(runes)
+	}
+	cut := runes[:maxChars]
+	// Trim back to last space so we don't slice mid-word.
+	for i := len(cut) - 1; i > maxChars/2; i-- {
+		if unicode.IsSpace(cut[i]) {
+			cut = cut[:i]
+			break
+		}
+	}
+	return strings.TrimRight(string(cut), " ,;:-") + "…"
 }

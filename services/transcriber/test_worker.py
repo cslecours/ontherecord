@@ -76,9 +76,9 @@ class TestWorkerHelpers(unittest.TestCase):
             self.assertFalse(busy_ok)
 
     def test_build_glossary_prompt_respects_max_chars(self) -> None:
-        terms = ["François Legault", "Hydro-Québec", " ", "Centre Bell", "Radio-Canada"]
-        prompt = build_glossary_prompt(terms, max_chars=35)
-        self.assertEqual(prompt, "François Legault, Hydro-Québec")
+        terms = ["Zoë Patel", "Acme-Grid", " ", "Central Arena", "Apex Media"]
+        prompt = build_glossary_prompt(terms, max_chars=25)
+        self.assertEqual(prompt, "Zoë Patel, Acme-Grid")
 
     def test_presence_payload_and_ping_throttling(self) -> None:
         with patch.dict(
@@ -124,11 +124,11 @@ class TestWorkerHelpers(unittest.TestCase):
 
 class TestBenchMetrics(unittest.TestCase):
     def test_compute_wer_accent_and_punctuation_insensitive(self) -> None:
-        ref = "Bonjour à tous, entrevue avec François Legault!"
-        hyp = "bonjour a tous entrevue avec francois legault"
+        ref = "Good morning everyone, interview with Zoë Patel!"
+        hyp = "good morning everyone interview with zoe patel"
         self.assertEqual(compute_wer(ref, hyp), 0.0)
 
-        hyp_one_sub = "bonjour a tous entrevue avec francois legau"
+        hyp_one_sub = "good morning everyone interview with zoe pate"
         self.assertAlmostEqual(compute_wer(ref, hyp_one_sub), 1 / 7, places=4)
 
     def test_format_compare_summary(self) -> None:

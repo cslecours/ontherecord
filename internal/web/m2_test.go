@@ -23,7 +23,7 @@ func TestWorkerSearchTranscriptAndSettingsFlow(t *testing.T) {
 
 	// 1. Save glossary via Settings API
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/api/settings/glossary", strings.NewReader(`{"glossary":["François Legault","Centre Bell"]}`))
+	req := httptest.NewRequest(http.MethodPut, "/api/settings/glossary", strings.NewReader(`{"glossary":["Zoë Patel","Central Arena"]}`))
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT glossary expected 200, got %d: %s", rec.Code, rec.Body.String())
@@ -84,7 +84,7 @@ func TestWorkerSearchTranscriptAndSettingsFlow(t *testing.T) {
 	}
 
 	// 4. Submit transcript segments with wall_sec
-	payload := `{"worker_id":"w1","wall_sec":360,"segments":[{"start_sec":12.5,"end_sec":18.0,"text":"Entrevue avec François Legault au Centre Bell ce matin."}]}`
+	payload := `{"worker_id":"w1","wall_sec":360,"segments":[{"start_sec":12.5,"end_sec":18.0,"text":"Interview with Zoë Patel at Central Arena this morning."}]}`
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPost, "/api/worker/chunks/chunk-2/transcript", bytes.NewBufferString(payload))
 	req.Header.Set("Authorization", "Bearer secret-worker-token")
@@ -108,9 +108,9 @@ func TestWorkerSearchTranscriptAndSettingsFlow(t *testing.T) {
 		t.Fatalf("unexpected jobs metrics: summary=%+v jobs=%+v", doneResp.Summary, doneResp.Jobs)
 	}
 
-	// 5. Accent-insensitive person search ("Francois Legault" matches "François Legault")
+	// 5. Accent-insensitive person search ("Zoe Patel" matches "Zoë Patel")
 	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodGet, "/api/search?q=Francois+Legault", nil)
+	req = httptest.NewRequest(http.MethodGet, "/api/search?q=Zoe+Patel", nil)
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("search expected 200, got %d: %s", rec.Code, rec.Body.String())
@@ -119,7 +119,7 @@ func TestWorkerSearchTranscriptAndSettingsFlow(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &sResp); err != nil {
 		t.Fatal(err)
 	}
-	if sResp.Count != 1 || !strings.Contains(sResp.Hits[0].Headline, "<mark>François</mark>") {
+	if sResp.Count != 1 || !strings.Contains(sResp.Hits[0].Headline, "<mark>Zoë</mark>") {
 		t.Fatalf("unexpected search hits: %+v", sResp)
 	}
 
@@ -142,7 +142,7 @@ func TestWorkerSearchTranscriptAndSettingsFlow(t *testing.T) {
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodGet, "/api/settings/export.yaml", nil)
 	srv.Handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Centre Bell") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Central Arena") {
 		t.Fatalf("export YAML failed: code=%d body=%s", rec.Code, rec.Body.String())
 	}
 }

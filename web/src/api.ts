@@ -27,6 +27,10 @@ export {
   saveWatchlist,
 } from './api/settings';
 export {
+  fetchShowDetail,
+  fetchShowsCatalog,
+} from './api/shows';
+export {
   deleteSpeaker,
   fetchSpeakerDetail,
   fetchSpeakerStats,

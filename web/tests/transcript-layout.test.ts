@@ -46,13 +46,13 @@ function makeSeg(
 
 describe('foldAccentLower and highlightText', () => {
   it('folds French accents and casing', () => {
-    assert.equal(foldAccentLower('Été à Montréal — Ça va!'), 'ete a montreal — ca va!');
+    assert.equal(foldAccentLower('Café & Résumé — Naïve!'), 'cafe & resume — naive!');
   });
 
   it('highlights accent-insensitively while escaping HTML and preserving surrogate pairs', () => {
     assert.equal(
-      highlightText('🎙️ À Montréal <live> à Montréal!', 'montreal'),
-      '🎙️ À <mark>Montréal</mark> &lt;live&gt; à <mark>Montréal</mark>!',
+      highlightText('🎙️ À Énergie <live> à Énergie!', 'energie'),
+      '🎙️ À <mark>Énergie</mark> &lt;live&gt; à <mark>Énergie</mark>!',
     );
   });
 

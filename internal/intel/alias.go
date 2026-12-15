@@ -59,7 +59,7 @@ func ExpandQuery(rawQuery string, rules []store.SearchAlias) ([]string, []string
 		return all, added
 	}
 
-	// Pass 2: phrase-in-query substitution (e.g. "budget HQ" -> "budget Hydro-Québec").
+	// Pass 2: phrase-in-query substitution (e.g. "budget EA" -> "budget Example Authority").
 	for _, rule := range rules {
 		group := aliasGroup(rule)
 		for _, term := range group {

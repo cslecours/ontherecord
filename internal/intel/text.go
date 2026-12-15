@@ -42,7 +42,7 @@ func isShortUppercaseAcronym(term string) bool {
 }
 
 // isLeftBoundary checks whether byte index idx in s is a valid start boundary
-// for a word/phrase, including French elisions such as l'Hydro-Québec or d'Ottawa.
+// for a word/phrase, including elisions such as l'Apex or d'Énergie.
 func isLeftBoundary(s string, idx int) bool {
 	if idx <= 0 {
 		return true

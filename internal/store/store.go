@@ -36,6 +36,28 @@ type ChunkFilter struct {
 	Offset         int
 }
 
+// ShowEpisode represents one contiguous broadcast airing of a show grouped from active chunks.
+type ShowEpisode struct {
+	StationID         string    `json:"station_id"`
+	ShowID            string    `json:"show_id,omitempty"`
+	ShowName          string    `json:"show_name,omitempty"`
+	StartedAtUTC      time.Time `json:"started_at_utc"`
+	EndedAtUTC        time.Time `json:"ended_at_utc"`
+	DurationSec       float64   `json:"duration_sec"`
+	SizeBytes         int64     `json:"size_bytes"`
+	ChunkCount        int       `json:"chunk_count"`
+	TranscribedChunks int       `json:"transcribed_chunks"`
+	FirstChunkID      string    `json:"first_chunk_id,omitempty"`
+}
+
+// EpisodeFilter scopes ListShowEpisodes queries.
+type EpisodeFilter struct {
+	StationID    string
+	FilterByShow bool
+	ShowID       string
+	ShowName     string
+}
+
 // StationState holds live operational telemetry for a station.
 type StationState struct {
 	StationID         string     `json:"station_id"`
@@ -511,6 +533,8 @@ type Store interface {
 	ListChunks(ctx context.Context, filter ChunkFilter) ([]AudioChunk, error)
 	ListChunksOverlapping(ctx context.Context, stationID string, startUTC, endUTC time.Time) ([]AudioChunk, error)
 	ListAvailableDates(ctx context.Context, stationID string, loc *time.Location) ([]string, error)
+	ListShowEpisodes(ctx context.Context, filter EpisodeFilter, loc *time.Location) ([]ShowEpisode, error)
+	ListChunkPreviewTexts(ctx context.Context, chunkIDs []string, maxChars int) (map[string]string, error)
 	OldestActiveChunks(ctx context.Context, limit int) ([]AudioChunk, error)
 	MarkChunkDeleted(ctx context.Context, id string, deletedAt time.Time) error
 	StorageStats(ctx context.Context) (StorageStats, error)

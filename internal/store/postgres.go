@@ -303,6 +303,149 @@ func (p *PostgresStore) ListAvailableDates(ctx context.Context, stationID string
 	return dates, rows.Err()
 }
 
+func (p *PostgresStore) ListShowEpisodes(ctx context.Context, f EpisodeFilter, loc *time.Location) ([]ShowEpisode, error) {
+	if loc == nil {
+		loc = time.UTC
+	}
+	tz := loc.String()
+
+	rows, err := p.pool.Query(ctx, `
+		WITH ordered AS (
+			SELECT
+				id,
+				station_id,
+				show_id,
+				show_name,
+				started_at_utc,
+				ended_at_utc,
+				duration_sec,
+				size_bytes,
+				transcript_status,
+				LAG(started_at_utc) OVER (
+					PARTITION BY station_id, show_id, show_name
+					ORDER BY started_at_utc ASC
+				) AS prev_start,
+				LAG(ended_at_utc) OVER (
+					PARTITION BY station_id, show_id, show_name
+					ORDER BY started_at_utc ASC
+				) AS prev_end
+			FROM audio_chunks
+			WHERE deleted_at_utc IS NULL
+			  AND ($1 = '' OR station_id = $1)
+			  AND (
+			      $2 = FALSE
+			      OR (
+			          show_id = $3
+			          AND ($3 <> '' OR show_name = $4)
+			      )
+			  )
+		),
+		flagged AS (
+			SELECT
+				*,
+				CASE
+					WHEN prev_end IS NULL
+					  OR started_at_utc - prev_end > INTERVAL '20 minutes'
+					  OR (
+					      show_id = '' AND show_name = ''
+					      AND (started_at_utc AT TIME ZONE $5)::date <> (prev_start AT TIME ZONE $5)::date
+					  )
+					THEN 1 ELSE 0
+				END AS is_new_ep
+			FROM ordered
+		),
+		grouped AS (
+			SELECT
+				*,
+				SUM(is_new_ep) OVER (
+					PARTITION BY station_id, show_id, show_name
+					ORDER BY started_at_utc ASC
+					ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+				) AS ep_group
+			FROM flagged
+		)
+		SELECT
+			station_id,
+			show_id,
+			show_name,
+			MIN(started_at_utc) AS started_at_utc,
+			MAX(ended_at_utc) AS ended_at_utc,
+			SUM(duration_sec) AS duration_sec,
+			SUM(size_bytes) AS size_bytes,
+			COUNT(*) AS chunk_count,
+			COUNT(*) FILTER (WHERE transcript_status = 'done') AS transcribed_chunks,
+			(ARRAY_AGG(id ORDER BY started_at_utc ASC))[1] AS first_chunk_id
+		FROM grouped
+		GROUP BY station_id, show_id, show_name, ep_group
+		ORDER BY MIN(started_at_utc) DESC
+	`, f.StationID, f.FilterByShow, f.ShowID, f.ShowName, tz)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]ShowEpisode, 0)
+	for rows.Next() {
+		var ep ShowEpisode
+		if err := rows.Scan(
+			&ep.StationID, &ep.ShowID, &ep.ShowName,
+			&ep.StartedAtUTC, &ep.EndedAtUTC,
+			&ep.DurationSec, &ep.SizeBytes,
+			&ep.ChunkCount, &ep.TranscribedChunks,
+			&ep.FirstChunkID,
+		); err != nil {
+			return nil, err
+		}
+		ep.StartedAtUTC = ep.StartedAtUTC.UTC()
+		ep.EndedAtUTC = ep.EndedAtUTC.UTC()
+		out = append(out, ep)
+	}
+	return out, rows.Err()
+}
+
+func (p *PostgresStore) ListChunkPreviewTexts(ctx context.Context, chunkIDs []string, maxChars int) (map[string]string, error) {
+	out := make(map[string]string)
+	if len(chunkIDs) == 0 {
+		return out, nil
+	}
+	rows, err := p.pool.Query(ctx, `
+		WITH ranked AS (
+			SELECT
+				chunk_id,
+				text,
+				ROW_NUMBER() OVER (PARTITION BY chunk_id ORDER BY started_at_utc ASC, id ASC) AS rn
+			FROM transcript_segments
+			WHERE chunk_id = ANY($1)
+		)
+		SELECT chunk_id, text
+		FROM ranked
+		WHERE rn <= 8
+		ORDER BY chunk_id, rn ASC
+	`, chunkIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	grouped := make(map[string][]string, len(chunkIDs))
+	for rows.Next() {
+		var cid, txt string
+		if err := rows.Scan(&cid, &txt); err != nil {
+			return nil, err
+		}
+		grouped[cid] = append(grouped[cid], txt)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for cid, parts := range grouped {
+		if preview := truncatePreviewText(parts, maxChars); preview != "" {
+			out[cid] = preview
+		}
+	}
+	return out, nil
+}
+
 func (p *PostgresStore) OldestActiveChunks(ctx context.Context, limit int) ([]AudioChunk, error) {
 	if limit <= 0 {
 		limit = 100

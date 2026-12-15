@@ -132,6 +132,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/status", s.handleAPIStatus)
 	s.mux.HandleFunc("GET /api/chunks", s.handleAPIChunks)
 	s.mux.HandleFunc("GET /api/timeline", s.handleAPITimeline)
+	s.mux.HandleFunc("GET /api/shows", s.handleAPIShows)
+	s.mux.HandleFunc("GET /api/shows/{station}/{show}", s.handleAPIShowDetail)
 	s.mux.HandleFunc("GET /api/clip", s.handleAPIClip)
 	s.mux.HandleFunc("GET /api/clips", s.handleAPIListClips)
 	s.mux.HandleFunc("POST /api/clips", s.handleAPICreateClip)

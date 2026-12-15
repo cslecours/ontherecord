@@ -205,6 +205,137 @@ func (m *MemStore) isChunkPinnedLocked(c AudioChunk) bool {
 	return false
 }
 
+func (m *MemStore) ListShowEpisodes(_ context.Context, f EpisodeFilter, loc *time.Location) ([]ShowEpisode, error) {
+	if loc == nil {
+		loc = time.UTC
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	type showKey struct {
+		stationID string
+		showID    string
+		showName  string
+	}
+	byShow := make(map[showKey][]AudioChunk)
+	for _, rec := range m.chunks {
+		c := rec.chunk
+		if c.DeletedAtUTC != nil {
+			continue
+		}
+		if f.StationID != "" && c.StationID != f.StationID {
+			continue
+		}
+		if f.FilterByShow {
+			if c.ShowID != f.ShowID {
+				continue
+			}
+			if f.ShowID == "" && c.ShowName != f.ShowName {
+				continue
+			}
+		}
+		k := showKey{stationID: c.StationID, showID: c.ShowID, showName: c.ShowName}
+		byShow[k] = append(byShow[k], c)
+	}
+
+	out := make([]ShowEpisode, 0)
+	for k, chunks := range byShow {
+		sort.Slice(chunks, func(i, j int) bool {
+			return chunks[i].StartedAtUTC.Before(chunks[j].StartedAtUTC)
+		})
+		unscheduled := k.showID == "" && k.showName == ""
+		var cur *ShowEpisode
+		var prevStart, prevEnd time.Time
+		for _, c := range chunks {
+			startNew := cur == nil || c.StartedAtUTC.Sub(prevEnd) > episodeGapThreshold
+			if !startNew && unscheduled {
+				if c.StartedAtUTC.In(loc).Format("2006-01-02") != prevStart.In(loc).Format("2006-01-02") {
+					startNew = true
+				}
+			}
+			if startNew {
+				if cur != nil {
+					out = append(out, *cur)
+				}
+				cur = &ShowEpisode{
+					StationID:    c.StationID,
+					ShowID:       c.ShowID,
+					ShowName:     c.ShowName,
+					StartedAtUTC: c.StartedAtUTC.UTC(),
+					EndedAtUTC:   c.EndedAtUTC.UTC(),
+					DurationSec:  c.DurationSec,
+					SizeBytes:    c.SizeBytes,
+					ChunkCount:   1,
+					FirstChunkID: c.ID,
+				}
+				if c.TranscriptStatus == "done" {
+					cur.TranscribedChunks = 1
+				}
+			} else {
+				if c.EndedAtUTC.After(cur.EndedAtUTC) {
+					cur.EndedAtUTC = c.EndedAtUTC.UTC()
+				}
+				cur.DurationSec += c.DurationSec
+				cur.SizeBytes += c.SizeBytes
+				cur.ChunkCount++
+				if c.TranscriptStatus == "done" {
+					cur.TranscribedChunks++
+				}
+			}
+			prevStart = c.StartedAtUTC
+			prevEnd = c.EndedAtUTC
+		}
+		if cur != nil {
+			out = append(out, *cur)
+		}
+	}
+
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].StartedAtUTC.After(out[j].StartedAtUTC)
+	})
+	return out, nil
+}
+
+func (m *MemStore) ListChunkPreviewTexts(_ context.Context, chunkIDs []string, maxChars int) (map[string]string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	out := make(map[string]string)
+	if len(chunkIDs) == 0 {
+		return out, nil
+	}
+	wanted := make(map[string]struct{}, len(chunkIDs))
+	for _, id := range chunkIDs {
+		wanted[id] = struct{}{}
+	}
+	byChunk := make(map[string][]TranscriptSegment)
+	for _, seg := range m.segments {
+		if _, ok := wanted[seg.ChunkID]; ok {
+			byChunk[seg.ChunkID] = append(byChunk[seg.ChunkID], seg)
+		}
+	}
+	for cid, segs := range byChunk {
+		sort.Slice(segs, func(i, j int) bool {
+			if segs[i].StartedAtUTC.Equal(segs[j].StartedAtUTC) {
+				return segs[i].ID < segs[j].ID
+			}
+			return segs[i].StartedAtUTC.Before(segs[j].StartedAtUTC)
+		})
+		limit := len(segs)
+		if limit > 8 {
+			limit = 8
+		}
+		parts := make([]string, 0, limit)
+		for _, s := range segs[:limit] {
+			parts = append(parts, s.Text)
+		}
+		if preview := truncatePreviewText(parts, maxChars); preview != "" {
+			out[cid] = preview
+		}
+	}
+	return out, nil
+}
+
 func (m *MemStore) OldestActiveChunks(_ context.Context, limit int) ([]AudioChunk, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

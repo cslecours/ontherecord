@@ -159,7 +159,7 @@ func TestSpeakersEndToEndPipeline(t *testing.T) {
 	}
 
 	rec = doJSON(t, srv, "PUT", "/api/speakers/"+hostID, map[string]any{
-		"display_name": "Marie-Louise Arsenault",
+		"display_name": "Sam Taylor",
 		"notes":        "Morning host",
 	}, "")
 	if rec.Code != http.StatusOK {
@@ -197,9 +197,9 @@ func TestSpeakersEndToEndPipeline(t *testing.T) {
 		t.Fatalf("submit speakers c2: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
-	// Verify SPK_A auto-matched to hostID ("Marie-Louise Arsenault")!
+	// Verify SPK_A auto-matched to hostID ("Sam Taylor")!
 	segs2, _ := st.ListTranscriptSegments(ctx, "radio-1", t0.Add(14*time.Minute), t0.Add(31*time.Minute))
-	if len(segs2) != 2 || segs2[0].SpeakerID != hostID || segs2[0].SpeakerName != "Marie-Louise Arsenault" {
+	if len(segs2) != 2 || segs2[0].SpeakerID != hostID || segs2[0].SpeakerName != "Sam Taylor" {
 		t.Fatalf("expected c2 seg 0 to match host %s, got %+v", hostID, segs2)
 	}
 	dupID := segs2[1].SpeakerID

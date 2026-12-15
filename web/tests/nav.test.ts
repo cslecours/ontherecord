@@ -9,9 +9,11 @@ import {
 } from '../src/lib/nav';
 
 describe('navigation registry and routing helpers', () => {
-  it('resolves all application paths to the 8 consolidated sections', () => {
+  it('resolves all application paths to the 9 consolidated sections', () => {
     assert.equal(sectionForPath('/'), 'listen');
     assert.equal(sectionForPath('/listen'), 'listen');
+    assert.equal(sectionForPath('/shows'), 'shows');
+    assert.equal(sectionForPath('/shows/station-alpha/morning'), 'shows');
     assert.equal(sectionForPath('/search'), 'search');
     assert.equal(sectionForPath('/clips'), 'clips');
     assert.equal(sectionForPath('/clips/abc123def0'), 'clips');
@@ -43,11 +45,12 @@ describe('navigation registry and routing helpers', () => {
     assert.equal(settingsTabForSearch('?tab=unknown'), 'stations');
   });
 
-  it('keeps NAV_ITEMS grouped cleanly into 5 Editorial and 3 Admin workspaces', () => {
+  it('keeps NAV_ITEMS grouped cleanly into 6 Editorial and 3 Admin workspaces', () => {
     const editorial = NAV_ITEMS.filter((i) => i.group === 'editorial').map((i) => i.section);
     const admin = NAV_ITEMS.filter((i) => i.group === 'admin').map((i) => i.section);
-    assert.deepEqual(editorial, ['listen', 'search', 'clips', 'mentions', 'speakers']);
+    assert.deepEqual(editorial, ['listen', 'shows', 'search', 'clips', 'mentions', 'speakers']);
     assert.deepEqual(admin, ['system', 'settings', 'help']);
+    assert.equal(sectionLabel('shows'), 'Shows');
     assert.equal(sectionLabel('speakers'), 'Speakers');
     assert.equal(sectionLabel('system'), 'System');
     assert.equal(sectionLabel('settings'), 'Settings');

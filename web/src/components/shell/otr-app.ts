@@ -14,6 +14,7 @@ import {
   iconPlay,
   iconSearch,
   iconSettings,
+  iconShows,
   iconSun,
   iconUsers,
 } from '../../icons';
@@ -45,6 +46,7 @@ import './otr-player-dock';
 
 const ROUTES: Record<NavSection, { tag: string; load: () => Promise<unknown> }> = {
   listen: { tag: 'otr-player', load: () => import('../listen/otr-player') },
+  shows: { tag: 'otr-shows', load: () => import('../shows/otr-shows') },
   search: { tag: 'otr-search', load: () => import('../search/otr-search') },
   clips: { tag: 'otr-clips', load: () => import('../clips/otr-clips') },
   mentions: { tag: 'otr-mentions', load: () => import('../mentions/otr-mentions') },
@@ -56,6 +58,7 @@ const ROUTES: Record<NavSection, { tag: string; load: () => Promise<unknown> }> 
 
 const SECTION_ICONS: Record<NavSection, TemplateResult> = {
   listen: iconPlay,
+  shows: iconShows,
   search: iconSearch,
   clips: iconBookmark,
   mentions: iconUsers,

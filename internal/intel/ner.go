@@ -106,7 +106,7 @@ func ExtractEntities(
 	})
 
 	// First pass: extract per-segment candidates and collect full person names in this chunk
-	// so unambiguous surname-only mentions (e.g. "M. Legault") can resolve to "François Legault".
+	// so unambiguous surname-only mentions (e.g. "Ms. Patel") can resolve to "Zoë Patel".
 	perSeg := make([][]spanMatch, len(segments))
 	surnameToFull := make(map[string]string)
 	surnameAmbiguous := make(map[string]bool)
@@ -298,7 +298,7 @@ func ClassifyEntityType(text string) string {
 			return "ORG"
 		}
 	}
-	// Single-word capitalized names with hyphens like "Hydro-Québec", "Radio-Canada"
+	// Single-word capitalized names with hyphens like "Acme-Grid", "Apex-Media"
 	// are checked above or fall through; multi-word phrases without ORG cues default to PERSON.
 	if strings.Contains(trimmed, " ") {
 		return "PERSON"
@@ -474,7 +474,7 @@ func extractHeuristicSpans(text string) []spanMatch {
 	for i < n {
 		tok := tokens[i]
 
-		// Case A: Honorific + single capitalized name (e.g. "M. Legault", "ministre Drainville")
+		// Case A: Honorific + single capitalized name (e.g. "Ms. Patel", "Dr. Rivera")
 		if _, isHon := honorificTokens[tok.folded]; isHon && i+1 < n {
 			next := tokens[i+1]
 			if isCapitalizedWord(next.clean) && !isStopword(next.folded) && !isUppercaseAcronymToken(next.clean) {
@@ -495,7 +495,7 @@ func extractHeuristicSpans(text string) []spanMatch {
 			}
 		}
 
-		// Case B: Standalone uppercase acronym (e.g. "CAQ", "CRTC", "SPVM", "OTAN")
+		// Case B: Standalone uppercase acronym (e.g. "ANC", "ONR", "UNESCO")
 		if isUppercaseAcronymToken(tok.clean) && !isStopAcronym(tok.clean) {
 			// Avoid grabbing ALL-CAPS shouting segments if adjacent tokens are also all-caps words.
 			prevAllCaps := i > 0 && isUppercaseAcronymToken(tokens[i-1].clean)
@@ -515,7 +515,7 @@ func extractHeuristicSpans(text string) []spanMatch {
 			}
 		}
 
-		// Case C: Hyphenated proper compound (e.g. "Hydro-Québec", "Radio-Canada", "Saint-Laurent")
+		// Case C: Hyphenated proper compound (e.g. "Acme-Grid", "Apex-Media", "North-Bridge")
 		if isHyphenatedProperCompound(tok.clean) && !isStopword(tok.folded) {
 			// Still allow extending into a multi-word span if followed by another capitalized word.
 			if i+1 >= n || tok.hasTrailStop || (!isCapitalizedWord(tokens[i+1].clean) && !isConnector(tokens[i+1].folded)) {
@@ -534,7 +534,7 @@ func extractHeuristicSpans(text string) []spanMatch {
 			}
 		}
 
-		// Case D: Multi-word capitalized sequence (e.g. "François Legault", "Ville de Montréal", "Parti libéral du Québec")
+		// Case D: Multi-word capitalized sequence (e.g. "Zoë Patel", "City of Riverdale", "National Grid Authority")
 		if isCapitalizedWord(tok.clean) && !isStopword(tok.folded) && !isUppercaseAcronymToken(tok.clean) {
 			// If at sentence start, skip leading function/greeting words.
 			if tok.sentenceStart && isSentenceStartStopword(tok.folded) {
@@ -625,15 +625,14 @@ func isStopAcronym(clean string) bool {
 
 var orgIndicators = []string{
 	"parti", "ville de", "gouvernement", "ministere", "hydro", "radio",
-	"tele", "tva", "cbc", "commission", "syndicat", "association",
+	"tele", "commission", "syndicat", "association",
 	"federation", "universite", "banque", "caisse", "centre", "hopital",
-	"chu", "chus", "chum", "institut", "conseil", "assembl", "senat",
+	"chu", "institut", "conseil", "assembl", "senat",
 	"cour supreme", "tribunal", "police", "service de police", "societe",
 	"fondation", "agence", "office", "regie", "autorite", "ordre des",
-	"chambre de", "union des", "alliance", "coalition", "bloc", "canadiens",
-	"alouettes", "cf montreal", "remparts", "nordiques", "saints", "inc",
+	"chambre de", "union des", "alliance", "coalition", "bloc", "inc",
 	"corp", "corporation", "group", "groupe", "media", "journal", "presse",
-	"devoir", "gazette", "metropole", "aeroport", "port de", "metro",
+	"gazette", "metropole", "aeroport", "port de", "metro",
 	"department", "ministry", "party", "bank", "university", "hospital",
 	"council", "committee", "agency", "authority", "board", "association",
 	"federation", "foundation", "institute", "network", "news", "times",

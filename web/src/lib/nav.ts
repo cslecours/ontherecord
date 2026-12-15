@@ -1,5 +1,6 @@
 export type NavSection =
   | 'listen'
+  | 'shows'
   | 'search'
   | 'clips'
   | 'mentions'
@@ -22,6 +23,7 @@ export const SIDEBAR_COLLAPSED_KEY = 'otr-sidebar-collapsed';
 
 export const NAV_ITEMS: readonly NavItem[] = [
   { section: 'listen', path: '/listen', label: 'Listen', group: 'editorial' },
+  { section: 'shows', path: '/shows', label: 'Shows', group: 'editorial' },
   { section: 'search', path: '/search', label: 'Search', group: 'editorial' },
   { section: 'clips', path: '/clips', label: 'Clips', group: 'editorial' },
   { section: 'mentions', path: '/mentions', label: 'Mentions', group: 'editorial' },
@@ -32,6 +34,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
 ] as const;
 
 export function sectionForPath(pathname: string): NavSection {
+  if (pathname.startsWith('/shows')) return 'shows';
   if (pathname.startsWith('/search')) return 'search';
   if (pathname.startsWith('/clips')) return 'clips';
   if (pathname.startsWith('/mentions')) return 'mentions';

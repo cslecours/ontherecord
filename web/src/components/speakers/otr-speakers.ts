@@ -195,7 +195,7 @@ export class OtrSpeakers extends OtrElement {
                 id="edit-spk-name"
                 type="text"
                 .value=${sp.display_name || ''}
-                placeholder="e.g. Marie-Louise Arsenault"
+                placeholder="e.g. Alex Rivera"
                 autocomplete="off"
               />
             </div>

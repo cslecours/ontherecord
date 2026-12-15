@@ -471,3 +471,64 @@ export interface SettingsPayload {
   aliases?: SearchAlias[];
   watchlist?: WatchlistRule[];
 }
+
+export interface ShowSummary {
+  station_id: string;
+  station_name: string;
+  show_key: string;
+  show_id?: string;
+  show_name: string;
+  schedule_days?: string[];
+  schedule_start?: string;
+  schedule_end?: string;
+  is_live: boolean;
+  episode_count: number;
+  total_duration_sec: number;
+  total_chunks: number;
+  transcribed_chunks: number;
+  latest_episode_date?: string;
+  latest_episode_at_utc?: string;
+  latest_episode_end_utc?: string;
+  latest_episode_duration_sec?: number;
+}
+
+export interface ShowStationRow {
+  id: string;
+  name: string;
+  recording_mode: string;
+  status: string;
+  current_show_name?: string;
+  shows: ShowSummary[];
+}
+
+export interface ShowEpisode {
+  episode_number: number;
+  station_id: string;
+  station_name: string;
+  show_key: string;
+  show_id?: string;
+  show_name: string;
+  date: string;
+  started_at_utc: string;
+  ended_at_utc: string;
+  duration_sec: number;
+  size_bytes: number;
+  chunk_count: number;
+  transcribed_chunks: number;
+  transcript_status: 'done' | 'partial' | 'pending';
+  preview_text?: string;
+}
+
+export interface ShowsCatalogResponse {
+  timezone: string;
+  now_utc: string;
+  stations: ShowStationRow[];
+  recent_episodes: ShowEpisode[];
+}
+
+export interface ShowDetailResponse {
+  timezone: string;
+  show: ShowSummary;
+  total_episodes: number;
+  episodes: ShowEpisode[];
+}

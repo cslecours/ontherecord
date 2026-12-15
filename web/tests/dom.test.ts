@@ -20,8 +20,8 @@ describe('esc', () => {
 describe('sanitizeHeadline', () => {
   it('preserves balanced <mark> tags while escaping other HTML', () => {
     assert.equal(
-      sanitizeHeadline('Bonjour <mark>Montréal</mark> & <script>evil()</script>'),
-      'Bonjour <mark>Montréal</mark> &amp; &lt;script&gt;evil()&lt;/script&gt;',
+      sanitizeHeadline('Hello <mark>Café</mark> & <script>evil()</script>'),
+      'Hello <mark>Café</mark> &amp; &lt;script&gt;evil()&lt;/script&gt;',
     );
   });
 

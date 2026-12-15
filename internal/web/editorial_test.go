@@ -30,8 +30,8 @@ func TestSavedClipsCRUDAndAudioAndFIFOPinning(t *testing.T) {
 	seedChunk(t, backend, st, stagingDir, "chunk-2", "morning", "Morning Show", t2, 15*time.Minute, bytes.Repeat([]byte("b"), 1000))
 
 	if err := st.SaveTranscript(context.Background(), "chunk-1", "w1", 1.0, []store.TranscriptSegment{
-		{StartedAtUTC: t1.Add(10 * time.Second), EndedAtUTC: t1.Add(20 * time.Second), Text: "Bonjour tout le monde."},
-		{StartedAtUTC: t1.Add(25 * time.Second), EndedAtUTC: t1.Add(40 * time.Second), Text: "Hydro-Québec annonce un nouveau projet."},
+		{StartedAtUTC: t1.Add(10 * time.Second), EndedAtUTC: t1.Add(20 * time.Second), Text: "Good morning everyone."},
+		{StartedAtUTC: t1.Add(25 * time.Second), EndedAtUTC: t1.Add(40 * time.Second), Text: "Acme-Grid announces a new project."},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -41,9 +41,9 @@ func TestSavedClipsCRUDAndAudioAndFIFOPinning(t *testing.T) {
 		"station_id": "station-alpha",
 		"started_at_utc": "2026-06-10T11:00:20Z",
 		"ended_at_utc": "2026-06-10T11:00:45Z",
-		"title": "Annonce Hydro",
-		"notes": "À vérifier",
-		"tags": ["Énergie", "hydro", "HYDRO"]
+		"title": "Grid Announcement",
+		"notes": "To verify",
+		"tags": ["Energy", "grid", "GRID"]
 	}`
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/clips", strings.NewReader(createBody)))
@@ -61,7 +61,7 @@ func TestSavedClipsCRUDAndAudioAndFIFOPinning(t *testing.T) {
 	if created.Clip.ShowName != "Morning Show" {
 		t.Fatalf("expected auto-captured show name 'Morning Show', got %q", created.Clip.ShowName)
 	}
-	if !strings.Contains(created.Clip.TranscriptExcerpt, "Hydro-Québec") {
+	if !strings.Contains(created.Clip.TranscriptExcerpt, "Acme-Grid") {
 		t.Fatalf("expected auto-captured transcript excerpt, got %q", created.Clip.TranscriptExcerpt)
 	}
 	if len(created.Clip.Tags) != 2 {
@@ -88,7 +88,7 @@ func TestSavedClipsCRUDAndAudioAndFIFOPinning(t *testing.T) {
 
 	// 3. List clips with tag & query filters
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/clips?tag=energie&q=annonce", nil))
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/clips?tag=energy&q=announcement", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/clips expected 200, got %d", rec.Code)
 	}
@@ -209,15 +209,15 @@ func TestRichSearchTotalContextAndBuckets(t *testing.T) {
 
 	if err := st.SaveTranscript(context.Background(), "ch-a", "w1", 1.0, []store.TranscriptSegment{
 		{StartedAtUTC: t1.Add(10 * time.Second), EndedAtUTC: t1.Add(15 * time.Second), Text: "Intro context before."},
-		{StartedAtUTC: t1.Add(16 * time.Second), EndedAtUTC: t1.Add(22 * time.Second), Text: "Le transport collectif à Montréal."},
+		{StartedAtUTC: t1.Add(16 * time.Second), EndedAtUTC: t1.Add(22 * time.Second), Text: "Public transport updates in Riverdale."},
 		{StartedAtUTC: t1.Add(23 * time.Second), EndedAtUTC: t1.Add(29 * time.Second), Text: "Followup context after."},
 		// Far away (> 5 min): should NOT be attached as next context for first match, nor prev for next match.
-		{StartedAtUTC: t1.Add(10 * time.Minute), EndedAtUTC: t1.Add(10*time.Minute + 5*time.Second), Text: "Un autre segment sur le transport."},
+		{StartedAtUTC: t1.Add(10 * time.Minute), EndedAtUTC: t1.Add(10*time.Minute + 5*time.Second), Text: "Another segment about transport."},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.SaveTranscript(context.Background(), "ch-b", "w1", 1.0, []store.TranscriptSegment{
-		{StartedAtUTC: t2.Add(5 * time.Second), EndedAtUTC: t2.Add(10 * time.Second), Text: "Débat sur le transport régional."},
+		{StartedAtUTC: t2.Add(5 * time.Second), EndedAtUTC: t2.Add(10 * time.Second), Text: "Debate on regional transport."},
 	}); err != nil {
 		t.Fatal(err)
 	}
