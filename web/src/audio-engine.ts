@@ -351,6 +351,28 @@ export class AudioDvrEngine extends EventTarget {
     this.setNotice('Previewing clip selection…');
   }
 
+  /**
+   * Synchronously primes the active HTMLAudioElement inside a user click gesture so
+   * subsequent async audio.play() calls (after fetchTimeline / loadedmetadata) are
+   * never blocked by browser autoplay policies.
+   */
+  public unlock(): void {
+    const a = this.active;
+    if (!a.paused) return;
+    if (!a.getAttribute('src')) {
+      // Minimal valid silent WAV (44 bytes) to unlock the element without network I/O.
+      a.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+    }
+    const p = a.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        if (this.currentIdx < 0) {
+          a.pause();
+        }
+      }).catch(() => {});
+    }
+  }
+
   public seek(targetMs: number, autoplay: boolean): void {
     if (this.mode === 'live') {
       this.clearLiveReconnect();
@@ -382,28 +404,40 @@ export class AudioDvrEngine extends EventTarget {
     if (sameChunk && audio.readyState >= 1) {
       audio.currentTime = offsetSec;
       audio.playbackRate = this.playbackRate;
-      if (autoplay) void audio.play().catch(() => {});
+      if (autoplay) {
+        void audio.play().catch((err) => {
+          if ((err as DOMException)?.name === 'NotAllowedError') {
+            this.notice = 'Playback blocked by browser — click Play in the dock.';
+            this.emitChange();
+          }
+        });
+      }
     } else {
       audio.pause();
       audio.src = chunk.audio_url;
       audio.playbackRate = this.playbackRate;
       const ac = new AbortController();
       this.seekAC = ac;
-      audio.addEventListener(
-        'loadedmetadata',
-        () => {
-          if (ac.signal.aborted) return;
-          this.seekAC = null;
-          try {
-            audio.currentTime = offsetSec;
-          } catch {
-            // ignore
-          }
-          audio.playbackRate = this.playbackRate;
-          if (autoplay) void audio.play().catch(() => {});
-        },
-        { once: true, signal: ac.signal },
-      );
+      const startAtOffset = () => {
+        if (ac.signal.aborted) return;
+        this.seekAC = null;
+        try {
+          audio.currentTime = offsetSec;
+        } catch {
+          // ignore
+        }
+        audio.playbackRate = this.playbackRate;
+        if (autoplay) {
+          void audio.play().catch((err) => {
+            if ((err as DOMException)?.name === 'AbortError') return;
+            if ((err as DOMException)?.name === 'NotAllowedError') {
+              this.notice = 'Playback blocked by browser — click Play in the dock.';
+              this.emitChange();
+            }
+          });
+        }
+      };
+      audio.addEventListener('loadedmetadata', startAtOffset, { once: true, signal: ac.signal });
       audio.load();
     }
 

@@ -234,6 +234,11 @@ export class PlayerController extends EventTarget {
     this.emitState();
   }
 
+  /** Must be called synchronously inside a click handler before async loads. */
+  public unlockAudio(): void {
+    this.engine.unlock();
+  }
+
   public async openFromRouteSearch(search: string): Promise<void> {
     const q = new URLSearchParams(search);
     const station = q.get('station') || undefined;

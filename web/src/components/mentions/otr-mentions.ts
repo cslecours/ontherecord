@@ -20,6 +20,7 @@ import { formatClock, formatDateISO } from '../../lib/format';
 import { bindHelpPopovers } from '../../lib/help-popover';
 import { isAbortError } from '../../lib/http';
 import { queryCache, queryKeys } from '../../lib/query';
+import { playerController } from '../../player-controller';
 import { createSheet, sharedStyles } from '../../shared-styles';
 import { highlightText } from '../../transcript-layout';
 import { sharedResultStyles } from '../shared/shared-result-styles';
@@ -215,7 +216,8 @@ export class OtrMentions extends OtrElement {
           date: dateStr,
           at: new Date(jumpMs).toISOString(),
         });
-        navigateTo(this, `/listen?${params.toString()}`);
+        playerController.unlockAudio();
+        void playerController.openFromRouteSearch(params.toString());
         return;
       }
 

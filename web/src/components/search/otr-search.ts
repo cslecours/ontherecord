@@ -13,7 +13,7 @@ import {
   type Speaker,
   type StationView,
 } from '../../api';
-import { navigateTo, sanitizeHeadline } from '../../dom';
+import { sanitizeHeadline } from '../../dom';
 import { iconHelp, iconPlay, iconQuote, iconSearch } from '../../icons';
 import { computeDatePreset, type DatePreset, detectDatePreset } from '../../lib/editorial';
 import { OtrElement } from '../../lib/element';
@@ -234,7 +234,8 @@ export class OtrSearch extends OtrElement {
         if (this.lastQuery) {
           params.set('q', this.lastQuery);
         }
-        navigateTo(this, `/listen?${params.toString()}`);
+        playerController.unlockAudio();
+        void playerController.openFromRouteSearch(params.toString());
         return;
       }
 

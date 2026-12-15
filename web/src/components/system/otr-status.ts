@@ -7,6 +7,7 @@ import { formatBytes, formatDateTimeShort, formatHumanDuration } from '../../lib
 import { bindHelpPopovers } from '../../lib/help-popover';
 import { isAbortError } from '../../lib/http';
 import { queryCache, queryKeys } from '../../lib/query';
+import { playerController } from '../../player-controller';
 
 export class OtrStatus extends OtrElement {
   private stopPoll: (() => void) | null = null;
@@ -25,7 +26,10 @@ export class OtrStatus extends OtrElement {
 
       const liveBtn = target.closest<HTMLButtonElement>('[data-live]');
       if (liveBtn) {
-        navigateTo(this, `/listen?station=${encodeURIComponent(liveBtn.dataset.live!)}&live=1`);
+        playerController.unlockAudio();
+        void playerController.openFromRouteSearch(
+          `station=${encodeURIComponent(liveBtn.dataset.live!)}&live=1`,
+        );
         return;
       }
 

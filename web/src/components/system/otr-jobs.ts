@@ -22,6 +22,7 @@ import {
 } from '../../lib/format';
 import { isAbortError } from '../../lib/http';
 import { queryCache, queryKeys } from '../../lib/query';
+import { playerController } from '../../player-controller';
 import { createSheet, sharedStyles } from '../../shared-styles';
 import jobsCSS from './otr-jobs.css?inline';
 
@@ -88,7 +89,8 @@ export class OtrJobs extends OtrElement {
         const tz = this.data?.timezone || 'UTC';
         const dateStr = formatDateISO(Date.parse(at), tz);
         const params = new URLSearchParams({ station: st, date: dateStr, at });
-        navigateTo(this, `/listen?${params.toString()}`);
+        playerController.unlockAudio();
+        void playerController.openFromRouteSearch(params.toString());
         return;
       }
 
