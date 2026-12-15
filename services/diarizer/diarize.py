@@ -1,16 +1,18 @@
 """
-Pure-ONNX speaker diarization and voiceprint extraction using sherpa-onnx (zero PyTorch).
+Fast pure-ONNX speaker diarization & voiceprint extraction using sherpa-onnx (zero PyTorch).
 
-Models (auto-downloaded once into MODELS_DIR/diarization/):
-  - Segmentation: sherpa-onnx-pyannote-segmentation-3-0 (model.int8.onnx, ~1.5 MB)
-  - Voiceprint:   wespeaker_en_voxceleb_resnet34_LM.onnx (256-dim L2 embedding, ~26 MB)
+Uses existing Whisper transcript segment boundaries directly — skipping Pyannote sliding
+segmentation — and runs WeSpeaker ResNet34-LM once per spoken segment, followed by
+duration-weighted cosine agglomerative clustering in NumPy.
+
+Model (auto-downloaded once into MODELS_DIR/diarization/):
+  - wespeaker_en_voxceleb_resnet34_LM.onnx (256-dim L2 embedding, ~26 MB)
 """
 
 from __future__ import annotations
 
 import logging
 import os
-import tarfile
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,28 +23,11 @@ import numpy as np
 log = logging.getLogger("diarizer.models")
 
 SAMPLE_RATE = 16000
-DEFAULT_SEG_URL = (
-    "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
-    "speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2"
-)
 DEFAULT_EMB_URL = (
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
     "speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx"
 )
 DEFAULT_EMB_MODEL_NAME = "wespeaker_en_voxceleb_resnet34_LM"
-
-
-@dataclass(frozen=True)
-class SpeakerTurn:
-    """One diarized speaker turn inside a chunk (seconds relative to chunk start)."""
-
-    start: float
-    end: float
-    speaker: str
-
-    @property
-    def duration(self) -> float:
-        return max(0.0, self.end - self.start)
 
 
 @dataclass(frozen=True)
@@ -59,8 +44,8 @@ class DiarizationResult:
     """Full per-chunk diarization output."""
 
     embedding_model: str
-    turns: List[SpeakerTurn] = field(default_factory=list)
     speakers: List[LocalSpeakerProfile] = field(default_factory=list)
+    assignments: List[Dict[str, object]] = field(default_factory=list)
 
 
 def l2_normalize(vec: np.ndarray) -> Optional[np.ndarray]:
@@ -98,91 +83,127 @@ def weighted_average_embeddings(
     return [round(float(x), 6) for x in mean.tolist()]
 
 
-def assign_speakers_to_segments(
+def cluster_segment_embeddings(
     segments: Sequence[Dict[str, float]],
-    turns: Sequence[SpeakerTurn],
-    min_overlap_sec: float = 0.25,
-    min_overlap_ratio: float = 0.25,
-) -> List[Dict[str, object]]:
-    """Map each transcript segment {id, start_sec, end_sec} to the best overlapping local speaker."""
-    assignments: List[Dict[str, object]] = []
-    if not segments or not turns:
-        return assignments
+    seg_embeddings: Dict[int, np.ndarray],
+    similarity_threshold: float = 0.62,
+    max_inherit_gap_sec: float = 1.5,
+) -> Tuple[List[LocalSpeakerProfile], List[Dict[str, object]]]:
+    """
+    Cluster segment embeddings via duration-weighted cosine agglomerative clustering,
+    then assign short unembedded segments (<0.8s) to their nearest adjacent cluster.
+    """
+    if not segments or not seg_embeddings:
+        return [], []
 
-    for seg in segments:
+    # Build initial single-segment clusters for every embedded segment.
+    clusters: List[Dict[str, object]] = []
+    for idx, seg in enumerate(segments):
         seg_id = int(seg["id"])
+        emb = seg_embeddings.get(seg_id)
+        if emb is None:
+            continue
+        v = l2_normalize(emb)
+        if v is None:
+            continue
+        dur = max(0.1, float(seg.get("end_sec", 0.0)) - float(seg.get("start_sec", 0.0)))
+        clusters.append(
+            {
+                "seg_indices": [idx],
+                "seg_ids": [seg_id],
+                "vecs": [v],
+                "weights": [dur],
+                "centroid": v.copy(),
+                "speech_sec": dur,
+            }
+        )
+
+    if not clusters:
+        return [], []
+
+    # Agglomerative merge: always merge the highest-similarity pair >= threshold.
+    while len(clusters) > 1:
+        mat = np.stack([c["centroid"] for c in clusters], axis=0)  # type: ignore[arg-type]
+        sim = mat @ mat.T
+        np.fill_diagonal(sim, -2.0)
+        flat_idx = int(np.argmax(sim))
+        n = len(clusters)
+        i, j = divmod(flat_idx, n)
+        best_sim = float(sim[i, j])
+        if best_sim < similarity_threshold:
+            break
+        if i > j:
+            i, j = j, i
+        ci = clusters[i]
+        cj = clusters.pop(j)
+        ci["seg_indices"].extend(cj["seg_indices"])  # type: ignore[attr-defined]
+        ci["seg_ids"].extend(cj["seg_ids"])  # type: ignore[attr-defined]
+        ci["vecs"].extend(cj["vecs"])  # type: ignore[attr-defined]
+        ci["weights"].extend(cj["weights"])  # type: ignore[attr-defined]
+        ci["speech_sec"] = float(ci["speech_sec"]) + float(cj["speech_sec"])  # type: ignore[arg-type]
+        avg = weighted_average_embeddings(ci["vecs"], ci["weights"])  # type: ignore[arg-type]
+        if avg is not None:
+            ci["centroid"] = np.asarray(avg, dtype=np.float32)
+
+    # Sort clusters by total speech duration descending for stable SPK_0, SPK_1... IDs.
+    clusters.sort(key=lambda c: float(c["speech_sec"]), reverse=True)  # type: ignore[arg-type]
+
+    assigned_by_idx: Dict[int, str] = {}
+    profiles: List[LocalSpeakerProfile] = []
+    for spk_num, c in enumerate(clusters):
+        local_id = f"SPK_{spk_num}"
+        vecs: List[np.ndarray] = c["vecs"]  # type: ignore[assignment]
+        weights: List[float] = c["weights"]  # type: ignore[assignment]
+        # Prefer cleaner segments (>= 1.5s) for the final voiceprint when available.
+        clean_pairs = [(v, w) for v, w in zip(vecs, weights) if w >= 1.5]
+        if clean_pairs:
+            c_vecs, c_weights = zip(*clean_pairs)
+            final_emb = weighted_average_embeddings(c_vecs, c_weights)
+        else:
+            final_emb = weighted_average_embeddings(vecs, weights)
+        if final_emb is None:
+            continue
+        profiles.append(
+            LocalSpeakerProfile(
+                local_id=local_id,
+                speech_sec=round(float(c["speech_sec"]), 2),  # type: ignore[arg-type]
+                embedding=final_emb,
+            )
+        )
+        for seg_idx in c["seg_indices"]:  # type: ignore[attr-defined]
+            assigned_by_idx[int(seg_idx)] = local_id
+
+    # Inherit speaker for short unembedded segments (<0.8s) from closest adjacent assigned segment.
+    for idx, seg in enumerate(segments):
+        if idx in assigned_by_idx:
+            continue
         s0 = float(seg.get("start_sec", 0.0))
         s1 = float(seg.get("end_sec", s0))
-        seg_dur = max(0.0, s1 - s0)
+        best_spk: Optional[str] = None
+        best_gap = max_inherit_gap_sec + 1e-6
 
-        overlap_by_spk: Dict[str, float] = {}
-        for turn in turns:
-            if turn.end <= s0 or turn.start >= s1:
-                continue
-            ov = min(s1, turn.end) - max(s0, turn.start)
-            if ov > 0.0:
-                overlap_by_spk[turn.speaker] = overlap_by_spk.get(turn.speaker, 0.0) + ov
+        if idx > 0 and (idx - 1) in assigned_by_idx:
+            prev_end = float(segments[idx - 1].get("end_sec", 0.0))
+            gap = max(0.0, s0 - prev_end)
+            if gap < best_gap:
+                best_gap = gap
+                best_spk = assigned_by_idx[idx - 1]
+        if idx + 1 < len(segments) and (idx + 1) in assigned_by_idx:
+            next_start = float(segments[idx + 1].get("start_sec", 0.0))
+            gap = max(0.0, next_start - s1)
+            if gap < best_gap:
+                best_gap = gap
+                best_spk = assigned_by_idx[idx + 1]
+        if best_spk is not None:
+            assigned_by_idx[idx] = best_spk
 
-        if not overlap_by_spk:
-            continue
+    assignments: List[Dict[str, object]] = []
+    for idx, seg in enumerate(segments):
+        spk = assigned_by_idx.get(idx)
+        if spk:
+            assignments.append({"segment_id": int(seg["id"]), "local_speaker": spk})
 
-        best_spk, best_ov = max(overlap_by_spk.items(), key=lambda kv: kv[1])
-        ratio = (best_ov / seg_dur) if seg_dur > 0 else 1.0
-        if best_ov >= min_overlap_sec or ratio >= min_overlap_ratio:
-            assignments.append({"segment_id": seg_id, "local_speaker": best_spk})
-
-    return assignments
-
-
-def select_clean_spans(
-    turns: Sequence[SpeakerTurn],
-    target_speaker: str,
-    min_span_sec: float = 1.5,
-    max_total_sec: float = 25.0,
-) -> List[Tuple[float, float]]:
-    """Select clean, non-overlapping spans for a single local speaker to build a stable voiceprint."""
-    own_turns = sorted(
-        (t for t in turns if t.speaker == target_speaker and t.duration > 0.0),
-        key=lambda t: t.start,
-    )
-    other_turns = [t for t in turns if t.speaker != target_speaker and t.duration > 0.0]
-
-    clean: List[Tuple[float, float]] = []
-    for t in own_turns:
-        pieces: List[Tuple[float, float]] = [(t.start, t.end)]
-        for ot in other_turns:
-            if ot.end <= t.start or ot.start >= t.end:
-                continue
-            next_pieces: List[Tuple[float, float]] = []
-            for p0, p1 in pieces:
-                if ot.end <= p0 or ot.start >= p1:
-                    next_pieces.append((p0, p1))
-                else:
-                    if ot.start > p0:
-                        next_pieces.append((p0, ot.start))
-                    if ot.end < p1:
-                        next_pieces.append((ot.end, p1))
-            pieces = next_pieces
-        for p0, p1 in pieces:
-            if (p1 - p0) >= min_span_sec:
-                clean.append((p0, p1))
-
-    # Fallback: if speaker was mostly overlapping or short, use their longest raw turns >= 0.8s.
-    if not clean:
-        clean = [(t.start, t.end) for t in own_turns if t.duration >= 0.8]
-
-    # Prefer longest clean spans first up to max_total_sec.
-    clean.sort(key=lambda sp: sp[1] - sp[0], reverse=True)
-    selected: List[Tuple[float, float]] = []
-    acc = 0.0
-    for s0, s1 in clean:
-        if acc >= max_total_sec:
-            break
-        take = min(s1 - s0, max_total_sec - acc)
-        if take >= 0.8:
-            selected.append((s0, s0 + take))
-            acc += take
-    return selected
+    return profiles, assignments
 
 
 def _download_file(url: str, dest: Path) -> None:
@@ -193,80 +214,36 @@ def _download_file(url: str, dest: Path) -> None:
     tmp.replace(dest)
 
 
-def ensure_diarization_models(models_dir: Path) -> Tuple[Path, Path]:
-    """Ensure Pyannote segmentation and WeSpeaker ONNX models exist locally."""
+def ensure_embedding_model(models_dir: Path) -> Path:
+    """Ensure the WeSpeaker ONNX voiceprint model exists locally."""
     diar_dir = models_dir / "diarization"
     diar_dir.mkdir(parents=True, exist_ok=True)
 
-    seg_override = os.getenv("DIARIZE_SEG_MODEL_PATH", "").strip()
-    if seg_override:
-        seg_path = Path(seg_override)
-    else:
-        seg_dir = diar_dir / "sherpa-onnx-pyannote-segmentation-3-0"
-        seg_int8 = seg_dir / "model.int8.onnx"
-        seg_fp32 = seg_dir / "model.onnx"
-        if seg_int8.exists():
-            seg_path = seg_int8
-        elif seg_fp32.exists():
-            seg_path = seg_fp32
-        else:
-            tar_path = diar_dir / "sherpa-onnx-pyannote-segmentation-3-0.tar.bz2"
-            seg_url = os.getenv("DIARIZE_SEG_MODEL_URL", DEFAULT_SEG_URL).strip()
-            _download_file(seg_url, tar_path)
-            with tarfile.open(tar_path, "r:bz2") as tf:
-                tf.extractall(diar_dir)
-            tar_path.unlink(missing_ok=True)
-            seg_path = seg_int8 if seg_int8.exists() else seg_fp32
-
     emb_override = os.getenv("DIARIZE_EMB_MODEL_PATH", "").strip()
     if emb_override:
-        emb_path = Path(emb_override)
-    else:
-        emb_path = diar_dir / f"{DEFAULT_EMB_MODEL_NAME}.onnx"
-        if not emb_path.exists():
-            emb_url = os.getenv("DIARIZE_EMB_MODEL_URL", DEFAULT_EMB_URL).strip()
-            _download_file(emb_url, emb_path)
+        return Path(emb_override)
 
-    return seg_path, emb_path
+    emb_path = diar_dir / f"{DEFAULT_EMB_MODEL_NAME}.onnx"
+    if not emb_path.exists():
+        emb_url = os.getenv("DIARIZE_EMB_MODEL_URL", DEFAULT_EMB_URL).strip()
+        _download_file(emb_url, emb_path)
+    return emb_path
 
 
 class SpeakerDiarizer:
-    """Wrapper around sherpa-onnx OfflineSpeakerDiarization + SpeakerEmbeddingExtractor."""
+    """Fast segment-direct speaker diarizer using sherpa-onnx SpeakerEmbeddingExtractor."""
 
     def __init__(
         self,
         models_dir: Path,
         num_threads: int = 2,
-        cluster_threshold: float = 0.50,
+        cluster_threshold: float = 0.62,
     ) -> None:
         import sherpa_onnx  # type: ignore[import-not-found]
 
-        self.seg_path, self.emb_path = ensure_diarization_models(models_dir)
+        self.emb_path = ensure_embedding_model(models_dir)
         self.embedding_model = self.emb_path.stem
-
-        diar_cfg = sherpa_onnx.OfflineSpeakerDiarizationConfig(
-            segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
-                pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(
-                    model=str(self.seg_path),
-                ),
-                num_threads=num_threads,
-                provider="cpu",
-            ),
-            embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(
-                model=str(self.emb_path),
-                num_threads=num_threads,
-                provider="cpu",
-            ),
-            clustering=sherpa_onnx.FastClusteringConfig(
-                num_clusters=-1,
-                threshold=cluster_threshold,
-            ),
-            min_duration_on=0.3,
-            min_duration_off=0.4,
-        )
-        if not diar_cfg.validate():
-            raise RuntimeError("Invalid sherpa-onnx OfflineSpeakerDiarizationConfig")
-        self.diarizer = sherpa_onnx.OfflineSpeakerDiarization(diar_cfg)
+        self.cluster_threshold = cluster_threshold
 
         emb_cfg = sherpa_onnx.SpeakerEmbeddingExtractorConfig(
             model=str(self.emb_path),
@@ -278,8 +255,21 @@ class SpeakerDiarizer:
         self.extractor = sherpa_onnx.SpeakerEmbeddingExtractor(emb_cfg)
 
     def _extract_span_embedding(
-        self, samples_f32: np.ndarray, start_sec: float, end_sec: float, sample_rate: int
+        self,
+        samples_f32: np.ndarray,
+        start_sec: float,
+        end_sec: float,
+        sample_rate: int,
+        max_span_sec: float = 10.0,
     ) -> Optional[np.ndarray]:
+        dur = end_sec - start_sec
+        if dur < 0.8:
+            return None
+        if dur > max_span_sec:
+            # Take the center window of long segments to avoid edge speaker bleed & cap CPU cost.
+            mid = (start_sec + end_sec) / 2.0
+            start_sec = mid - max_span_sec / 2.0
+            end_sec = mid + max_span_sec / 2.0
         i0 = max(0, int(round(start_sec * sample_rate)))
         i1 = min(len(samples_f32), int(round(end_sec * sample_rate)))
         if i1 - i0 < int(0.6 * sample_rate):
@@ -291,49 +281,32 @@ class SpeakerDiarizer:
             return None
         return np.asarray(self.extractor.compute(stream), dtype=np.float32)
 
-    def diarize(
-        self, samples_f32: np.ndarray, sample_rate: int = SAMPLE_RATE
+    def diarize_segments(
+        self,
+        samples_f32: np.ndarray,
+        segments: Sequence[Dict[str, float]],
+        sample_rate: int = SAMPLE_RATE,
     ) -> DiarizationResult:
-        if len(samples_f32) < sample_rate:
+        if len(samples_f32) < sample_rate // 2 or not segments:
             return DiarizationResult(embedding_model=self.embedding_model)
 
         audio = np.ascontiguousarray(samples_f32, dtype=np.float32)
-        raw_result = self.diarizer.process(audio).sort_by_start_time()
+        seg_embeddings: Dict[int, np.ndarray] = {}
+        for seg in segments:
+            seg_id = int(seg["id"])
+            s0 = float(seg.get("start_sec", 0.0))
+            s1 = float(seg.get("end_sec", s0))
+            emb = self._extract_span_embedding(audio, s0, s1, sample_rate)
+            if emb is not None:
+                seg_embeddings[seg_id] = emb
 
-        turns: List[SpeakerTurn] = []
-        speech_by_spk: Dict[str, float] = {}
-        for seg in raw_result:
-            spk_id = f"SPK_{seg.speaker}"
-            turn = SpeakerTurn(
-                start=round(float(seg.start), 2),
-                end=round(float(seg.end), 2),
-                speaker=spk_id,
-            )
-            turns.append(turn)
-            speech_by_spk[spk_id] = speech_by_spk.get(spk_id, 0.0) + turn.duration
-
-        profiles: List[LocalSpeakerProfile] = []
-        for spk_id, total_sec in sorted(speech_by_spk.items()):
-            spans = select_clean_spans(turns, spk_id)
-            embs: List[np.ndarray] = []
-            weights: List[float] = []
-            for s0, s1 in spans:
-                emb = self._extract_span_embedding(audio, s0, s1, sample_rate)
-                if emb is not None:
-                    embs.append(emb)
-                    weights.append(s1 - s0)
-            avg_emb = weighted_average_embeddings(embs, weights)
-            if avg_emb is not None:
-                profiles.append(
-                    LocalSpeakerProfile(
-                        local_id=spk_id,
-                        speech_sec=round(total_sec, 2),
-                        embedding=avg_emb,
-                    )
-                )
-
+        profiles, assignments = cluster_segment_embeddings(
+            segments,
+            seg_embeddings,
+            similarity_threshold=self.cluster_threshold,
+        )
         return DiarizationResult(
             embedding_model=self.embedding_model,
-            turns=turns,
             speakers=profiles,
+            assignments=assignments,
         )

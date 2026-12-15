@@ -15,6 +15,7 @@ import os
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -26,7 +27,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import requests
 
-from diarize import SAMPLE_RATE, SpeakerDiarizer, assign_speakers_to_segments
+from diarize import SAMPLE_RATE, SpeakerDiarizer
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -37,20 +38,23 @@ log = logging.getLogger("diarizer")
 
 class DiarizerConfig:
     def __init__(self) -> None:
+        is_mac = sys.platform == "darwin"
         self.api_url = os.getenv("ONTHERECORD_API_URL", "http://ontherecord:8080").rstrip("/")
         self.token = os.getenv("WORKER_TOKEN", "").strip()
         self.worker_id = os.getenv("WORKER_ID", "").strip() or f"{socket.gethostname()}-diarizer"
-        self.models_dir = Path(os.path.expanduser(os.getenv("MODELS_DIR", "/models")))
+        default_models_dir = "~/.cache/ontherecord-models" if is_mac else "/models"
+        self.models_dir = Path(os.path.expanduser(os.getenv("MODELS_DIR", default_models_dir)))
         audio_dir_raw = os.getenv("AUDIO_DIR", "").strip()
         self.audio_dir: Optional[Path] = (
             Path(os.path.expanduser(audio_dir_raw)) if audio_dir_raw else None
         )
-        self.poll_sec = max(2.0, float(os.getenv("POLL_INTERVAL_SEC", "10")))
+        self.poll_sec = max(2.0, float(os.getenv("POLL_INTERVAL_SEC", "5" if is_mac else "10")))
         self.ping_interval_sec = max(10.0, float(os.getenv("PING_INTERVAL_SEC", "60")))
         self.lease_minutes = max(5, int(os.getenv("LEASE_MINUTES", "20")))
-        self.threads = max(1, int(os.getenv("DIARIZE_THREADS", "2")))
-        self.cluster_threshold = float(os.getenv("DIARIZE_CLUSTER_THRESHOLD", "0.50"))
-        self.max_load_avg = float(os.getenv("MAX_LOAD_AVG", "2.5"))
+        self.threads = max(1, int(os.getenv("DIARIZE_THREADS", "4" if is_mac else "2")))
+        self.cluster_threshold = float(os.getenv("DIARIZE_CLUSTER_THRESHOLD", "0.62"))
+        self.max_load_avg = float(os.getenv("MAX_LOAD_AVG", "0" if is_mac else "2.5"))
+        self.drain_only = os.getenv("DRAIN_ONLY", "false").lower() in ("1", "true", "yes")
         self.blackout_windows = os.getenv("BLACKOUT_WINDOWS", "").strip()
         self.timezone = os.getenv("TZ", "UTC").strip() or "UTC"
 
@@ -154,6 +158,7 @@ class DiarizerWorker:
             "state": state,
             "state_detail": detail,
             "current_chunk_id": current_chunk_id,
+            "drain_only": self.cfg.drain_only,
         }
         if host_load is not None:
             payload["host_load"] = host_load
@@ -234,14 +239,30 @@ class DiarizerWorker:
             len(segments),
         )
         t0 = time.monotonic()
+        hb_done = threading.Event()
+        hb_interval = min(45.0, self.cfg.ping_interval_sec)
+
+        def heartbeat_loop() -> None:
+            while not hb_done.wait(hb_interval):
+                if self.stop_event.is_set():
+                    break
+                elapsed_s = int(time.monotonic() - t0)
+                self.ping_presence(
+                    "working",
+                    detail=f"diarizing ({elapsed_s}s)",
+                    current_chunk_id=chunk_id,
+                    force=True,
+                )
+
+        threading.Thread(target=heartbeat_loop, daemon=True).start()
 
         try:
             with tempfile.TemporaryDirectory(prefix="otr-diar-") as tmp:
                 audio_file = self.resolve_chunk_file(chunk, Path(tmp) / "chunk.ogg")
                 samples = decode_audio_to_f32(audio_file)
 
-            result = self.diarizer.diarize(samples, SAMPLE_RATE)
-            assignments = assign_speakers_to_segments(segments, result.turns)
+            result = self.diarizer.diarize_segments(samples, segments, SAMPLE_RATE)
+            assignments = result.assignments
             elapsed = time.monotonic() - t0
 
             payload = {
@@ -265,14 +286,14 @@ class DiarizerWorker:
             )
             resp.raise_for_status()
             log.info(
-                "Completed diarization chunk=%s station=%s speakers=%d turns=%d assigned=%d/%d wall=%.1fs",
+                "Completed diarization chunk=%s station=%s speakers=%d assigned=%d/%d wall=%.1fs (%.2fx RT)",
                 chunk_id,
                 station_id,
                 len(result.speakers),
-                len(result.turns),
                 len(assignments),
                 len(segments),
                 elapsed,
+                float(chunk.get("duration_sec", 0.0)) / max(elapsed, 0.01),
             )
         except Exception as exc:
             log.error("Diarization failed chunk=%s: %s", chunk_id, exc)
@@ -288,6 +309,8 @@ class DiarizerWorker:
                 )
             except Exception as report_exc:
                 log.warning("Could not report diarization failure for %s: %s", chunk_id, report_exc)
+        finally:
+            hb_done.set()
 
     def run(self) -> None:
         self.ping_presence("starting", detail="loading sherpa-onnx diarizer", force=True)
@@ -322,6 +345,9 @@ class DiarizerWorker:
                     self.stop_event.wait(self.cfg.poll_sec)
                     continue
                 if job is None:
+                    if self.cfg.drain_only:
+                        log.info("Queue drained (DRAIN_ONLY=true); exiting cleanly")
+                        break
                     self.ping_presence("idle")
                     self.stop_event.wait(self.cfg.poll_sec)
                     continue
