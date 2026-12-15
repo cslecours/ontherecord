@@ -26,11 +26,17 @@ type jobStationSummary struct {
 	Segments        int64   `json:"segments"`
 }
 
+type speakersJobsStatus struct {
+	Enabled bool               `json:"enabled"`
+	Stats   store.SpeakerStats `json:"stats"`
+}
+
 type jobsResponse struct {
 	Timezone   string                   `json:"timezone"`
 	NowUTC     time.Time                `json:"now_utc"`
 	Summary    store.TranscriptionStats `json:"summary"`
 	Embeddings *otrembed.Status         `json:"embeddings,omitempty"`
+	Speakers   *speakersJobsStatus      `json:"speakers,omitempty"`
 	Workers    []store.WorkerNode       `json:"workers"`
 	Active     []store.TranscriptionJob `json:"active"`
 	ByStation  []jobStationSummary      `json:"by_station"`
@@ -148,12 +154,21 @@ func (s *Server) handleAPIJobs(w http.ResponseWriter, r *http.Request) {
 		embStatus = &st
 	}
 
+	var spkStatus *speakersJobsStatus
+	if spkStats, spkErr := s.store.SpeakerStats(ctx); spkErr == nil {
+		spkStatus = &speakersJobsStatus{
+			Enabled: s.cfg.Speakers.IsEnabled(),
+			Stats:   spkStats,
+		}
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(jobsResponse{
 		Timezone:   s.cfg.Timezone,
 		NowUTC:     time.Now().UTC(),
 		Summary:    summary,
 		Embeddings: embStatus,
+		Speakers:   spkStatus,
 		Workers:    workers,
 		Active:     active,
 		ByStation:  byStation,

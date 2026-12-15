@@ -6,6 +6,8 @@ import {
   type JobsResponse,
   retryFailedJobs,
   retryJob,
+  type SpeakerStatsResponse,
+  triggerSpeakerBackfill,
   type WorkerNode,
 } from '../../api';
 import { navigateTo } from '../../dom';
@@ -335,6 +337,7 @@ export class OtrJobs extends OtrElement {
         </section>
 
         ${d.embeddings ? this.renderEmbeddingsCard(d.embeddings, tz) : null}
+        ${d.speakers ? this.renderSpeakersCard(d.speakers) : null}
 
         <section class="card">
           <div class="head-row">
@@ -623,6 +626,102 @@ export class OtrJobs extends OtrElement {
                   ? html`<div class="toast err" style="margin-top:0.55rem;" role="status" aria-live="polite">${emb.last_error}</div>`
                   : null
               }
+            `
+        }
+      </section>
+    `;
+  }
+
+  private renderSpeakersCard(spk: SpeakerStatsResponse): TemplateResult {
+    const st = spk.stats;
+    const totalChunks = st.diarized_chunks + st.pending_chunks + st.failed_chunks;
+    const pct = totalChunks > 0 ? Math.min(100, (st.diarized_chunks / totalChunks) * 100) : 0;
+
+    const badgeClass = !spk.enabled
+      ? 'idle'
+      : !st.vector_ready
+        ? 'amber'
+        : st.failed_chunks > 0
+          ? 'amber'
+          : st.pending_chunks > 0
+            ? 'blue'
+            : st.diarized_chunks > 0
+              ? 'green'
+              : 'idle';
+    const badgeLabel = !spk.enabled
+      ? 'Disabled'
+      : !st.vector_ready
+        ? 'No pgvector'
+        : st.pending_chunks > 0
+          ? 'Diarizing'
+          : st.failed_chunks > 0
+            ? `${st.failed_chunks} failed`
+            : st.diarized_chunks > 0
+              ? 'Indexed'
+              : 'Idle';
+
+    const onBackfill = async () => {
+      try {
+        const res = await triggerSpeakerBackfill();
+        this.feedback =
+          res.queued > 0
+            ? `Queued ${res.queued.toLocaleString()} chunk${res.queued === 1 ? '' : 's'} for speaker diarization.`
+            : 'No additional undiarized chunks to queue.';
+        this.feedbackErr = false;
+        await this.refresh(true);
+      } catch (err) {
+        this.feedback = err instanceof Error ? err.message : 'Backfill failed';
+        this.feedbackErr = true;
+        this.renderView();
+      }
+    };
+
+    return html`
+      <section class="card">
+        <div class="head-row">
+          <h2>Speaker Index (ONNX Diarizer)</h2>
+          <div class="group">
+            ${
+              spk.enabled && (st.eligible_chunks > 0 || st.failed_chunks > 0)
+                ? html`<button type="button" class="btn sm" @click=${() => void onBackfill()}>
+                    ${st.failed_chunks > 0 ? 'Retry / Backfill' : `Backfill (${st.eligible_chunks.toLocaleString()})`}
+                  </button>`
+                : null
+            }
+            <button
+              type="button"
+              class="btn sm"
+              @click=${() => navigateTo(this, '/speakers')}
+            >
+              Open Speakers
+            </button>
+            <span class=${`badge ${badgeClass}`}>${badgeLabel}</span>
+          </div>
+        </div>
+
+        ${
+          !spk.enabled
+            ? html`<p class="meta" style="margin:0;">Speaker diarization queueing is disabled in configuration.</p>`
+            : html`
+              <div class="stats-grid">
+                <div>
+                  <div class="val green"><span>${st.diarized_chunks.toLocaleString()}</span> <span class="meta">/ ${totalChunks.toLocaleString()}</span></div>
+                  <div class="lbl">Chunks diarized (${pct.toFixed(1)}%)</div>
+                </div>
+                <div>
+                  <div class=${`val ${st.pending_chunks > 0 ? 'blue' : 'green'}`}>${st.pending_chunks.toLocaleString()}</div>
+                  <div class="lbl">Pending chunks</div>
+                </div>
+                <div>
+                  <div class="val">${st.total_speakers.toLocaleString()} <span class="meta">(${st.named_speakers.toLocaleString()} named)</span></div>
+                  <div class="lbl">Indexed speakers</div>
+                </div>
+                <div>
+                  <div class=${`val ${st.failed_chunks > 0 ? 'amber' : ''}`}>${st.failed_chunks.toLocaleString()}</div>
+                  <div class="lbl">Failed chunks</div>
+                </div>
+              </div>
+              <div class="bar"><div class=${`fill ${st.failed_chunks > 0 ? 'amber' : 'green'}`} style=${`width:${pct.toFixed(1)}%`}></div></div>
             `
         }
       </section>

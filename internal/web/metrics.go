@@ -164,6 +164,20 @@ func writeStoreMetrics(ctx context.Context, buf *bytes.Buffer, cfg *config.Confi
 		fmt.Fprintf(buf, "ontherecord_transcription_segments_total %d\n", ts.Segments)
 	}
 
+	if spk, err := st.SpeakerStats(ctx); err == nil {
+		writeMetricHeader(buf, "ontherecord_speakers_total", "Total voice-indexed speaker profiles.", "gauge")
+		fmt.Fprintf(buf, "ontherecord_speakers_total %d\n", spk.TotalSpeakers)
+
+		writeMetricHeader(buf, "ontherecord_speakers_named", "Voice-indexed speaker profiles with a human-assigned name.", "gauge")
+		fmt.Fprintf(buf, "ontherecord_speakers_named %d\n", spk.NamedSpeakers)
+
+		writeMetricHeader(buf, "ontherecord_speaker_chunks", "Count of transcribed chunks by speaker diarization status.", "gauge")
+		fmt.Fprintf(buf, "ontherecord_speaker_chunks{status=\"done\"} %d\n", spk.DiarizedChunks)
+		fmt.Fprintf(buf, "ontherecord_speaker_chunks{status=\"pending\"} %d\n", spk.PendingChunks)
+		fmt.Fprintf(buf, "ontherecord_speaker_chunks{status=\"eligible\"} %d\n", spk.EligibleChunks)
+		fmt.Fprintf(buf, "ontherecord_speaker_chunks{status=\"failed\"} %d\n", spk.FailedChunks)
+	}
+
 	if workers, err := st.ListWorkers(ctx); err == nil && len(workers) > 0 {
 		sort.Slice(workers, func(i, j int) bool {
 			return workers[i].WorkerID < workers[j].WorkerID

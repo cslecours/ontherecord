@@ -46,6 +46,7 @@ class DiarizerConfig:
             Path(os.path.expanduser(audio_dir_raw)) if audio_dir_raw else None
         )
         self.poll_sec = max(2.0, float(os.getenv("POLL_INTERVAL_SEC", "10")))
+        self.ping_interval_sec = max(10.0, float(os.getenv("PING_INTERVAL_SEC", "60")))
         self.lease_minutes = max(5, int(os.getenv("LEASE_MINUTES", "20")))
         self.threads = max(1, int(os.getenv("DIARIZE_THREADS", "2")))
         self.cluster_threshold = float(os.getenv("DIARIZE_CLUSTER_THRESHOLD", "0.50"))
@@ -125,6 +126,48 @@ class DiarizerWorker:
         if cfg.token:
             self.session.headers["Authorization"] = f"Bearer {cfg.token}"
         self.diarizer: Optional[SpeakerDiarizer] = None
+        self._last_ping_mono = 0.0
+        self._last_ping_key: Tuple[str, str, str] = ("", "", "")
+
+    def ping_presence(
+        self,
+        state: str,
+        detail: str = "",
+        current_chunk_id: str = "",
+        force: bool = False,
+    ) -> None:
+        now = time.monotonic()
+        key = (state, detail, current_chunk_id)
+        if not force and key == self._last_ping_key and (now - self._last_ping_mono) < self.cfg.ping_interval_sec:
+            return
+        host_load: Optional[float] = None
+        try:
+            _, load5, _ = os.getloadavg()
+            host_load = round(load5, 2)
+        except (AttributeError, OSError):
+            pass
+        payload: Dict[str, Any] = {
+            "worker_id": self.cfg.worker_id,
+            "backend": "diarizer",
+            "model_id": self.diarizer.embedding_model if self.diarizer else "wespeaker_en_voxceleb_resnet34_LM",
+            "device": f"CPU ({self.cfg.threads}T)",
+            "state": state,
+            "state_detail": detail,
+            "current_chunk_id": current_chunk_id,
+        }
+        if host_load is not None:
+            payload["host_load"] = host_load
+        try:
+            resp = self.session.post(
+                f"{self.cfg.api_url}/api/worker/ping",
+                json=payload,
+                timeout=10,
+            )
+            if resp.ok:
+                self._last_ping_mono = now
+                self._last_ping_key = key
+        except Exception as exc:
+            log.debug("Presence ping failed (state=%s): %s", state, exc)
 
     def init_models(self) -> None:
         try:
@@ -247,7 +290,9 @@ class DiarizerWorker:
                 log.warning("Could not report diarization failure for %s: %s", chunk_id, report_exc)
 
     def run(self) -> None:
+        self.ping_presence("starting", detail="loading sherpa-onnx diarizer", force=True)
         self.init_models()
+        self.ping_presence("idle", force=True)
         log.info(
             "Diarizer %s polling %s (poll=%.1fs max_load=%.2f blackout=%r)",
             self.cfg.worker_id,
@@ -256,24 +301,40 @@ class DiarizerWorker:
             self.cfg.max_load_avg,
             self.cfg.blackout_windows,
         )
-        while not self.stop_event.is_set():
-            if in_blackout_window(self.cfg.blackout_windows, self.cfg.timezone):
-                self.stop_event.wait(self.cfg.poll_sec * 3)
-                continue
-            busy, _ = host_load_too_high(self.cfg.max_load_avg)
-            if busy:
-                self.stop_event.wait(self.cfg.poll_sec * 2)
-                continue
-            try:
-                job = self.claim_job()
-            except Exception as exc:
-                log.warning("Claim error: %s", exc)
-                self.stop_event.wait(self.cfg.poll_sec)
-                continue
-            if job is None:
-                self.stop_event.wait(self.cfg.poll_sec)
-                continue
-            self.process_job(job)
+        try:
+            while not self.stop_event.is_set():
+                if in_blackout_window(self.cfg.blackout_windows, self.cfg.timezone):
+                    self.ping_presence("blackout", detail=self.cfg.blackout_windows)
+                    self.stop_event.wait(self.cfg.poll_sec * 3)
+                    continue
+                busy, load5 = host_load_too_high(self.cfg.max_load_avg)
+                if busy:
+                    self.ping_presence(
+                        "load_throttled",
+                        detail=f"load {load5:.2f} > {self.cfg.max_load_avg:.2f}",
+                    )
+                    self.stop_event.wait(self.cfg.poll_sec * 2)
+                    continue
+                try:
+                    job = self.claim_job()
+                except Exception as exc:
+                    log.warning("Claim error: %s", exc)
+                    self.stop_event.wait(self.cfg.poll_sec)
+                    continue
+                if job is None:
+                    self.ping_presence("idle")
+                    self.stop_event.wait(self.cfg.poll_sec)
+                    continue
+                self.ping_presence(
+                    "working",
+                    detail="diarizing",
+                    current_chunk_id=job["chunk"]["id"],
+                    force=True,
+                )
+                self.process_job(job)
+                self.ping_presence("idle", force=True)
+        finally:
+            self.ping_presence("stopped", detail="shutdown", force=True)
 
 
 def main() -> None:

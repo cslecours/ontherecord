@@ -112,6 +112,7 @@ export interface JobsResponse {
   now_utc: string;
   summary: TranscriptionStats;
   embeddings?: EmbeddingStatus;
+  speakers?: SpeakerStatsResponse;
   workers: WorkerNode[];
   active: TranscriptionJob[];
   by_station: JobStationSummary[];

@@ -229,9 +229,25 @@ func (s *Server) handleWorkerSpeakersClaim(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if job == nil {
+		_ = s.store.UpsertWorkerPresence(r.Context(), store.WorkerNode{
+			WorkerID:      workerID,
+			Backend:       "diarizer",
+			State:         "idle",
+			HostLoad:      -1,
+			LastSeenAtUTC: time.Now().UTC(),
+		}, 0)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	_ = s.store.UpsertWorkerPresence(r.Context(), store.WorkerNode{
+		WorkerID:       workerID,
+		Backend:        "diarizer",
+		State:          "working",
+		StateDetail:    "diarizing",
+		CurrentChunkID: job.Chunk.ID,
+		HostLoad:       -1,
+		LastSeenAtUTC:  time.Now().UTC(),
+	}, 0)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(job)
 }
@@ -275,6 +291,21 @@ func (s *Server) handleWorkerSubmitSpeakers(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "save speakers failed: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	speedRT := 0.0
+	if req.WallSec > 0 {
+		if ch, chErr := s.store.GetChunk(r.Context(), chunkID); chErr == nil && ch.DurationSec > 0 {
+			speedRT = ch.DurationSec / req.WallSec
+		}
+	}
+	_ = s.store.UpsertWorkerPresence(r.Context(), store.WorkerNode{
+		WorkerID:      workerID,
+		Backend:       "diarizer",
+		ModelID:       strings.TrimSpace(req.EmbeddingModel),
+		State:         "idle",
+		HostLoad:      -1,
+		LastSpeedRT:   speedRT,
+		LastSeenAtUTC: time.Now().UTC(),
+	}, 1)
 	s.log.Info("saved chunk speakers",
 		"chunk_id", chunkID,
 		"worker_id", workerID,
@@ -305,5 +336,13 @@ func (s *Server) handleWorkerSpeakersFail(w http.ResponseWriter, r *http.Request
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	_ = s.store.UpsertWorkerPresence(r.Context(), store.WorkerNode{
+		WorkerID:      workerID,
+		Backend:       "diarizer",
+		State:         "idle",
+		StateDetail:   "last diarization failed",
+		HostLoad:      -1,
+		LastSeenAtUTC: time.Now().UTC(),
+	}, 0)
 	w.WriteHeader(http.StatusNoContent)
 }
