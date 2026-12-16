@@ -28,7 +28,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { section: 'clips', path: '/clips', label: 'Clips', group: 'editorial' },
   { section: 'mentions', path: '/mentions', label: 'Mentions', group: 'editorial' },
   { section: 'speakers', path: '/speakers', label: 'Speakers', group: 'editorial' },
-  { section: 'system', path: '/status', label: 'System', group: 'admin' },
+  { section: 'system', path: '/system', label: 'System', group: 'admin' },
   { section: 'settings', path: '/settings', label: 'Settings', group: 'admin' },
   { section: 'help', path: '/help', label: 'Guide', group: 'admin' },
 ] as const;
@@ -39,12 +39,7 @@ export function sectionForPath(pathname: string): NavSection {
   if (pathname.startsWith('/clips')) return 'clips';
   if (pathname.startsWith('/mentions')) return 'mentions';
   if (pathname.startsWith('/speakers')) return 'speakers';
-  if (
-    pathname.startsWith('/status') ||
-    pathname.startsWith('/jobs') ||
-    pathname.startsWith('/chunks') ||
-    pathname.startsWith('/system')
-  ) {
+  if (pathname.startsWith('/system')) {
     return 'system';
   }
   if (pathname.startsWith('/settings')) return 'settings';
@@ -53,8 +48,8 @@ export function sectionForPath(pathname: string): NavSection {
 }
 
 export function systemTabForPath(pathname: string): SystemTab {
-  if (pathname.startsWith('/jobs')) return 'jobs';
-  if (pathname.startsWith('/chunks')) return 'chunks';
+  if (pathname.startsWith('/system/pipelines')) return 'jobs';
+  if (pathname.startsWith('/system/chunks')) return 'chunks';
   return 'status';
 }
 

@@ -144,12 +144,15 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/search", s.handleAPISearch)
 	s.mux.HandleFunc("GET /api/related", s.handleAPIRelated)
 	s.mux.HandleFunc("GET /api/embeddings/status", s.handleAPIEmbeddingStatus)
+	s.mux.HandleFunc("POST /api/embeddings/retry-failed", s.handleAPIRetryFailedEmbedJobs)
 	s.mux.HandleFunc("GET /api/transcript", s.handleAPITranscript)
 	s.mux.HandleFunc("GET /api/transcript/export", s.handleAPITranscriptExport)
 	s.mux.HandleFunc("GET /api/live/{station}", s.handleAPILive)
 	s.mux.HandleFunc("GET /api/jobs", s.handleAPIJobs)
 	s.mux.HandleFunc("POST /api/jobs/retry-failed", s.handleAPIRetryFailedJobs)
 	s.mux.HandleFunc("POST /api/jobs/{id}/retry", s.handleAPIRetryJob)
+	s.mux.HandleFunc("POST /api/jobs/{id}/retry-embed", s.handleAPIRetryEmbedJob)
+	s.mux.HandleFunc("POST /api/jobs/{id}/retry-speaker", s.handleAPIRetrySpeakerJob)
 
 	// DB-backed Settings
 	s.mux.HandleFunc("GET /api/settings", s.handleAPIGetSettings)
@@ -279,6 +282,10 @@ type dashboardData struct {
 	NowLocal      string
 	Stats         store.StorageStats
 	Transcription store.TranscriptionStats
+	Embeddings    *otrembed.Status    `json:"Embeddings,omitempty"`
+	Speakers      *speakersJobsStatus `json:"Speakers,omitempty"`
+	WorkersOnline int                 `json:"WorkersOnline"`
+	WorkersTotal  int                 `json:"WorkersTotal"`
 	QuotaBytes    int64
 	SoftCapBytes  int64
 	UsagePct      float64
@@ -350,11 +357,37 @@ func (s *Server) buildDashboardData(ctx context.Context) (dashboardData, error) 
 		estDays = "at cap (FIFO active)"
 	}
 
+	var embStatus *otrembed.Status
+	if s.embedder != nil {
+		st := s.embedder.Status(ctx)
+		embStatus = &st
+	}
+	var spkStatus *speakersJobsStatus
+	if spkStats, spkErr := s.store.SpeakerStats(ctx); spkErr == nil {
+		spkStatus = &speakersJobsStatus{
+			Enabled: s.cfg.Speakers.IsEnabled(),
+			Stats:   spkStats,
+		}
+	}
+	workersOnline, workersTotal := 0, 0
+	if workers, wErr := s.store.ListWorkers(ctx); wErr == nil {
+		workersTotal = len(workers)
+		for _, w := range workers {
+			if w.Online {
+				workersOnline++
+			}
+		}
+	}
+
 	return dashboardData{
 		Timezone:      s.cfg.Timezone,
 		NowLocal:      time.Now().In(s.cfg.Location).Format("2006-01-02 15:04:05 MST"),
 		Stats:         stats,
 		Transcription: transStats,
+		Embeddings:    embStatus,
+		Speakers:      spkStatus,
+		WorkersOnline: workersOnline,
+		WorkersTotal:  workersTotal,
 		QuotaBytes:    quota,
 		SoftCapBytes:  softCap,
 		UsagePct:      pct,

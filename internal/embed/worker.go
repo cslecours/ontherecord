@@ -25,6 +25,8 @@ type Status struct {
 	Model             string     `json:"model,omitempty"`
 	EmbeddedChunks    int64      `json:"embedded_chunks"`
 	PendingChunks     int64      `json:"pending_chunks"`
+	ProcessingChunks  int64      `json:"processing_chunks"`
+	FailedChunks      int64      `json:"failed_chunks"`
 	TotalWindows      int64      `json:"total_windows"`
 	LastError         string     `json:"last_error,omitempty"`
 	LastEmbeddedAtUTC *time.Time `json:"last_embedded_at_utc,omitempty"`
@@ -124,6 +126,8 @@ func (w *Worker) Status(ctx context.Context) Status {
 		Model:             w.Model(),
 		EmbeddedChunks:    st.EmbeddedChunks,
 		PendingChunks:     st.PendingChunks,
+		ProcessingChunks:  st.ProcessingChunks,
+		FailedChunks:      st.FailedChunks,
 		TotalWindows:      st.TotalWindows,
 		LastError:         lastErr,
 		LastEmbeddedAtUTC: lastAt,
@@ -171,28 +175,65 @@ func (w *Worker) Run(ctx context.Context) {
 	}
 }
 
-// ProcessBatch embeds up to limit pending transcribed chunks and returns how many succeeded.
+const localEmbedWorkerID = "embedder-local"
+
+func (w *Worker) reportPresence(ctx context.Context, state, detail, chunkID string, speedRT float64, completedDelta int64) {
+	_ = w.store.UpsertWorkerPresence(ctx, store.WorkerNode{
+		WorkerID:       localEmbedWorkerID,
+		Backend:        "embedder",
+		ModelID:        w.Model(),
+		State:          state,
+		StateDetail:    detail,
+		CurrentChunkID: chunkID,
+		HostLoad:       -1,
+		LastSpeedRT:    speedRT,
+		LastSeenAtUTC:  time.Now().UTC(),
+	}, completedDelta)
+}
+
+// ProcessBatch claims and embeds up to limit pending transcribed chunks and returns how many succeeded.
 func (w *Worker) ProcessBatch(ctx context.Context, limit int) int {
 	if !w.Enabled() || !w.store.HasVectorSupport(ctx) {
 		return 0
 	}
-	chunks, err := w.store.ListChunksNeedingEmbeddings(ctx, w.Model(), limit)
-	if err != nil {
-		w.setError("list pending embedding chunks: " + err.Error())
-		w.log.Warn("embedding worker failed to list pending chunks", "err", err)
-		return 0
+	if limit <= 0 {
+		limit = 10
 	}
+	model := w.Model()
 	done := 0
-	for _, chunk := range chunks {
+	for i := 0; i < limit; i++ {
 		if ctx.Err() != nil {
 			break
 		}
-		if err := w.EmbedChunk(ctx, chunk); err != nil {
+		chunk, err := w.store.ClaimNextEmbedJob(ctx, localEmbedWorkerID, model, 5*time.Minute)
+		if err != nil {
+			w.setError("claim embed job: " + err.Error())
+			w.log.Warn("embedding worker failed to claim chunk", "err", err)
+			w.reportPresence(ctx, "idle", "claim error", "", 0, 0)
+			break
+		}
+		if chunk == nil {
+			if done == 0 {
+				w.reportPresence(ctx, "idle", "", "", 0, 0)
+			}
+			break
+		}
+		w.reportPresence(ctx, "working", "embedding passages", chunk.ID, 0, 0)
+		t0 := time.Now()
+		if err := w.EmbedChunk(ctx, *chunk); err != nil {
 			w.setError(err.Error())
 			w.log.Warn("failed to embed chunk", "chunk_id", chunk.ID, "err", err)
+			_ = w.store.FailEmbedJob(ctx, chunk.ID, localEmbedWorkerID, err.Error(), true)
+			w.reportPresence(ctx, "idle", "last embed failed", "", 0, 0)
 			// Stop this batch on endpoint errors to avoid hammering a down server.
 			break
 		}
+		wallSec := time.Since(t0).Seconds()
+		speedRT := 0.0
+		if wallSec > 0 && chunk.DurationSec > 0 {
+			speedRT = chunk.DurationSec / wallSec
+		}
+		w.reportPresence(ctx, "idle", "", "", speedRT, 1)
 		done++
 	}
 	return done
@@ -204,8 +245,12 @@ func (w *Worker) EmbedChunk(ctx context.Context, chunk store.AudioChunk) error {
 	if err != nil {
 		return fmt.Errorf("load segments for chunk %s: %w", chunk.ID, err)
 	}
+	model := w.Model()
 	windows := BuildWindows(chunk, segs, w.cfg.WindowSeconds, w.cfg.StrideSeconds)
 	if len(windows) == 0 {
+		if err := w.store.CompleteEmbedJob(ctx, chunk.ID, localEmbedWorkerID, model, nil); err != nil {
+			return fmt.Errorf("complete empty embed job %s: %w", chunk.ID, err)
+		}
 		return nil
 	}
 
@@ -221,14 +266,13 @@ func (w *Worker) EmbedChunk(ctx context.Context, chunk store.AudioChunk) error {
 		return fmt.Errorf("embedding count mismatch for chunk %s: got %d, want %d", chunk.ID, len(vecs), len(windows))
 	}
 
-	model := w.Model()
 	for i := range windows {
 		windows[i].Embedding = vecs[i]
 		windows[i].EmbeddingDim = len(vecs[i])
 		windows[i].EmbeddingModel = model
 	}
 
-	if err := w.store.ReplaceChunkWindows(ctx, chunk.ID, windows); err != nil {
+	if err := w.store.CompleteEmbedJob(ctx, chunk.ID, localEmbedWorkerID, model, windows); err != nil {
 		return fmt.Errorf("store chunk windows %s: %w", chunk.ID, err)
 	}
 

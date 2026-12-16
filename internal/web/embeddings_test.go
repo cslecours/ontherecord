@@ -202,4 +202,33 @@ func TestHybridSearchAndRelatedCoverage(t *testing.T) {
 	if jr.Embeddings == nil || !jr.Embeddings.Enabled || jr.Embeddings.EmbeddedChunks != 3 {
 		t.Fatalf("expected /api/jobs embeddings status with 3 embedded chunks, got %+v", jr.Embeddings)
 	}
+	if len(jr.Jobs) == 0 || jr.Jobs[0].EmbedStatus != "done" {
+		t.Fatalf("expected /api/jobs rows to include embed_status=done, got %+v", jr.Jobs)
+	}
+
+	// 6. Verify /api/status includes Embeddings, Speakers, and worker counts.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/status", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+	var dash dashboardData
+	if err := json.NewDecoder(rec.Body).Decode(&dash); err != nil {
+		t.Fatal(err)
+	}
+	if dash.Embeddings == nil || dash.Embeddings.EmbeddedChunks != 3 || dash.Speakers == nil || dash.WorkersTotal < 1 {
+		t.Fatalf("expected enriched /api/status with embeddings, speakers, and workers, got %+v", dash)
+	}
+
+	// 7. Verify POST /api/jobs/{id}/retry-embed & POST /api/embeddings/retry-failed.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/jobs/c1/retry-embed", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("retry-embed HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/embeddings/retry-failed", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("retry-failed embed HTTP %d: %s", rec.Code, rec.Body.String())
+	}
 }

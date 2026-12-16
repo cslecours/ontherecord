@@ -153,6 +153,200 @@ func (p *PostgresStore) ListChunksNeedingEmbeddings(ctx context.Context, model s
 	return out, rows.Err()
 }
 
+func (p *PostgresStore) ClaimNextEmbedJob(ctx context.Context, workerID, model string, lease time.Duration) (*AudioChunk, error) {
+	if !p.vectorReady {
+		return nil, nil
+	}
+	if lease <= 0 {
+		lease = 5 * time.Minute
+	}
+	now := time.Now().UTC()
+	leaseExp := now.Add(lease)
+	model = strings.TrimSpace(model)
+
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// Reclaim expired embed leases.
+	_, _ = tx.Exec(ctx, `
+		UPDATE audio_chunks
+		SET embed_status = 'pending',
+		    embed_claimed_by = '',
+		    embed_lease_expires_at_utc = NULL
+		WHERE embed_status = 'processing'
+		  AND embed_lease_expires_at_utc IS NOT NULL
+		  AND embed_lease_expires_at_utc < $1
+	`, now)
+
+	var c AudioChunk
+	err = tx.QueryRow(ctx, `
+		SELECT c.id, c.station_id, c.show_id, c.show_name, c.object_key, c.storage_backend,
+		       c.started_at_utc, c.ended_at_utc, c.duration_sec, c.size_bytes, c.sha256,
+		       c.is_partial, c.transcript_status, c.deleted_at_utc
+		FROM audio_chunks c
+		WHERE c.deleted_at_utc IS NULL
+		  AND c.transcript_status = 'done'
+		  AND EXISTS (SELECT 1 FROM transcript_segments s WHERE s.chunk_id = c.id)
+		  AND (
+		      c.embed_status IN ('pending', 'none')
+		      OR (c.embed_status = 'done' AND $1 <> '' AND c.embed_model <> $1)
+		  )
+		ORDER BY c.started_at_utc DESC
+		LIMIT 1
+		FOR UPDATE SKIP LOCKED
+	`, model).Scan(
+		&c.ID, &c.StationID, &c.ShowID, &c.ShowName, &c.ObjectKey, &c.StorageBackend,
+		&c.StartedAtUTC, &c.EndedAtUTC, &c.DurationSec, &c.SizeBytes, &c.SHA256,
+		&c.IsPartial, &c.TranscriptStatus, &c.DeletedAtUTC,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE audio_chunks
+		SET embed_status = 'processing',
+		    embed_claimed_by = $1,
+		    embed_lease_expires_at_utc = $2,
+		    embed_attempts = embed_attempts + 1,
+		    embed_error = ''
+		WHERE id = $3
+	`, workerID, leaseExp, c.ID); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+func (p *PostgresStore) CompleteEmbedJob(ctx context.Context, chunkID, workerID, model string, windows []TranscriptWindow) error {
+	if !p.vectorReady {
+		return fmt.Errorf("pgvector extension is not installed in PostgreSQL (use pgvector/pgvector:pg18)")
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := tx.Exec(ctx, `DELETE FROM transcript_windows WHERE chunk_id = $1`, chunkID); err != nil {
+		return fmt.Errorf("clear chunk windows: %w", err)
+	}
+
+	dim := 0
+	for _, w := range windows {
+		if len(w.Embedding) == 0 {
+			continue
+		}
+		d := w.EmbeddingDim
+		if d <= 0 {
+			d = len(w.Embedding)
+		}
+		if dim == 0 {
+			dim = d
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO transcript_windows (
+				chunk_id, station_id, show_id, show_name,
+				started_at_utc, ended_at_utc, first_segment_id, last_segment_id,
+				text, embedding_model, embedding_dim, embedding
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::vector)
+		`,
+			chunkID, w.StationID, w.ShowID, w.ShowName,
+			w.StartedAtUTC.UTC(), w.EndedAtUTC.UTC(), w.FirstSegmentID, w.LastSegmentID,
+			w.Text, w.EmbeddingModel, d, formatVector(w.Embedding),
+		); err != nil {
+			return fmt.Errorf("insert transcript window: %w", err)
+		}
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE audio_chunks
+		SET embed_status = 'done',
+		    embed_claimed_by = $1,
+		    embed_lease_expires_at_utc = NULL,
+		    embed_error = '',
+		    embed_model = $2
+		WHERE id = $3
+	`, workerID, strings.TrimSpace(model), chunkID); err != nil {
+		return fmt.Errorf("mark embed done: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	if dim > 0 {
+		p.ensureVectorHNSWIndex(ctx, dim)
+	}
+	return nil
+}
+
+func (p *PostgresStore) FailEmbedJob(ctx context.Context, chunkID, workerID, errMsg string, retryable bool) error {
+	status := "failed"
+	if retryable {
+		var attempts int
+		_ = p.pool.QueryRow(ctx, `SELECT embed_attempts FROM audio_chunks WHERE id = $1`, chunkID).Scan(&attempts)
+		if attempts < 3 {
+			status = "pending"
+		}
+	}
+	_, err := p.pool.Exec(ctx, `
+		UPDATE audio_chunks
+		SET embed_status = $1,
+		    embed_claimed_by = CASE WHEN $1 = 'pending' THEN '' ELSE $2 END,
+		    embed_lease_expires_at_utc = NULL,
+		    embed_error = $3
+		WHERE id = $4
+	`, status, workerID, strings.TrimSpace(errMsg), chunkID)
+	return err
+}
+
+func (p *PostgresStore) RetryEmbedJob(ctx context.Context, chunkID string) error {
+	tag, err := p.pool.Exec(ctx, `
+		UPDATE audio_chunks
+		SET embed_status = 'pending',
+		    embed_claimed_by = '',
+		    embed_lease_expires_at_utc = NULL,
+		    embed_attempts = 0,
+		    embed_error = ''
+		WHERE id = $1
+		  AND deleted_at_utc IS NULL
+		  AND transcript_status = 'done'
+	`, chunkID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (p *PostgresStore) RetryFailedEmbedJobs(ctx context.Context) (int64, error) {
+	tag, err := p.pool.Exec(ctx, `
+		UPDATE audio_chunks
+		SET embed_status = 'pending',
+		    embed_claimed_by = '',
+		    embed_lease_expires_at_utc = NULL,
+		    embed_attempts = 0,
+		    embed_error = ''
+		WHERE deleted_at_utc IS NULL
+		  AND transcript_status = 'done'
+		  AND embed_status = 'failed'
+	`)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
 func (p *PostgresStore) EmbeddingStats(ctx context.Context, model string) (EmbeddingStats, error) {
 	stats := EmbeddingStats{
 		VectorReady: p.vectorReady,
@@ -166,13 +360,28 @@ func (p *PostgresStore) EmbeddingStats(ctx context.Context, model string) (Embed
 			(SELECT COUNT(*) FROM transcript_windows WHERE ($1 = '' OR embedding_model = $1) AND embedding IS NOT NULL),
 			(SELECT COUNT(DISTINCT chunk_id) FROM transcript_windows WHERE ($1 = '' OR embedding_model = $1) AND embedding IS NOT NULL),
 			(SELECT COUNT(*) FROM audio_chunks c
-			 WHERE c.transcript_status = 'done'
+			 WHERE c.deleted_at_utc IS NULL
+			   AND c.transcript_status = 'done'
 			   AND EXISTS (SELECT 1 FROM transcript_segments s WHERE s.chunk_id = c.id)
-			   AND NOT EXISTS (
-			       SELECT 1 FROM transcript_windows w
-			       WHERE w.chunk_id = c.id AND ($1 = '' OR w.embedding_model = $1) AND w.embedding IS NOT NULL
-			   ))
-	`, model).Scan(&stats.TotalWindows, &stats.EmbeddedChunks, &stats.PendingChunks)
+			   AND (
+			       c.embed_status IN ('pending', 'none')
+			       OR (c.embed_status = 'done' AND $1 <> '' AND c.embed_model <> $1)
+			   )),
+			(SELECT COUNT(*) FROM audio_chunks c
+			 WHERE c.deleted_at_utc IS NULL
+			   AND c.transcript_status = 'done'
+			   AND c.embed_status = 'processing'),
+			(SELECT COUNT(*) FROM audio_chunks c
+			 WHERE c.deleted_at_utc IS NULL
+			   AND c.transcript_status = 'done'
+			   AND c.embed_status = 'failed')
+	`, model).Scan(
+		&stats.TotalWindows,
+		&stats.EmbeddedChunks,
+		&stats.PendingChunks,
+		&stats.ProcessingChunks,
+		&stats.FailedChunks,
+	)
 	if err != nil {
 		return stats, err
 	}

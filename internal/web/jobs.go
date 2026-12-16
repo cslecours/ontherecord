@@ -206,3 +206,55 @@ func (s *Server) handleAPIRetryFailedJobs(w http.ResponseWriter, r *http.Request
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"status": "pending", "requeued": n})
 }
+
+func (s *Server) handleAPIRetryEmbedJob(w http.ResponseWriter, r *http.Request) {
+	chunkID := strings.TrimSpace(r.PathValue("id"))
+	if chunkID == "" {
+		http.Error(w, "chunk id required", http.StatusBadRequest)
+		return
+	}
+	err := s.store.RetryEmbedJob(r.Context(), chunkID)
+	if errors.Is(err, store.ErrNotFound) {
+		http.Error(w, "chunk not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, "retry embed failed: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if s.embedder != nil {
+		s.embedder.Notify()
+	}
+	s.log.Info("requeued embedding job via API", "chunk_id", chunkID)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"status": "pending", "chunk_id": chunkID})
+}
+
+func (s *Server) handleAPIRetryFailedEmbedJobs(w http.ResponseWriter, r *http.Request) {
+	n, err := s.store.RetryFailedEmbedJobs(r.Context())
+	if err != nil {
+		http.Error(w, "retry failed embed jobs error: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if n > 0 && s.embedder != nil {
+		s.embedder.Notify()
+	}
+	s.log.Info("requeued failed embedding jobs via API", "count", n)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"status": "pending", "requeued": n})
+}
+
+func (s *Server) handleAPIRetrySpeakerJob(w http.ResponseWriter, r *http.Request) {
+	chunkID := strings.TrimSpace(r.PathValue("id"))
+	if chunkID == "" {
+		http.Error(w, "chunk id required", http.StatusBadRequest)
+		return
+	}
+	if err := s.store.MarkChunkSpeakerPending(r.Context(), chunkID); err != nil {
+		http.Error(w, "retry speaker failed: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	s.log.Info("requeued speaker diarization job via API", "chunk_id", chunkID)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"status": "pending", "chunk_id": chunkID})
+}

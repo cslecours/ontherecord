@@ -28,6 +28,12 @@ type memChunkRec struct {
 	speakerLeaseExpiresAt *time.Time
 	speakerAttempts       int
 	speakerError          string
+	embedStatus           string
+	embedClaimedBy        string
+	embedLeaseExpiresAt   *time.Time
+	embedAttempts         int
+	embedError            string
+	embedModel            string
 }
 
 // MemStore is a thread-safe in-memory Store implementation used for fast,
@@ -658,6 +664,11 @@ func (m *MemStore) SaveTranscript(_ context.Context, chunkID, workerID string, w
 	rec.transcribeDurationSec = dur
 	rec.progressPct = 100
 	rec.stage = "done"
+	rec.embedStatus = "pending"
+	rec.embedClaimedBy = ""
+	rec.embedLeaseExpiresAt = nil
+	rec.embedAttempts = 0
+	rec.embedError = ""
 	rec.segmentsCount = savedCount
 	rec.transcriptError = ""
 	return nil
@@ -829,6 +840,10 @@ func (m *MemStore) ListTranscriptionJobs(_ context.Context, f JobFilter) ([]Tran
 			ProgressPct:           rec.progressPct,
 			Stage:                 rec.stage,
 			Error:                 rec.transcriptError,
+			EmbedStatus:           rec.embedStatus,
+			EmbedError:            rec.embedError,
+			SpeakerStatus:         rec.speakerStatus,
+			SpeakerError:          rec.speakerError,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool {

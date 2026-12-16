@@ -164,4 +164,79 @@ func TestClientEmbedAndWorkerBackfill(t *testing.T) {
 	if len(hits) != 1 || hits[0].Similarity < 0.99 {
 		t.Fatalf("expected 1 high-similarity hit, got %+v", hits)
 	}
+
+	// Verify embedder-local worker presence was recorded.
+	workers, err := st.ListWorkers(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundEmbedder := false
+	for _, w := range workers {
+		if w.WorkerID == "embedder-local" && w.Backend == "embedder" && w.ChunksCompleted == 1 {
+			foundEmbedder = true
+		}
+	}
+	if !foundEmbedder {
+		t.Fatalf("expected embedder-local worker presence with 1 completed chunk, got %+v", workers)
+	}
+}
+
+type failingEmbedder struct {
+	model string
+	err   error
+}
+
+func (f failingEmbedder) Model() string { return f.model }
+func (f failingEmbedder) Embed(_ context.Context, _ []string) ([][]float32, error) {
+	return nil, f.err
+}
+func (f failingEmbedder) EmbedOne(_ context.Context, _ string) ([]float32, error) {
+	return nil, f.err
+}
+
+func TestWorkerPoisonChunkIsolationAndRetry(t *testing.T) {
+	st := store.NewMemStore()
+	ctx := context.Background()
+	base := time.Date(2026, 4, 2, 9, 0, 0, 0, time.UTC)
+
+	if err := st.InsertChunk(ctx, store.AudioChunk{
+		ID: "poison-1", StationID: "st1", StartedAtUTC: base, EndedAtUTC: base.Add(2 * time.Minute),
+		DurationSec: 120, TranscriptStatus: "pending",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveTranscript(ctx, "poison-1", "w1", 1.0, []store.TranscriptSegment{
+		{StartedAtUTC: base, EndedAtUTC: base.Add(10 * time.Second), Text: "Test segment text."},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	worker := NewWorkerWithClient(config.EmbeddingsConfig{
+		Enabled:       true,
+		Model:         "bge-m3",
+		WindowSeconds: 60,
+		StrideSeconds: 30,
+	}, st, failingEmbedder{model: "bge-m3", err: context.DeadlineExceeded}, nil)
+
+	// Fail 3 times -> should transition from pending to failed.
+	for i := 0; i < 3; i++ {
+		if n := worker.ProcessBatch(ctx, 5); n != 0 {
+			t.Fatalf("expected 0 completed on attempt %d, got %d", i+1, n)
+		}
+	}
+
+	status := worker.Status(ctx)
+	if status.FailedChunks != 1 || status.PendingChunks != 0 {
+		t.Fatalf("expected 1 failed / 0 pending after 3 failures, got %+v", status)
+	}
+
+	// RetryFailedEmbedJobs should move it back to pending.
+	requeued, err := st.RetryFailedEmbedJobs(ctx)
+	if err != nil || requeued != 1 {
+		t.Fatalf("expected 1 requeued embed job, got %d err=%v", requeued, err)
+	}
+	status = worker.Status(ctx)
+	if status.FailedChunks != 0 || status.PendingChunks != 1 {
+		t.Fatalf("expected 0 failed / 1 pending after retry, got %+v", status)
+	}
 }

@@ -244,6 +244,10 @@ type TranscriptionJob struct {
 	ProgressPct           float64    `json:"progress_pct"`
 	Stage                 string     `json:"stage,omitempty"`
 	Error                 string     `json:"error,omitempty"`
+	EmbedStatus           string     `json:"embed_status,omitempty"`
+	EmbedError            string     `json:"embed_error,omitempty"`
+	SpeakerStatus         string     `json:"speaker_status,omitempty"`
+	SpeakerError          string     `json:"speaker_error,omitempty"`
 }
 
 // JobFilter scopes ListTranscriptionJobs queries.
@@ -394,11 +398,13 @@ type TranscriptWindow struct {
 
 // EmbeddingStats reports pgvector readiness and backfill progress for the active embedding model.
 type EmbeddingStats struct {
-	VectorReady    bool   `json:"vector_ready"`
-	Model          string `json:"model,omitempty"`
-	EmbeddedChunks int64  `json:"embedded_chunks"`
-	PendingChunks  int64  `json:"pending_chunks"`
-	TotalWindows   int64  `json:"total_windows"`
+	VectorReady      bool   `json:"vector_ready"`
+	Model            string `json:"model,omitempty"`
+	EmbeddedChunks   int64  `json:"embedded_chunks"`
+	PendingChunks    int64  `json:"pending_chunks"`
+	ProcessingChunks int64  `json:"processing_chunks"`
+	FailedChunks     int64  `json:"failed_chunks"`
+	TotalWindows     int64  `json:"total_windows"`
 }
 
 // SemanticSearchFilter scopes pgvector cosine-similarity window searches.
@@ -602,6 +608,11 @@ type Store interface {
 	HasVectorSupport(ctx context.Context) bool
 	ReplaceChunkWindows(ctx context.Context, chunkID string, windows []TranscriptWindow) error
 	ListChunksNeedingEmbeddings(ctx context.Context, model string, limit int) ([]AudioChunk, error)
+	ClaimNextEmbedJob(ctx context.Context, workerID, model string, lease time.Duration) (*AudioChunk, error)
+	CompleteEmbedJob(ctx context.Context, chunkID, workerID, model string, windows []TranscriptWindow) error
+	FailEmbedJob(ctx context.Context, chunkID, workerID, errMsg string, retryable bool) error
+	RetryEmbedJob(ctx context.Context, chunkID string) error
+	RetryFailedEmbedJobs(ctx context.Context) (int64, error)
 	EmbeddingStats(ctx context.Context, model string) (EmbeddingStats, error)
 	SearchSemanticWindows(ctx context.Context, filter SemanticSearchFilter) ([]SemanticHit, error)
 	FindRelatedWindows(ctx context.Context, filter RelatedFilter) ([]SemanticHit, error)

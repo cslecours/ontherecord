@@ -8,19 +8,27 @@ import { bindHelpPopovers } from '../../lib/help-popover';
 import { isAbortError } from '../../lib/http';
 import { queryCache, queryKeys } from '../../lib/query';
 import { playerController } from '../../player-controller';
+import { createSheet, sharedStyles } from '../../shared-styles';
+import statusCSS from './otr-status.css?inline';
+
+const statusSheet = createSheet(statusCSS);
 
 export class OtrStatus extends OtrElement {
   private stopPoll: (() => void) | null = null;
   private data: StatusResponse | null = null;
   private loadError = '';
 
+  constructor() {
+    super([sharedStyles, statusSheet]);
+  }
+
   protected bindEvents(): void {
     this.root.addEventListener('click', (e) => {
       const target = e.target as HTMLElement | null;
       if (!target) return;
 
-      if (target.closest('#btn-open-jobs')) {
-        navigateTo(this, '/jobs');
+      if (target.closest('#btn-open-pipelines')) {
+        navigateTo(this, '/system/pipelines');
         return;
       }
 
@@ -81,11 +89,162 @@ export class OtrStatus extends OtrElement {
     }
   }
 
+  private renderPipelinesOverview(d: StatusResponse): TemplateResult {
+    const t = d.Transcription || { pending: 0, processing: 0, done: 0, failed: 0, segments: 0 };
+    const txTotal = t.done + t.pending + t.processing + t.failed;
+    const txPct = txTotal > 0 ? Math.min(100, (t.done / txTotal) * 100) : 0;
+    const txBadge =
+      t.failed > 0
+        ? { tone: 'red', label: `${t.failed} failed` }
+        : t.processing > 0
+          ? { tone: 'amber', label: 'Active' }
+          : t.pending > 0
+            ? { tone: 'blue', label: 'Queued' }
+            : { tone: 'green', label: 'Caught up' };
+
+    const emb = d.Embeddings;
+    const embProc = emb?.processing_chunks || 0;
+    const embFail = emb?.failed_chunks || 0;
+    const embTotal = emb ? emb.embedded_chunks + emb.pending_chunks + embProc + embFail : 0;
+    const embPct = embTotal > 0 && emb ? Math.min(100, (emb.embedded_chunks / embTotal) * 100) : 0;
+    const embBadge = !emb?.enabled
+      ? { tone: 'muted', label: 'Disabled' }
+      : !emb.vector_ready
+        ? { tone: 'red', label: 'No pgvector' }
+        : embFail > 0 || emb.last_error
+          ? { tone: 'red', label: embFail > 0 ? `${embFail} failed` : 'Error' }
+          : embProc > 0
+            ? { tone: 'amber', label: 'Active' }
+            : emb.pending_chunks > 0
+              ? { tone: 'blue', label: 'Queued' }
+              : { tone: 'green', label: 'Caught up' };
+
+    const spk = d.Speakers;
+    const spkSt = spk?.stats;
+    const spkTotal = spkSt ? spkSt.diarized_chunks + spkSt.pending_chunks + spkSt.failed_chunks : 0;
+    const spkPct =
+      spkTotal > 0 && spkSt ? Math.min(100, (spkSt.diarized_chunks / spkTotal) * 100) : 0;
+    const spkBadge = !spk?.enabled
+      ? { tone: 'muted', label: 'Disabled' }
+      : !spkSt?.vector_ready
+        ? { tone: 'amber', label: 'No pgvector' }
+        : spkSt.failed_chunks > 0
+          ? { tone: 'red', label: `${spkSt.failed_chunks} failed` }
+          : spkSt.pending_chunks > 0
+            ? { tone: 'blue', label: 'Queued' }
+            : spkSt.diarized_chunks > 0
+              ? { tone: 'green', label: 'Caught up' }
+              : { tone: 'muted', label: 'Idle' };
+
+    const workersOnline = d.WorkersOnline ?? 0;
+    const workersTotal = d.WorkersTotal ?? 0;
+
+    return html`
+      <section class="card">
+        <div class="head-row">
+          <h2>Processing Pipelines</h2>
+          <div class="group">
+            <span class=${`badge ${workersOnline > 0 ? 'green' : 'muted'}`}>
+              ${workersOnline}/${workersTotal} worker${workersTotal === 1 ? '' : 's'} online
+            </span>
+            <button type="button" class="btn sm" id="btn-open-pipelines">
+              Inspect Pipelines &amp; Jobs →
+            </button>
+          </div>
+        </div>
+
+        <div class="pipe-grid">
+          <div class="pipe-stage">
+            <div class="pipe-stage-head">
+              <span class="pipe-stage-title"><span class="pipe-step">1</span> Transcription</span>
+              <span class=${`badge ${txBadge.tone}`}>${txBadge.label}</span>
+            </div>
+            <div class="pipe-kpi">
+              <span class="pipe-kpi-val">${txPct.toFixed(0)}%</span>
+              <span class="pipe-kpi-sub">
+                ${t.done.toLocaleString()} / ${txTotal.toLocaleString()} chunks
+              </span>
+            </div>
+            <div class="bar"><div class="fill green" style=${`width:${txPct.toFixed(1)}%`}></div></div>
+            <div class="pipe-meta">
+              <span>Pending: <strong>${t.pending.toLocaleString()}</strong></span>
+              <span>Active: <strong>${t.processing}</strong></span>
+              <span>Speed: <strong>${t.avg_speed_rt && t.avg_speed_rt > 0 ? `${t.avg_speed_rt.toFixed(2)}× RT` : '—'}</strong></span>
+              ${
+                t.pending + t.processing > 0
+                  ? html`<span>ETA: <strong>${t.eta_sec && t.eta_sec > 0 ? `~${formatHumanDuration(t.eta_sec)}` : 'measuring…'}</strong></span>`
+                  : null
+              }
+            </div>
+          </div>
+
+          <div class="pipe-stage">
+            <div class="pipe-stage-head">
+              <span class="pipe-stage-title"><span class="pipe-step">2</span> Semantic Index</span>
+              <span class=${`badge ${embBadge.tone}`}>${embBadge.label}</span>
+            </div>
+            ${
+              emb?.enabled
+                ? html`
+                    <div class="pipe-kpi">
+                      <span class="pipe-kpi-val">${embPct.toFixed(0)}%</span>
+                      <span class="pipe-kpi-sub">
+                        ${emb.embedded_chunks.toLocaleString()} / ${embTotal.toLocaleString()} chunks
+                      </span>
+                    </div>
+                    <div class="bar">
+                      <div
+                        class=${`fill ${embFail > 0 || emb.last_error ? 'amber' : 'green'}`}
+                        style=${`width:${embPct.toFixed(1)}%`}
+                      ></div>
+                    </div>
+                    <div class="pipe-meta">
+                      <span>Pending: <strong>${emb.pending_chunks.toLocaleString()}</strong></span>
+                      <span>Passages: <strong>${emb.total_windows.toLocaleString()}</strong></span>
+                      ${embFail > 0 ? html`<span>Failed: <strong>${embFail}</strong></span>` : null}
+                    </div>
+                  `
+                : html`<p class="meta" style="margin:0;">Disabled in configuration.</p>`
+            }
+          </div>
+
+          <div class="pipe-stage">
+            <div class="pipe-stage-head">
+              <span class="pipe-stage-title"><span class="pipe-step">3</span> Speaker Index</span>
+              <span class=${`badge ${spkBadge.tone}`}>${spkBadge.label}</span>
+            </div>
+            ${
+              spk?.enabled && spkSt
+                ? html`
+                    <div class="pipe-kpi">
+                      <span class="pipe-kpi-val">${spkPct.toFixed(0)}%</span>
+                      <span class="pipe-kpi-sub">
+                        ${spkSt.diarized_chunks.toLocaleString()} / ${spkTotal.toLocaleString()} chunks
+                      </span>
+                    </div>
+                    <div class="bar">
+                      <div
+                        class=${`fill ${spkSt.failed_chunks > 0 ? 'amber' : 'green'}`}
+                        style=${`width:${spkPct.toFixed(1)}%`}
+                      ></div>
+                    </div>
+                    <div class="pipe-meta">
+                      <span>Pending: <strong>${spkSt.pending_chunks.toLocaleString()}</strong></span>
+                      <span>
+                        Speakers: <strong>${spkSt.named_speakers.toLocaleString()}</strong>/${spkSt.total_speakers.toLocaleString()} named
+                      </span>
+                    </div>
+                  `
+                : html`<p class="meta" style="margin:0;">Disabled in configuration.</p>`
+            }
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
   protected override render(): TemplateResult {
     const d = this.data;
-    const t = d?.Transcription || { pending: 0, processing: 0, done: 0, failed: 0, segments: 0 };
-    const totalJobs = t.done + t.pending + t.processing + t.failed;
-    const donePct = totalJobs > 0 ? Math.min(100, (t.done / totalJobs) * 100) : 0;
 
     return html`
       <div class="stack">
@@ -102,6 +261,8 @@ export class OtrStatus extends OtrElement {
         ${
           d
             ? html`
+              ${this.renderPipelinesOverview(d)}
+
               <section class="card">
                 <div class="head-row">
                   <h2>Storage (${d.Timezone} · ${d.NowLocal})</h2>
@@ -135,42 +296,6 @@ export class OtrStatus extends OtrElement {
                 <p class="meta" style="margin:0.6rem 0 0;">
                   Oldest: ${formatDateTimeShort(d.Stats.oldest_chunk_utc, d.Timezone)} · Newest: ${formatDateTimeShort(d.Stats.newest_chunk_utc, d.Timezone)}
                 </p>
-              </section>
-
-              <section class="card">
-                <div class="head-row">
-                  <h2>Transcription Queue</h2>
-                  <button type="button" class="btn sm" id="btn-open-jobs">Inspect Jobs →</button>
-                </div>
-                <div class="stats-grid">
-                  <div>
-                    <div class="val green">${t.done.toLocaleString()}</div>
-                    <div class="lbl">Chunks transcribed (${donePct.toFixed(1)}%)</div>
-                  </div>
-                  <div>
-                    <div class="val">${t.pending.toLocaleString()}</div>
-                    <div class="lbl">Pending (${formatHumanDuration(t.pending_audio_sec)} audio)</div>
-                  </div>
-                  <div>
-                    <div class=${`val ${t.processing > 0 ? 'amber' : ''}`}>${t.processing.toLocaleString()}</div>
-                    <div class="lbl">Processing now</div>
-                  </div>
-                  <div>
-                    <div class="val">${t.avg_speed_rt && t.avg_speed_rt > 0 ? `${t.avg_speed_rt.toFixed(2)}× RT` : '—'}</div>
-                    <div class="lbl">Avg speed · ETA ${
-                      t.pending + t.processing === 0
-                        ? 'caught up'
-                        : t.eta_sec && t.eta_sec > 0
-                          ? `~${formatHumanDuration(t.eta_sec)}`
-                          : 'measuring…'
-                    }</div>
-                  </div>
-                  <div>
-                    <div class=${`val ${t.failed > 0 ? 'red' : ''}`}>${t.failed.toLocaleString()}</div>
-                    <div class="lbl">Failed · ${t.segments.toLocaleString()} segments</div>
-                  </div>
-                </div>
-                <div class="bar"><div class="fill green" style=${`width:${donePct.toFixed(1)}%`}></div></div>
               </section>
 
               <section class="card">

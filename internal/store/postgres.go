@@ -970,7 +970,12 @@ func (p *PostgresStore) SaveTranscript(ctx context.Context, chunkID, workerID st
 		    transcript_progress_pct = 100,
 		    transcript_stage = 'done',
 		    transcript_segments_count = $4,
-		    transcript_error = ''
+		    transcript_error = '',
+		    embed_status = 'pending',
+		    embed_claimed_by = '',
+		    embed_lease_expires_at_utc = NULL,
+		    embed_attempts = 0,
+		    embed_error = ''
 		WHERE id = $5
 	`, workerID, now, wallSec, savedCount, chunkID); err != nil {
 		return err
@@ -1118,7 +1123,8 @@ func (p *PostgresStore) ListTranscriptionJobs(ctx context.Context, f JobFilter) 
 		SELECT id, station_id, show_id, show_name, started_at_utc, ended_at_utc, duration_sec,
 		       transcript_status, claimed_by, claimed_at_utc, lease_expires_at_utc,
 		       transcribed_at_utc, transcribe_duration_sec, transcript_segments_count,
-		       transcript_attempts, transcript_progress_pct, transcript_stage, transcript_error
+		       transcript_attempts, transcript_progress_pct, transcript_stage, transcript_error,
+		       embed_status, embed_error, speaker_status, speaker_error
 		FROM audio_chunks
 		WHERE %s
 		ORDER BY %s
@@ -1140,6 +1146,7 @@ func (p *PostgresStore) ListTranscriptionJobs(ctx context.Context, f JobFilter) 
 			&j.TranscriptStatus, &j.ClaimedBy, &j.ClaimedAtUTC, &j.LeaseExpiresAtUTC,
 			&j.TranscribedAtUTC, &j.TranscribeDurationSec, &j.SegmentsCount,
 			&j.Attempts, &j.ProgressPct, &j.Stage, &j.Error,
+			&j.EmbedStatus, &j.EmbedError, &j.SpeakerStatus, &j.SpeakerError,
 		); err != nil {
 			return nil, err
 		}

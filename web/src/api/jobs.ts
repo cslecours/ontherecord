@@ -29,3 +29,24 @@ export function retryFailedJobs(): Promise<{ requeued: number }> {
     fallbackError: 'Retry failed',
   });
 }
+
+export function retryEmbedJob(chunkID: string): Promise<void> {
+  return requestVoid(`/api/jobs/${encodeURIComponent(chunkID)}/retry-embed`, {
+    method: 'POST',
+    fallbackError: 'Retry embed failed',
+  });
+}
+
+export function retryFailedEmbedJobs(): Promise<{ requeued: number }> {
+  return requestJSON('/api/embeddings/retry-failed', {
+    method: 'POST',
+    fallbackError: 'Retry failed embeddings error',
+  });
+}
+
+export function retrySpeakerJob(chunkID: string): Promise<void> {
+  return requestVoid(`/api/jobs/${encodeURIComponent(chunkID)}/retry-speaker`, {
+    method: 'POST',
+    fallbackError: 'Retry speaker failed',
+  });
+}

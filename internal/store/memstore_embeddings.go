@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -98,6 +99,151 @@ func (m *MemStore) ListChunksNeedingEmbeddings(_ context.Context, model string, 
 	return out, nil
 }
 
+func (m *MemStore) ClaimNextEmbedJob(_ context.Context, workerID, model string, lease time.Duration) (*AudioChunk, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if lease <= 0 {
+		lease = 5 * time.Minute
+	}
+	now := time.Now().UTC()
+	model = strings.TrimSpace(model)
+
+	// Reclaim expired embed leases.
+	for _, rec := range m.chunks {
+		if rec.embedStatus == "processing" && rec.embedLeaseExpiresAt != nil && rec.embedLeaseExpiresAt.Before(now) {
+			rec.embedStatus = "pending"
+			rec.embedClaimedBy = ""
+			rec.embedLeaseExpiresAt = nil
+		}
+	}
+
+	hasSeg := make(map[string]bool)
+	for _, s := range m.segments {
+		hasSeg[s.ChunkID] = true
+	}
+
+	var best *memChunkRec
+	for _, rec := range m.chunks {
+		if rec.chunk.DeletedAtUTC != nil || rec.chunk.TranscriptStatus != "done" || !hasSeg[rec.chunk.ID] {
+			continue
+		}
+		st := rec.embedStatus
+		eligible := st == "" || st == "none" || st == "pending" || (st == "done" && model != "" && rec.embedModel != model)
+		if !eligible {
+			continue
+		}
+		if best == nil || rec.chunk.StartedAtUTC.After(best.chunk.StartedAtUTC) {
+			best = rec
+		}
+	}
+	if best == nil {
+		return nil, nil
+	}
+
+	exp := now.Add(lease)
+	best.embedStatus = "processing"
+	best.embedClaimedBy = workerID
+	best.embedLeaseExpiresAt = &exp
+	best.embedAttempts++
+	best.embedError = ""
+	cp := best.chunk
+	return &cp, nil
+}
+
+func (m *MemStore) CompleteEmbedJob(_ context.Context, chunkID, workerID, model string, windows []TranscriptWindow) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec, ok := m.chunks[chunkID]
+	if !ok {
+		return ErrNotFound
+	}
+
+	kept := m.windows[:0]
+	for _, w := range m.windows {
+		if w.ChunkID != chunkID {
+			kept = append(kept, w)
+		}
+	}
+	m.windows = kept
+
+	for _, w := range windows {
+		if len(w.Embedding) == 0 {
+			continue
+		}
+		cp := w
+		cp.ID = m.nextWin
+		m.nextWin++
+		cp.ChunkID = chunkID
+		if cp.EmbeddingDim <= 0 {
+			cp.EmbeddingDim = len(cp.Embedding)
+		}
+		cp.Embedding = append([]float32(nil), w.Embedding...)
+		m.windows = append(m.windows, cp)
+	}
+
+	rec.embedStatus = "done"
+	rec.embedClaimedBy = workerID
+	rec.embedLeaseExpiresAt = nil
+	rec.embedError = ""
+	rec.embedModel = strings.TrimSpace(model)
+	return nil
+}
+
+func (m *MemStore) FailEmbedJob(_ context.Context, chunkID, workerID, errMsg string, retryable bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec, ok := m.chunks[chunkID]
+	if !ok {
+		return ErrNotFound
+	}
+	status := "failed"
+	if retryable && rec.embedAttempts < 3 {
+		status = "pending"
+	}
+	rec.embedStatus = status
+	if status == "pending" {
+		rec.embedClaimedBy = ""
+	} else {
+		rec.embedClaimedBy = workerID
+	}
+	rec.embedLeaseExpiresAt = nil
+	rec.embedError = strings.TrimSpace(errMsg)
+	return nil
+}
+
+func (m *MemStore) RetryEmbedJob(_ context.Context, chunkID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec, ok := m.chunks[chunkID]
+	if !ok || rec.chunk.DeletedAtUTC != nil || rec.chunk.TranscriptStatus != "done" {
+		return ErrNotFound
+	}
+	rec.embedStatus = "pending"
+	rec.embedClaimedBy = ""
+	rec.embedLeaseExpiresAt = nil
+	rec.embedAttempts = 0
+	rec.embedError = ""
+	return nil
+}
+
+func (m *MemStore) RetryFailedEmbedJobs(_ context.Context) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var n int64
+	for _, rec := range m.chunks {
+		if rec.chunk.DeletedAtUTC != nil || rec.chunk.TranscriptStatus != "done" || rec.embedStatus != "failed" {
+			continue
+		}
+		rec.embedStatus = "pending"
+		rec.embedClaimedBy = ""
+		rec.embedLeaseExpiresAt = nil
+		rec.embedAttempts = 0
+		rec.embedError = ""
+		n++
+	}
+	return n, nil
+}
+
 func (m *MemStore) EmbeddingStats(_ context.Context, model string) (EmbeddingStats, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -123,8 +269,18 @@ func (m *MemStore) EmbeddingStats(_ context.Context, model string) (EmbeddingSta
 	}
 	stats.EmbeddedChunks = int64(len(embeddedChunks))
 	for _, rec := range m.chunks {
-		if rec.chunk.TranscriptStatus == "done" && hasSeg[rec.chunk.ID] && !embeddedChunks[rec.chunk.ID] {
-			stats.PendingChunks++
+		if rec.chunk.DeletedAtUTC != nil || rec.chunk.TranscriptStatus != "done" {
+			continue
+		}
+		switch rec.embedStatus {
+		case "processing":
+			stats.ProcessingChunks++
+		case "failed":
+			stats.FailedChunks++
+		default:
+			if hasSeg[rec.chunk.ID] && !embeddedChunks[rec.chunk.ID] {
+				stats.PendingChunks++
+			}
 		}
 	}
 	return stats, nil

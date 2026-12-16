@@ -8,8 +8,11 @@ export {
 } from './api/clips';
 export {
   fetchJobs,
+  retryEmbedJob,
+  retryFailedEmbedJobs,
   retryFailedJobs,
   retryJob,
+  retrySpeakerJob,
 } from './api/jobs';
 export {
   fetchMentionOccurrences,

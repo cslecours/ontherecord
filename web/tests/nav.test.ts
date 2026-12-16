@@ -19,19 +19,17 @@ describe('navigation registry and routing helpers', () => {
     assert.equal(sectionForPath('/clips/abc123def0'), 'clips');
     assert.equal(sectionForPath('/mentions'), 'mentions');
     assert.equal(sectionForPath('/speakers'), 'speakers');
-    assert.equal(sectionForPath('/status'), 'system');
-    assert.equal(sectionForPath('/jobs'), 'system');
-    assert.equal(sectionForPath('/chunks'), 'system');
     assert.equal(sectionForPath('/system'), 'system');
+    assert.equal(sectionForPath('/system/pipelines'), 'system');
+    assert.equal(sectionForPath('/system/chunks'), 'system');
     assert.equal(sectionForPath('/settings'), 'settings');
     assert.equal(sectionForPath('/help'), 'help');
   });
 
   it('maps system sub-routes to the matching System tab', () => {
-    assert.equal(systemTabForPath('/status'), 'status');
     assert.equal(systemTabForPath('/system'), 'status');
-    assert.equal(systemTabForPath('/jobs'), 'jobs');
-    assert.equal(systemTabForPath('/chunks'), 'chunks');
+    assert.equal(systemTabForPath('/system/pipelines'), 'jobs');
+    assert.equal(systemTabForPath('/system/chunks'), 'chunks');
   });
 
   it('parses Settings tab query parameter with safe fallback', () => {

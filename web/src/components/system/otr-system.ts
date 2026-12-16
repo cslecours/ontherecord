@@ -11,21 +11,21 @@ const SYSTEM_TABS: Record<
   { path: string; label: string; icon: TemplateResult; tag: string; load: () => Promise<unknown> }
 > = {
   status: {
-    path: '/status',
+    path: '/system',
     label: 'Overview',
     icon: iconActivity,
     tag: 'otr-status',
     load: () => import('./otr-status'),
   },
   jobs: {
-    path: '/jobs',
-    label: 'Transcription Jobs',
+    path: '/system/pipelines',
+    label: 'Pipelines & Jobs',
     icon: iconCpu,
     tag: 'otr-jobs',
     load: () => import('./otr-jobs'),
   },
   chunks: {
-    path: '/chunks',
+    path: '/system/chunks',
     label: 'Raw Chunks',
     icon: iconDatabase,
     tag: 'otr-chunks',

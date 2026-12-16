@@ -88,6 +88,10 @@ export interface TranscriptionJob {
   progress_pct: number;
   stage?: string;
   error?: string;
+  embed_status?: string;
+  embed_error?: string;
+  speaker_status?: string;
+  speaker_error?: string;
 }
 
 export interface WorkerNode {
@@ -124,6 +128,10 @@ export interface StatusResponse {
   NowLocal: string;
   Stats: StorageStats;
   Transcription?: TranscriptionStats;
+  Embeddings?: EmbeddingStatus;
+  Speakers?: SpeakerStatsResponse;
+  WorkersOnline?: number;
+  WorkersTotal?: number;
   QuotaBytes: number;
   SoftCapBytes: number;
   UsagePct: number;
@@ -306,6 +314,8 @@ export interface EmbeddingStatus {
   model?: string;
   embedded_chunks: number;
   pending_chunks: number;
+  processing_chunks?: number;
+  failed_chunks?: number;
   total_windows: number;
   last_error?: string;
   last_embedded_at_utc?: string;
