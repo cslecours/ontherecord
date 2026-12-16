@@ -519,6 +519,11 @@ func (p *PostgresStore) ListSpeakers(ctx context.Context, f SpeakerFilter) ([]Sp
 		args = append(args, sh)
 		argN++
 	}
+	if f.MinSpeechSec > 0 {
+		wheres = append(wheres, fmt.Sprintf(`sp.total_speech_sec >= $%d`, argN))
+		args = append(args, f.MinSpeechSec)
+		argN++
+	}
 
 	whereSQL := ""
 	if len(wheres) > 0 {
@@ -666,7 +671,7 @@ func (p *PostgresStore) GetSpeaker(ctx context.Context, id string) (SpeakerDetai
 		FROM transcript_segments
 		WHERE speaker_id = $1
 		ORDER BY started_at_utc DESC
-		LIMIT 10
+		LIMIT 15
 	`, id)
 	if err == nil {
 		defer segRows.Close()
@@ -736,7 +741,8 @@ func (p *PostgresStore) MergeSpeakers(ctx context.Context, sourceID, targetID st
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var srcFirst, srcLast time.Time
-	err = tx.QueryRow(ctx, `SELECT first_seen_at_utc, last_seen_at_utc FROM speakers WHERE id = $1`, sourceID).Scan(&srcFirst, &srcLast)
+	var srcNotes string
+	err = tx.QueryRow(ctx, `SELECT first_seen_at_utc, last_seen_at_utc, notes FROM speakers WHERE id = $1`, sourceID).Scan(&srcFirst, &srcLast, &srcNotes)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Speaker{}, ErrNotFound
 	}
@@ -744,13 +750,15 @@ func (p *PostgresStore) MergeSpeakers(ctx context.Context, sourceID, targetID st
 		return Speaker{}, err
 	}
 
-	var exists bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM speakers WHERE id = $1)`, targetID).Scan(&exists); err != nil {
-		return Speaker{}, err
-	}
-	if !exists {
+	var dstNotes string
+	err = tx.QueryRow(ctx, `SELECT notes FROM speakers WHERE id = $1`, targetID).Scan(&dstNotes)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return Speaker{}, ErrNotFound
 	}
+	if err != nil {
+		return Speaker{}, err
+	}
+	mergedNotes := mergeSpeakerNotes(dstNotes, srcNotes)
 
 	if _, err := tx.Exec(ctx, `UPDATE transcript_segments SET speaker_id = $1 WHERE speaker_id = $2`, targetID, sourceID); err != nil {
 		return Speaker{}, err
@@ -762,9 +770,10 @@ func (p *PostgresStore) MergeSpeakers(ctx context.Context, sourceID, targetID st
 		UPDATE speakers
 		SET first_seen_at_utc = LEAST(first_seen_at_utc, $1),
 		    last_seen_at_utc = GREATEST(last_seen_at_utc, $2),
+		    notes = $3,
 		    updated_at_utc = NOW()
-		WHERE id = $3
-	`, srcFirst.UTC(), srcLast.UTC(), targetID); err != nil {
+		WHERE id = $4
+	`, srcFirst.UTC(), srcLast.UTC(), mergedNotes, targetID); err != nil {
 		return Speaker{}, err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM speakers WHERE id = $1`, sourceID); err != nil {
@@ -803,6 +812,153 @@ func (p *PostgresStore) DeleteSpeaker(ctx context.Context, id string) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+func (p *PostgresStore) DeleteSpeakers(ctx context.Context, ids []string) (int64, error) {
+	cleaned := cleanSpeakerIDs(ids)
+	if len(cleaned) == 0 {
+		return 0, nil
+	}
+	tag, err := p.pool.Exec(ctx, `DELETE FROM speakers WHERE id = ANY($1::text[])`, cleaned)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
+func (p *PostgresStore) ListSpeakerDuplicates(ctx context.Context, minSimilarity float64, limit int) ([]SpeakerDuplicatePair, error) {
+	if !p.vectorReady {
+		return []SpeakerDuplicatePair{}, nil
+	}
+	minSimilarity, limit = normalizeDuplicateParams(minSimilarity, limit)
+
+	rows, err := p.pool.Query(ctx, `
+		WITH pairs AS (
+			SELECT a.id AS a_id, b.id AS b_id, (1.0 - (a.centroid <=> b.centroid)) AS similarity
+			FROM speakers a
+			JOIN speakers b
+			  ON a.id < b.id
+			 AND a.embedding_model = b.embedding_model
+			 AND a.embedding_dim = b.embedding_dim
+			WHERE a.centroid IS NOT NULL
+			  AND b.centroid IS NOT NULL
+			  AND (1.0 - (a.centroid <=> b.centroid)) >= $1
+			ORDER BY similarity DESC
+			LIMIT $2
+		)
+		SELECT
+			sa.id, sa.seq_num, sa.display_name, sa.notes, sa.verified,
+			sa.embedding_model, sa.embedding_dim, sa.sample_count, sa.total_speech_sec,
+			sa.first_seen_at_utc, sa.last_seen_at_utc,
+			COALESCE((SELECT COUNT(DISTINCT se.chunk_id) FROM speaker_embeddings se WHERE se.speaker_id = sa.id), 0)::INTEGER,
+			COALESCE((SELECT ARRAY_AGG(DISTINCT se.station_id) FROM speaker_embeddings se WHERE se.speaker_id = sa.id), ARRAY[]::text[]),
+			COALESCE((
+				SELECT ARRAY_AGG(show_name) FROM (
+					SELECT ts.show_name FROM transcript_segments ts
+					WHERE ts.speaker_id = sa.id AND ts.show_name <> ''
+					GROUP BY ts.show_name ORDER BY COUNT(*) DESC LIMIT 3
+				) sub_a
+			), ARRAY[]::text[]),
+			sb.id, sb.seq_num, sb.display_name, sb.notes, sb.verified,
+			sb.embedding_model, sb.embedding_dim, sb.sample_count, sb.total_speech_sec,
+			sb.first_seen_at_utc, sb.last_seen_at_utc,
+			COALESCE((SELECT COUNT(DISTINCT se.chunk_id) FROM speaker_embeddings se WHERE se.speaker_id = sb.id), 0)::INTEGER,
+			COALESCE((SELECT ARRAY_AGG(DISTINCT se.station_id) FROM speaker_embeddings se WHERE se.speaker_id = sb.id), ARRAY[]::text[]),
+			COALESCE((
+				SELECT ARRAY_AGG(show_name) FROM (
+					SELECT ts.show_name FROM transcript_segments ts
+					WHERE ts.speaker_id = sb.id AND ts.show_name <> ''
+					GROUP BY ts.show_name ORDER BY COUNT(*) DESC LIMIT 3
+				) sub_b
+			), ARRAY[]::text[]),
+			pairs.similarity
+		FROM pairs
+		JOIN speakers sa ON sa.id = pairs.a_id
+		JOIN speakers sb ON sb.id = pairs.b_id
+		ORDER BY pairs.similarity DESC
+	`, minSimilarity, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]SpeakerDuplicatePair, 0)
+	for rows.Next() {
+		var a, b Speaker
+		var sim float64
+		if err := rows.Scan(
+			&a.ID, &a.SeqNum, &a.DisplayName, &a.Notes, &a.Verified,
+			&a.EmbeddingModel, &a.EmbeddingDim, &a.SampleCount, &a.TotalSpeechSec,
+			&a.FirstSeenAtUTC, &a.LastSeenAtUTC,
+			&a.ChunkCount, &a.Stations, &a.TopShows,
+			&b.ID, &b.SeqNum, &b.DisplayName, &b.Notes, &b.Verified,
+			&b.EmbeddingModel, &b.EmbeddingDim, &b.SampleCount, &b.TotalSpeechSec,
+			&b.FirstSeenAtUTC, &b.LastSeenAtUTC,
+			&b.ChunkCount, &b.Stations, &b.TopShows,
+			&sim,
+		); err != nil {
+			return nil, err
+		}
+		a.Label = FormatSpeakerLabel(a.DisplayName, a.SeqNum)
+		b.Label = FormatSpeakerLabel(b.DisplayName, b.SeqNum)
+		out = append(out, SpeakerDuplicatePair{
+			SpeakerA:   a,
+			SpeakerB:   b,
+			Similarity: math.Round(sim*1000) / 1000,
+		})
+	}
+	return out, rows.Err()
+}
+
+func mergeSpeakerNotes(targetNotes, sourceNotes string) string {
+	t := strings.TrimSpace(targetNotes)
+	s := strings.TrimSpace(sourceNotes)
+	if s == "" {
+		return t
+	}
+	if t == "" {
+		return s
+	}
+	if t == s || strings.Contains(t, s) {
+		return t
+	}
+	return t + "\n" + s
+}
+
+func cleanSpeakerIDs(ids []string) []string {
+	seen := make(map[string]struct{}, len(ids))
+	out := make([]string, 0, len(ids))
+	for _, raw := range ids {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out
+}
+
+func normalizeDuplicateParams(minSimilarity float64, limit int) (float64, int) {
+	if minSimilarity <= 0 {
+		minSimilarity = 0.65
+	}
+	if minSimilarity < 0.40 {
+		minSimilarity = 0.40
+	}
+	if minSimilarity > 0.99 {
+		minSimilarity = 0.99
+	}
+	if limit <= 0 {
+		limit = 25
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	return minSimilarity, limit
 }
 
 func (p *PostgresStore) ReassignSegmentsSpeaker(ctx context.Context, segmentIDs []int64, speakerID string) error {

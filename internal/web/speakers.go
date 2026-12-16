@@ -31,6 +31,11 @@ func (s *Server) handleAPIListSpeakers(w http.ResponseWriter, r *http.Request) {
 			filter.Offset = n
 		}
 	}
+	if raw := strings.TrimSpace(q.Get("min_speech_sec")); raw != "" {
+		if v, err := strconv.ParseFloat(raw, 64); err == nil && v > 0 {
+			filter.MinSpeechSec = v
+		}
+	}
 
 	speakers, total, err := s.store.ListSpeakers(r.Context(), filter)
 	if err != nil {
@@ -155,6 +160,60 @@ func (s *Server) handleAPIDeleteSpeaker(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleAPIListSpeakerDuplicates(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	minSim := 0.65
+	if raw := strings.TrimSpace(q.Get("min_similarity")); raw != "" {
+		if v, err := strconv.ParseFloat(raw, 64); err == nil && v > 0 {
+			minSim = v
+		}
+	}
+	limit := 25
+	if raw := strings.TrimSpace(q.Get("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	pairs, err := s.store.ListSpeakerDuplicates(r.Context(), minSim, limit)
+	if err != nil {
+		http.Error(w, "list speaker duplicates failed: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if pairs == nil {
+		pairs = []store.SpeakerDuplicatePair{}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"count": len(pairs),
+		"pairs": pairs,
+	})
+}
+
+type bulkDeleteSpeakersRequest struct {
+	IDs []string `json:"ids"`
+}
+
+func (s *Server) handleAPIBulkDeleteSpeakers(w http.ResponseWriter, r *http.Request) {
+	var req bulkDeleteSpeakersRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
+	if len(req.IDs) == 0 {
+		http.Error(w, "ids is required", http.StatusBadRequest)
+		return
+	}
+	deleted, err := s.store.DeleteSpeakers(r.Context(), req.IDs)
+	if err != nil {
+		http.Error(w, "bulk delete speakers failed: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"deleted": deleted,
+	})
 }
 
 type reassignSegmentsSpeakerRequest struct {

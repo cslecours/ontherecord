@@ -262,3 +262,126 @@ func TestSpeakersEndToEndPipeline(t *testing.T) {
 		t.Fatalf("delete speaker: status=%d", rec.Code)
 	}
 }
+
+func TestSpeakersDuplicatesMinSpeechMergeNotesAndBulkDelete(t *testing.T) {
+	srv, st := newSpeakerTestServer(t)
+	ctx := context.Background()
+
+	t0 := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	chunk := store.AudioChunk{
+		ID: "chunk-dup", StationID: "radio-1", ShowID: "news", ShowName: "News Hour",
+		ObjectKey: "radio-1/2026/12/15/chunk-dup.ogg", StartedAtUTC: t0, EndedAtUTC: t0.Add(15 * time.Minute),
+		DurationSec: 900, TranscriptStatus: "pending",
+	}
+	if err := st.InsertChunk(ctx, chunk); err != nil {
+		t.Fatalf("insert chunk: %v", err)
+	}
+
+	rec := doJSON(t, srv, "POST", "/api/worker/chunks/chunk-dup/transcript", map[string]any{
+		"worker_id": "tx-1",
+		"segments": []map[string]any{
+			{"start_sec": 0.0, "end_sec": 20.0, "text": "Long host intro about municipal transit."},
+			{"start_sec": 21.0, "end_sec": 26.0, "text": "Short caller question about snow removal."},
+			{"start_sec": 27.0, "end_sec": 45.0, "text": "Host follow-up with slightly different mic."},
+		},
+	}, "test-tok")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("submit transcript: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, srv, "POST", "/api/worker/speakers/claim", map[string]any{"worker_id": "diarizer-1"}, "test-tok")
+	var job store.ClaimedSpeakerJob
+	_ = json.NewDecoder(rec.Body).Decode(&job)
+
+	// SPK_0 (20s) and SPK_2 (18s) have cosine ~0.68 (below 0.72 auto-match, above 0.65 duplicate review).
+	// SPK_1 (5s) is orthogonal and shorter.
+	rec = doJSON(t, srv, "POST", "/api/worker/chunks/chunk-dup/speakers", map[string]any{
+		"worker_id":       "diarizer-1",
+		"embedding_model": "wespeaker_resnet34",
+		"speakers": []map[string]any{
+			{"local_id": "SPK_0", "speech_sec": 20.0, "embedding": []float32{1, 0, 0, 0}},
+			{"local_id": "SPK_1", "speech_sec": 5.0, "embedding": []float32{0, 1, 0, 0}},
+			{"local_id": "SPK_2", "speech_sec": 18.0, "embedding": []float32{0.68, 0, 0.7332, 0}},
+		},
+		"assignments": []map[string]any{
+			{"segment_id": job.Segments[0].ID, "local_speaker": "SPK_0"},
+			{"segment_id": job.Segments[1].ID, "local_speaker": "SPK_1"},
+			{"segment_id": job.Segments[2].ID, "local_speaker": "SPK_2"},
+		},
+	}, "test-tok")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("submit speakers: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 1. min_speech_sec filter should exclude the 5s speaker.
+	rec = doJSON(t, srv, "GET", "/api/speakers?min_speech_sec=15", nil, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list min_speech_sec: %d", rec.Code)
+	}
+	var filtered struct {
+		Total    int             `json:"total"`
+		Speakers []store.Speaker `json:"speakers"`
+	}
+	_ = json.NewDecoder(rec.Body).Decode(&filtered)
+	if filtered.Total != 2 {
+		t.Fatalf("expected 2 speakers with >=15s speech, got %d", filtered.Total)
+	}
+
+	// 2. Duplicates endpoint should return the SPK_0 / SPK_2 pair at 0.65 threshold.
+	rec = doJSON(t, srv, "GET", "/api/speakers/duplicates?min_similarity=0.65", nil, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list duplicates: %d %s", rec.Code, rec.Body.String())
+	}
+	var dupResp struct {
+		Count int                          `json:"count"`
+		Pairs []store.SpeakerDuplicatePair `json:"pairs"`
+	}
+	_ = json.NewDecoder(rec.Body).Decode(&dupResp)
+	if dupResp.Count != 1 {
+		t.Fatalf("expected 1 duplicate pair, got %d", dupResp.Count)
+	}
+	aID := dupResp.Pairs[0].SpeakerA.ID
+	bID := dupResp.Pairs[0].SpeakerB.ID
+
+	// 3. Merge preserves notes from both speakers.
+	_ = doJSON(t, srv, "PUT", "/api/speakers/"+aID, map[string]any{
+		"display_name": "Alex Rivera",
+		"notes":        "Morning host",
+	}, "")
+	_ = doJSON(t, srv, "PUT", "/api/speakers/"+bID, map[string]any{
+		"display_name": "",
+		"notes":        "Studio B mic",
+	}, "")
+	rec = doJSON(t, srv, "POST", "/api/speakers/"+bID+"/merge", map[string]any{
+		"target_id": aID,
+	}, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("merge: %d %s", rec.Code, rec.Body.String())
+	}
+	var merged store.Speaker
+	_ = json.NewDecoder(rec.Body).Decode(&merged)
+	if merged.Notes != "Morning host\nStudio B mic" {
+		t.Fatalf("expected merged notes to preserve both, got %q", merged.Notes)
+	}
+
+	// 4. Bulk delete remaining speakers.
+	rec = doJSON(t, srv, "GET", "/api/speakers", nil, "")
+	var remaining struct {
+		Speakers []store.Speaker `json:"speakers"`
+	}
+	_ = json.NewDecoder(rec.Body).Decode(&remaining)
+	ids := make([]string, 0, len(remaining.Speakers))
+	for _, sp := range remaining.Speakers {
+		ids = append(ids, sp.ID)
+	}
+	rec = doJSON(t, srv, "POST", "/api/speakers/bulk-delete", map[string]any{"ids": ids}, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("bulk delete: %d %s", rec.Code, rec.Body.String())
+	}
+	var bulkResp struct {
+		Deleted int64 `json:"deleted"`
+	}
+	_ = json.NewDecoder(rec.Body).Decode(&bulkResp)
+	if bulkResp.Deleted != int64(len(ids)) {
+		t.Fatalf("expected %d deleted, got %d", len(ids), bulkResp.Deleted)
+	}
+}

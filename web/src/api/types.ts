@@ -217,6 +217,17 @@ export interface SimilarSpeaker {
   similarity: number;
 }
 
+export interface SpeakerDuplicatePair {
+  speaker_a: Speaker;
+  speaker_b: Speaker;
+  similarity: number;
+}
+
+export interface SpeakerDuplicatesResponse {
+  count: number;
+  pairs: SpeakerDuplicatePair[];
+}
+
 export interface SpeakerDetail {
   speaker: Speaker;
   similar: SimilarSpeaker[];

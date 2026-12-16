@@ -1,5 +1,11 @@
 import { requestJSON } from '../lib/http';
-import type { Speaker, SpeakerDetail, SpeakerListResponse, SpeakerStatsResponse } from './types';
+import type {
+  Speaker,
+  SpeakerDetail,
+  SpeakerDuplicatesResponse,
+  SpeakerListResponse,
+  SpeakerStatsResponse,
+} from './types';
 
 export function fetchSpeakers(
   opts: {
@@ -7,6 +13,7 @@ export function fetchSpeakers(
     named?: 'all' | 'named' | 'unnamed';
     station?: string;
     show?: string;
+    min_speech_sec?: number;
     sort?: 'recent' | 'speech' | 'name';
     limit?: number;
     offset?: number;
@@ -18,6 +25,9 @@ export function fetchSpeakers(
   if (opts.named && opts.named !== 'all') params.set('named', opts.named);
   if (opts.station) params.set('station', opts.station);
   if (opts.show) params.set('show', opts.show);
+  if (opts.min_speech_sec && opts.min_speech_sec > 0) {
+    params.set('min_speech_sec', String(opts.min_speech_sec));
+  }
   if (opts.sort) params.set('sort', opts.sort);
   if (opts.limit) params.set('limit', String(opts.limit));
   if (opts.offset) params.set('offset', String(opts.offset));
@@ -65,6 +75,32 @@ export async function deleteSpeaker(id: string): Promise<void> {
   await requestJSON<void>(`/api/speakers/${encodeURIComponent(id)}`, {
     method: 'DELETE',
     fallbackError: 'Failed to delete speaker',
+  });
+}
+
+export function bulkDeleteSpeakers(ids: string[]): Promise<{ deleted: number }> {
+  return requestJSON<{ deleted: number }>('/api/speakers/bulk-delete', {
+    method: 'POST',
+    json: { ids },
+    fallbackError: 'Failed to delete speakers',
+  });
+}
+
+export function fetchSpeakerDuplicates(
+  opts: { min_similarity?: number; limit?: number } = {},
+  signal?: AbortSignal,
+): Promise<SpeakerDuplicatesResponse> {
+  const params = new URLSearchParams();
+  if (opts.min_similarity && opts.min_similarity > 0) {
+    params.set('min_similarity', String(opts.min_similarity));
+  }
+  if (opts.limit && opts.limit > 0) {
+    params.set('limit', String(opts.limit));
+  }
+  const qs = params.toString();
+  return requestJSON<SpeakerDuplicatesResponse>(`/api/speakers/duplicates${qs ? `?${qs}` : ''}`, {
+    signal,
+    fallbackError: 'Failed to load duplicate speakers',
   });
 }
 

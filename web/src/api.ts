@@ -31,8 +31,10 @@ export {
   fetchShowsCatalog,
 } from './api/shows';
 export {
+  bulkDeleteSpeakers,
   deleteSpeaker,
   fetchSpeakerDetail,
+  fetchSpeakerDuplicates,
   fetchSpeakerStats,
   fetchSpeakers,
   mergeSpeaker,

@@ -455,6 +455,13 @@ type SimilarSpeaker struct {
 	Similarity float64 `json:"similarity"`
 }
 
+// SpeakerDuplicatePair pairs two distinct speakers whose voiceprint centroids exceed a similarity threshold.
+type SpeakerDuplicatePair struct {
+	SpeakerA   Speaker `json:"speaker_a"`
+	SpeakerB   Speaker `json:"speaker_b"`
+	Similarity float64 `json:"similarity"`
+}
+
 // SpeakerDetail enriches a Speaker with similar merge candidates and recent sample segments.
 type SpeakerDetail struct {
 	Speaker        Speaker             `json:"speaker"`
@@ -464,13 +471,14 @@ type SpeakerDetail struct {
 
 // SpeakerFilter scopes ListSpeakers queries.
 type SpeakerFilter struct {
-	Query     string
-	Named     string // "" | "all" | "named" | "unnamed"
-	StationID string
-	ShowID    string
-	Sort      string // "recent" | "speech" | "name"
-	Limit     int
-	Offset    int
+	Query        string
+	Named        string // "" | "all" | "named" | "unnamed"
+	StationID    string
+	ShowID       string
+	MinSpeechSec float64
+	Sort         string // "recent" | "speech" | "name"
+	Limit        int
+	Offset       int
 }
 
 // SpeakerStats summarizes voice-indexed speaker coverage and diarizer queue progress.
@@ -605,10 +613,12 @@ type Store interface {
 	SaveChunkSpeakers(ctx context.Context, chunkID, workerID, model string, speakers []LocalSpeakerInput, assignments []SegmentSpeakerAssignment, cfg config.SpeakersConfig) (int, error)
 	FailSpeakerJob(ctx context.Context, chunkID, workerID, errMsg string, retryable bool) error
 	ListSpeakers(ctx context.Context, filter SpeakerFilter) ([]Speaker, int, error)
+	ListSpeakerDuplicates(ctx context.Context, minSimilarity float64, limit int) ([]SpeakerDuplicatePair, error)
 	GetSpeaker(ctx context.Context, id string) (SpeakerDetail, error)
 	UpdateSpeaker(ctx context.Context, id, displayName, notes string, verified *bool) (Speaker, error)
 	MergeSpeakers(ctx context.Context, sourceID, targetID string) (Speaker, error)
 	DeleteSpeaker(ctx context.Context, id string) error
+	DeleteSpeakers(ctx context.Context, ids []string) (int64, error)
 	ReassignSegmentsSpeaker(ctx context.Context, segmentIDs []int64, speakerID string) error
 	SpeakerStats(ctx context.Context) (SpeakerStats, error)
 }

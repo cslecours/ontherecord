@@ -505,6 +505,9 @@ func (m *MemStore) ListSpeakers(_ context.Context, f SpeakerFilter) ([]Speaker, 
 				continue
 			}
 		}
+		if f.MinSpeechSec > 0 && sp.TotalSpeechSec < f.MinSpeechSec {
+			continue
+		}
 		all = append(all, sp)
 	}
 
@@ -591,8 +594,8 @@ func (m *MemStore) GetSpeaker(_ context.Context, id string) (SpeakerDetail, erro
 	sort.Slice(detail.RecentSegments, func(i, j int) bool {
 		return detail.RecentSegments[i].StartedAtUTC.After(detail.RecentSegments[j].StartedAtUTC)
 	})
-	if len(detail.RecentSegments) > 10 {
-		detail.RecentSegments = detail.RecentSegments[:10]
+	if len(detail.RecentSegments) > 15 {
+		detail.RecentSegments = detail.RecentSegments[:15]
 	}
 	return detail, nil
 }
@@ -647,6 +650,7 @@ func (m *MemStore) MergeSpeakers(_ context.Context, sourceID, targetID string) (
 	if src.speaker.LastSeenAtUTC.After(dst.speaker.LastSeenAtUTC) {
 		dst.speaker.LastSeenAtUTC = src.speaker.LastSeenAtUTC
 	}
+	dst.speaker.Notes = mergeSpeakerNotes(dst.speaker.Notes, src.speaker.Notes)
 	delete(m.speakers, sourceID)
 	m.recomputeSpeakerCentroidLocked(targetID)
 	return m.hydrateSpeakerLocked(dst), nil
@@ -658,6 +662,26 @@ func (m *MemStore) DeleteSpeaker(_ context.Context, id string) error {
 	if _, ok := m.speakers[id]; !ok {
 		return ErrNotFound
 	}
+	m.deleteSpeakerLocked(id)
+	return nil
+}
+
+func (m *MemStore) DeleteSpeakers(_ context.Context, ids []string) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cleaned := cleanSpeakerIDs(ids)
+	var deleted int64
+	for _, id := range cleaned {
+		if _, ok := m.speakers[id]; !ok {
+			continue
+		}
+		m.deleteSpeakerLocked(id)
+		deleted++
+	}
+	return deleted, nil
+}
+
+func (m *MemStore) deleteSpeakerLocked(id string) {
 	delete(m.speakers, id)
 	kept := m.speakerEmbeddings[:0]
 	for _, emb := range m.speakerEmbeddings {
@@ -673,7 +697,47 @@ func (m *MemStore) DeleteSpeaker(_ context.Context, id string) error {
 			m.segments[i].SpeakerConfidence = 0
 		}
 	}
-	return nil
+}
+
+func (m *MemStore) ListSpeakerDuplicates(_ context.Context, minSimilarity float64, limit int) ([]SpeakerDuplicatePair, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	minSimilarity, limit = normalizeDuplicateParams(minSimilarity, limit)
+
+	ids := make([]string, 0, len(m.speakers))
+	for id := range m.speakers {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+
+	pairs := make([]SpeakerDuplicatePair, 0)
+	for i := 0; i < len(ids); i++ {
+		aRec := m.speakers[ids[i]]
+		if len(aRec.centroid) == 0 {
+			continue
+		}
+		for j := i + 1; j < len(ids); j++ {
+			bRec := m.speakers[ids[j]]
+			if len(bRec.centroid) != len(aRec.centroid) || bRec.speaker.EmbeddingModel != aRec.speaker.EmbeddingModel {
+				continue
+			}
+			sim := cosineSimilarity(aRec.centroid, bRec.centroid)
+			if sim >= minSimilarity {
+				pairs = append(pairs, SpeakerDuplicatePair{
+					SpeakerA:   m.hydrateSpeakerLocked(aRec),
+					SpeakerB:   m.hydrateSpeakerLocked(bRec),
+					Similarity: math.Round(sim*1000) / 1000,
+				})
+			}
+		}
+	}
+	sort.Slice(pairs, func(i, j int) bool {
+		return pairs[i].Similarity > pairs[j].Similarity
+	})
+	if len(pairs) > limit {
+		pairs = pairs[:limit]
+	}
+	return pairs, nil
 }
 
 func (m *MemStore) ReassignSegmentsSpeaker(_ context.Context, segmentIDs []int64, speakerID string) error {
