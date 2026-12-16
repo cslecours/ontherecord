@@ -6,6 +6,7 @@ services:
     build:
       context: ./services/database
     restart: unless-stopped
+    shm_size: 256m
     environment:
       POSTGRES_USER: ontherecord
       POSTGRES_PASSWORD: ${DB_PASSWORD:-ontherecord}

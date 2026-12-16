@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"time"
 
@@ -832,82 +833,152 @@ func (p *PostgresStore) ListSpeakerDuplicates(ctx context.Context, minSimilarity
 	}
 	minSimilarity, limit = normalizeDuplicateParams(minSimilarity, limit)
 
+	// Fetch speaker centroids in a single simple scan and compute pairwise cosine
+	// similarity in Go instead of a large SQL self-join (avoids Postgres parallel
+	// hash join /dev/shm exhaustion in default 64MB Docker containers).
 	rows, err := p.pool.Query(ctx, `
-		WITH pairs AS (
-			SELECT a.id AS a_id, b.id AS b_id, (1.0 - (a.centroid <=> b.centroid)) AS similarity
-			FROM speakers a
-			JOIN speakers b
-			  ON a.id < b.id
-			 AND a.embedding_model = b.embedding_model
-			 AND a.embedding_dim = b.embedding_dim
-			WHERE a.centroid IS NOT NULL
-			  AND b.centroid IS NOT NULL
-			  AND (1.0 - (a.centroid <=> b.centroid)) >= $1
-			ORDER BY similarity DESC
-			LIMIT $2
-		)
-		SELECT
-			sa.id, sa.seq_num, sa.display_name, sa.notes, sa.verified,
-			sa.embedding_model, sa.embedding_dim, sa.sample_count, sa.total_speech_sec,
-			sa.first_seen_at_utc, sa.last_seen_at_utc,
-			COALESCE((SELECT COUNT(DISTINCT se.chunk_id) FROM speaker_embeddings se WHERE se.speaker_id = sa.id), 0)::INTEGER,
-			COALESCE((SELECT ARRAY_AGG(DISTINCT se.station_id) FROM speaker_embeddings se WHERE se.speaker_id = sa.id), ARRAY[]::text[]),
-			COALESCE((
-				SELECT ARRAY_AGG(show_name) FROM (
-					SELECT ts.show_name FROM transcript_segments ts
-					WHERE ts.speaker_id = sa.id AND ts.show_name <> ''
-					GROUP BY ts.show_name ORDER BY COUNT(*) DESC LIMIT 3
-				) sub_a
-			), ARRAY[]::text[]),
-			sb.id, sb.seq_num, sb.display_name, sb.notes, sb.verified,
-			sb.embedding_model, sb.embedding_dim, sb.sample_count, sb.total_speech_sec,
-			sb.first_seen_at_utc, sb.last_seen_at_utc,
-			COALESCE((SELECT COUNT(DISTINCT se.chunk_id) FROM speaker_embeddings se WHERE se.speaker_id = sb.id), 0)::INTEGER,
-			COALESCE((SELECT ARRAY_AGG(DISTINCT se.station_id) FROM speaker_embeddings se WHERE se.speaker_id = sb.id), ARRAY[]::text[]),
-			COALESCE((
-				SELECT ARRAY_AGG(show_name) FROM (
-					SELECT ts.show_name FROM transcript_segments ts
-					WHERE ts.speaker_id = sb.id AND ts.show_name <> ''
-					GROUP BY ts.show_name ORDER BY COUNT(*) DESC LIMIT 3
-				) sub_b
-			), ARRAY[]::text[]),
-			pairs.similarity
-		FROM pairs
-		JOIN speakers sa ON sa.id = pairs.a_id
-		JOIN speakers sb ON sb.id = pairs.b_id
-		ORDER BY pairs.similarity DESC
-	`, minSimilarity, limit)
+		SELECT id, embedding_model, embedding_dim, centroid::text
+		FROM speakers
+		WHERE centroid IS NOT NULL AND embedding_dim > 0
+		ORDER BY total_speech_sec DESC, last_seen_at_utc DESC
+		LIMIT 1000
+	`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	out := make([]SpeakerDuplicatePair, 0)
+	type spkVec struct {
+		id    string
+		model string
+		dim   int
+		vec   []float32
+	}
+	vecs := make([]spkVec, 0, 128)
 	for rows.Next() {
-		var a, b Speaker
-		var sim float64
-		if err := rows.Scan(
-			&a.ID, &a.SeqNum, &a.DisplayName, &a.Notes, &a.Verified,
-			&a.EmbeddingModel, &a.EmbeddingDim, &a.SampleCount, &a.TotalSpeechSec,
-			&a.FirstSeenAtUTC, &a.LastSeenAtUTC,
-			&a.ChunkCount, &a.Stations, &a.TopShows,
-			&b.ID, &b.SeqNum, &b.DisplayName, &b.Notes, &b.Verified,
-			&b.EmbeddingModel, &b.EmbeddingDim, &b.SampleCount, &b.TotalSpeechSec,
-			&b.FirstSeenAtUTC, &b.LastSeenAtUTC,
-			&b.ChunkCount, &b.Stations, &b.TopShows,
-			&sim,
+		var id, model, vecText string
+		var dim int
+		if err := rows.Scan(&id, &model, &dim, &vecText); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if v := parseVectorText(vecText); len(v) > 0 {
+			vecs = append(vecs, spkVec{id: id, model: model, dim: dim, vec: v})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
+	if len(vecs) < 2 {
+		return []SpeakerDuplicatePair{}, nil
+	}
+
+	type rawPair struct {
+		aID string
+		bID string
+		sim float64
+	}
+	rawPairs := make([]rawPair, 0)
+	for i := 0; i < len(vecs); i++ {
+		a := vecs[i]
+		for j := i + 1; j < len(vecs); j++ {
+			b := vecs[j]
+			if a.dim != b.dim || a.model != b.model {
+				continue
+			}
+			sim := cosineSimilarity(a.vec, b.vec)
+			if sim >= minSimilarity {
+				aID, bID := a.id, b.id
+				if aID > bID {
+					aID, bID = bID, aID
+				}
+				rawPairs = append(rawPairs, rawPair{
+					aID: aID,
+					bID: bID,
+					sim: math.Round(sim*1000) / 1000,
+				})
+			}
+		}
+	}
+	if len(rawPairs) == 0 {
+		return []SpeakerDuplicatePair{}, nil
+	}
+
+	sort.Slice(rawPairs, func(i, j int) bool {
+		return rawPairs[i].sim > rawPairs[j].sim
+	})
+	if len(rawPairs) > limit {
+		rawPairs = rawPairs[:limit]
+	}
+
+	// Hydrate only the speakers that appear in the top duplicate pairs.
+	needIDs := make([]string, 0, len(rawPairs)*2)
+	seenID := make(map[string]struct{}, len(rawPairs)*2)
+	for _, rp := range rawPairs {
+		if _, ok := seenID[rp.aID]; !ok {
+			seenID[rp.aID] = struct{}{}
+			needIDs = append(needIDs, rp.aID)
+		}
+		if _, ok := seenID[rp.bID]; !ok {
+			seenID[rp.bID] = struct{}{}
+			needIDs = append(needIDs, rp.bID)
+		}
+	}
+
+	spRows, err := p.pool.Query(ctx, `
+		SELECT sp.id, sp.seq_num, sp.display_name, sp.notes, sp.verified,
+		       sp.embedding_model, sp.embedding_dim, sp.sample_count, sp.total_speech_sec,
+		       sp.first_seen_at_utc, sp.last_seen_at_utc,
+		       COALESCE((SELECT COUNT(DISTINCT se.chunk_id) FROM speaker_embeddings se WHERE se.speaker_id = sp.id), 0)::INTEGER,
+		       COALESCE((SELECT ARRAY_AGG(DISTINCT se.station_id) FROM speaker_embeddings se WHERE se.speaker_id = sp.id), ARRAY[]::text[]),
+		       COALESCE((
+		           SELECT ARRAY_AGG(show_name) FROM (
+		               SELECT ts.show_name FROM transcript_segments ts
+		               WHERE ts.speaker_id = sp.id AND ts.show_name <> ''
+		               GROUP BY ts.show_name ORDER BY COUNT(*) DESC LIMIT 3
+		           ) sub
+		       ), ARRAY[]::text[])
+		FROM speakers sp
+		WHERE sp.id = ANY($1::text[])
+	`, needIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer spRows.Close()
+
+	byID := make(map[string]Speaker, len(needIDs))
+	for spRows.Next() {
+		var sp Speaker
+		if err := spRows.Scan(
+			&sp.ID, &sp.SeqNum, &sp.DisplayName, &sp.Notes, &sp.Verified,
+			&sp.EmbeddingModel, &sp.EmbeddingDim, &sp.SampleCount, &sp.TotalSpeechSec,
+			&sp.FirstSeenAtUTC, &sp.LastSeenAtUTC,
+			&sp.ChunkCount, &sp.Stations, &sp.TopShows,
 		); err != nil {
 			return nil, err
 		}
-		a.Label = FormatSpeakerLabel(a.DisplayName, a.SeqNum)
-		b.Label = FormatSpeakerLabel(b.DisplayName, b.SeqNum)
+		sp.Label = FormatSpeakerLabel(sp.DisplayName, sp.SeqNum)
+		byID[sp.ID] = sp
+	}
+	if err := spRows.Err(); err != nil {
+		return nil, err
+	}
+
+	out := make([]SpeakerDuplicatePair, 0, len(rawPairs))
+	for _, rp := range rawPairs {
+		a, okA := byID[rp.aID]
+		b, okB := byID[rp.bID]
+		if !okA || !okB {
+			continue
+		}
 		out = append(out, SpeakerDuplicatePair{
 			SpeakerA:   a,
 			SpeakerB:   b,
-			Similarity: math.Round(sim*1000) / 1000,
+			Similarity: rp.sim,
 		})
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func mergeSpeakerNotes(targetNotes, sourceNotes string) string {

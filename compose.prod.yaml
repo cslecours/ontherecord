@@ -17,6 +17,7 @@ services:
   database:
     image: ${ONTHERECORD_POSTGRES_IMAGE:-ghcr.io/cslecours/ontherecord-postgres:18-alpine}
     restart: unless-stopped
+    shm_size: 256m
     environment:
       POSTGRES_USER: ${DB_USER:-ontherecord}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
