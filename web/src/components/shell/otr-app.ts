@@ -78,8 +78,11 @@ export class OtrApp extends OtrElement {
   private wideMql: MediaQueryList | null = null;
   private mobileMenuOpen = false;
   private sidebarCollapsed = false;
+  private playerDeckVisible = false;
+  private syncChromeVars: (() => void) | null = null;
 
   private outletEl!: HTMLElement;
+  private dockEl!: HTMLElement;
   private sectionLinks: HTMLAnchorElement[] = [];
   private topbarEl!: HTMLElement;
   private mobileRouteLabelEl!: HTMLElement;
@@ -246,6 +249,7 @@ export class OtrApp extends OtrElement {
     `);
 
     this.outletEl = this.$('#outlet');
+    this.dockEl = this.$<HTMLElement>('otr-player-dock');
     this.topbarEl = this.$('#topbar');
     this.mobileRouteLabelEl = this.$('#mobile-route-label');
     this.mobileMenuBtn = this.$<HTMLButtonElement>('#btn-mobile-menu');
@@ -321,6 +325,11 @@ export class OtrApp extends OtrElement {
     this.root.addEventListener('navigate', (e: Event) => {
       const path = (e as CustomEvent<{ path: string }>).detail.path;
       this.navigate(path);
+    });
+
+    this.root.addEventListener('player-deck-visibility', (e: Event) => {
+      this.playerDeckVisible = Boolean((e as CustomEvent<{ visible: boolean }>).detail?.visible);
+      this.syncDockVisibility();
     });
   }
 
@@ -440,20 +449,27 @@ export class OtrApp extends OtrElement {
     }
   }
 
+  private syncDockVisibility(): void {
+    const hideDock = this.currentSection === 'listen' && this.playerDeckVisible;
+    this.dockEl?.toggleAttribute('dock-hidden', hideDock);
+    this.syncChromeVars?.();
+  }
+
   private observeChromeSizes(): void {
     this.resizeObserver?.disconnect();
     const header = this.topbarEl;
-    const dock = this.$opt<HTMLElement>('otr-player-dock');
+    const dock = this.dockEl;
     const syncVars = () => {
       const headerHeight = header ? Math.ceil(header.getBoundingClientRect().height) : 0;
       document.documentElement.style.setProperty('--header-height', `${headerHeight}px`);
       if (dock) {
-        document.documentElement.style.setProperty(
-          '--dock-height',
-          `${Math.ceil(dock.getBoundingClientRect().height)}px`,
-        );
+        const dockHeight = dock.hasAttribute('dock-hidden')
+          ? 0
+          : Math.ceil(dock.getBoundingClientRect().height);
+        document.documentElement.style.setProperty('--dock-height', `${dockHeight}px`);
       }
     };
+    this.syncChromeVars = syncVars;
     syncVars();
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(syncVars);
@@ -544,11 +560,17 @@ export class OtrApp extends OtrElement {
     }
 
     if (section === 'listen') {
+      if (!alreadyMounted) {
+        this.playerDeckVisible = true;
+      }
+      this.syncDockVisibility();
       if (prevSection === 'settings') {
         void playerController.refreshStations().catch(() => {});
       }
       void playerController.openFromRouteSearch(window.location.search);
     } else {
+      this.playerDeckVisible = false;
+      this.syncDockVisibility();
       if (alreadyMounted) {
         const el = this.outletEl.firstElementChild as
           | (HTMLElement & { syncRoute?: () => void })

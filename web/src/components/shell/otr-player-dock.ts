@@ -16,6 +16,8 @@ const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 const dockSheet = createSheet(dockCSS);
 
 export class OtrPlayerDock extends OtrElement {
+  static observedAttributes = ['dock-hidden'];
+
   private lastPlaying: boolean | null = null;
   private lastDotState: 'preview' | 'playing' | 'live' | 'paused' | null = null;
   private lastNoticeText = '';
@@ -24,6 +26,7 @@ export class OtrPlayerDock extends OtrElement {
   private toolsOpen = false;
   private speedMenuOpen = false;
 
+  private dockInnerEl!: HTMLElement;
   private dotEl!: HTMLElement;
   private livePillEl!: HTMLElement;
   private clockEl!: HTMLElement;
@@ -149,6 +152,7 @@ export class OtrPlayerDock extends OtrElement {
       </div>
     `);
 
+    this.dockInnerEl = this.$('.dock-inner');
     this.dotEl = this.$('#state-dot');
     this.livePillEl = this.$('#dock-live-pill');
     this.clockEl = this.$('#dock-clock');
@@ -172,6 +176,29 @@ export class OtrPlayerDock extends OtrElement {
     this.toolsToggleBtn = this.$<HTMLButtonElement>('#btn-tools-toggle');
     this.zoomBtn = this.$<HTMLButtonElement>('#btn-zoom');
     this.trimToggleBtn = this.$<HTMLButtonElement>('#btn-trim-toggle');
+    this.syncDockHidden();
+  }
+
+  public attributeChangedCallback(name: string): void {
+    if (name === 'dock-hidden' && this.dockInnerEl) {
+      this.syncDockHidden();
+    }
+  }
+
+  private syncDockHidden(): void {
+    const hidden = this.hasAttribute('dock-hidden');
+    this.dockInnerEl.inert = hidden;
+    this.dockInnerEl.setAttribute('aria-hidden', String(hidden));
+    if (hidden) {
+      if (this.speedMenuOpen) {
+        this.speedMenuOpen = false;
+        this.syncSpeedMenu();
+      }
+      if (this.toolsOpen) {
+        this.toolsOpen = false;
+        this.syncTools();
+      }
+    }
   }
 
   protected bindEvents(): void {
@@ -197,7 +224,7 @@ export class OtrPlayerDock extends OtrElement {
         if (window.location.pathname !== '/listen' && window.location.pathname !== '/') {
           navigateTo(this, '/listen');
         } else {
-          playerController.locatePlayhead();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
         }
         return;
       }

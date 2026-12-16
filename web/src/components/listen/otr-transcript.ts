@@ -11,6 +11,8 @@ import type { PlaybackSnapshot } from '../../audio-engine';
 import { navigateTo } from '../../dom';
 import {
   iconCheck,
+  iconChevronDown,
+  iconChevronUp,
   iconDownload,
   iconLocate,
   iconMic,
@@ -47,7 +49,16 @@ export class OtrTranscript extends OtrElement {
   private filterTimer: number | null = null;
   private trimRafId: number | null = null;
   private exportMenuOpen = false;
+  private expanded = false;
+  private lastAutoExpandedQuery = '';
 
+  private headEl!: HTMLElement;
+  private toggleBtn!: HTMLButtonElement;
+  private previewBtn!: HTMLButtonElement;
+  private previewTimeEl!: HTMLElement;
+  private previewSpeakerEl!: HTMLElement;
+  private previewTextEl!: HTMLElement;
+  private bodyEl!: HTMLElement;
   private toolbarEl!: HTMLElement;
   private followBtn!: HTMLButtonElement;
   private filterInput!: HTMLInputElement;
@@ -71,54 +82,87 @@ export class OtrTranscript extends OtrElement {
   protected renderShell(): void {
     this.renderLit(html`
       <section class="card tx-card">
-        <div class="tx-toolbar" id="tx-toolbar">
-          <div class="tx-title-wrap">
-            <h2>${iconTranscript} Transcript</h2>
-            <span class="tx-counts" id="tx-counts"></span>
-          </div>
-          <div class="group">
-            <input type="search" id="tx-filter" placeholder="Filter transcript…" style="min-width: 170px;" />
-            <div class="tx-clip-pill hidden" id="tx-active-clip" title="Clip or copy current phrase">
-              <span id="tx-active-ts">--:--:--</span>
-              <button type="button" class="tx-chip" id="btn-active-in">In</button>
-              <button type="button" class="tx-chip" id="btn-active-out">Out</button>
-              <button type="button" class="tx-chip quote" id="btn-active-quote" title="Copy current phrase as quote"><span data-ic-quote>${iconQuote}</span><span data-ic-check hidden>${iconCheck}</span></button>
+        <div class="tx-head" id="tx-head">
+          <div class="tx-head-row">
+            <div class="tx-title-wrap">
+              <h2>${iconTranscript} Transcript</h2>
+              <span class="tx-counts" id="tx-counts"></span>
             </div>
-            <div class="export-popover">
-              <button type="button" class="btn sm" id="btn-export-toggle" aria-haspopup="true" aria-expanded="false" title="Export transcript as .txt, .md, .srt, or .vtt">${iconDownload} Export</button>
-              <div class="export-menu" id="export-menu">
-                <span class="export-menu-lbl">Scope</span>
-                <select id="export-scope" title="Transcript export scope"></select>
-                <span class="export-menu-lbl">Download format</span>
-                <div class="export-formats">
-                  <button type="button" class="btn sm" data-export-fmt="txt">.txt</button>
-                  <button type="button" class="btn sm" data-export-fmt="md">.md</button>
-                  <button type="button" class="btn sm" data-export-fmt="srt">.srt</button>
-                  <button type="button" class="btn sm" data-export-fmt="vtt">.vtt</button>
-                </div>
+            <button
+              type="button"
+              class="btn sm"
+              id="btn-tx-toggle"
+              aria-expanded="false"
+              aria-controls="tx-body"
+            >${iconChevronDown} Show</button>
+          </div>
+          <button
+            type="button"
+            class="tx-preview"
+            id="tx-preview"
+            title="Expand full transcript"
+          >
+            <span class="tx-preview-time hidden" id="tx-preview-time"></span>
+            <span class="tx-preview-speaker hidden" id="tx-preview-speaker"></span>
+            <span class="tx-preview-text" id="tx-preview-text">Click Show to browse full transcript</span>
+          </button>
+        </div>
+
+        <div class="tx-body hidden" id="tx-body">
+          <div class="tx-toolbar" id="tx-toolbar">
+            <div class="group tx-toolbar-left">
+              <input type="search" id="tx-filter" placeholder="Filter transcript…" style="min-width: 170px;" />
+              <div class="tx-clip-pill hidden" id="tx-active-clip" title="Clip or copy current phrase">
+                <span id="tx-active-ts">--:--:--</span>
+                <button type="button" class="tx-chip" id="btn-active-in">In</button>
+                <button type="button" class="tx-chip" id="btn-active-out">Out</button>
+                <button type="button" class="tx-chip quote" id="btn-active-quote" title="Copy current phrase as quote"><span data-ic-quote>${iconQuote}</span><span data-ic-check hidden>${iconCheck}</span></button>
               </div>
             </div>
-            <button type="button" class="btn sm" id="btn-locate" title="Scroll to current playhead">${iconLocate} Locate</button>
-            <button type="button" class="btn sm" id="btn-tx-follow">Auto-follow: On</button>
+            <div class="group">
+              <div class="export-popover">
+                <button type="button" class="btn sm" id="btn-export-toggle" aria-haspopup="true" aria-expanded="false" title="Export transcript as .txt, .md, .srt, or .vtt">${iconDownload} Export</button>
+                <div class="export-menu" id="export-menu">
+                  <span class="export-menu-lbl">Scope</span>
+                  <select id="export-scope" title="Transcript export scope"></select>
+                  <span class="export-menu-lbl">Download format</span>
+                  <div class="export-formats">
+                    <button type="button" class="btn sm" data-export-fmt="txt">.txt</button>
+                    <button type="button" class="btn sm" data-export-fmt="md">.md</button>
+                    <button type="button" class="btn sm" data-export-fmt="srt">.srt</button>
+                    <button type="button" class="btn sm" data-export-fmt="vtt">.vtt</button>
+                  </div>
+                </div>
+              </div>
+              <button type="button" class="btn sm" id="btn-locate" title="Scroll to current playhead">${iconLocate} Locate</button>
+              <button type="button" class="btn sm" id="btn-tx-follow">Auto-follow: On</button>
+            </div>
           </div>
-        </div>
-        <div class="tx-search-banner hidden" id="tx-search-banner">
-          <span id="tx-search-banner-text"></span>
-          <div class="group">
-            <button type="button" class="btn sm" id="btn-hit-prev" title="Previous match">↑ Prev</button>
-            <button type="button" class="btn sm" id="btn-hit-next" title="Next match">↓ Next</button>
-            <button type="button" class="btn sm" id="btn-hit-clear" title="Clear search highlight">Clear</button>
+          <div class="tx-search-banner hidden" id="tx-search-banner">
+            <span id="tx-search-banner-text"></span>
+            <div class="group">
+              <button type="button" class="btn sm" id="btn-hit-prev" title="Previous match">↑ Prev</button>
+              <button type="button" class="btn sm" id="btn-hit-next" title="Next match">↓ Next</button>
+              <button type="button" class="btn sm" id="btn-hit-clear" title="Clear search highlight">Clear</button>
+            </div>
           </div>
+          <div class="tx-legend">
+            <span class="legend-item"><span class="legend-swatch a"></span><span class="legend-swatch b"></span> Alternating colors mark pauses &amp; turn shifts</span>
+            <span>Click any phrase to play · Hover a turn for In/Out marks or 1-click Quote copy</span>
+          </div>
+          <div class="tx-stream" id="tx-stream"></div>
         </div>
-        <div class="tx-legend">
-          <span class="legend-item"><span class="legend-swatch a"></span><span class="legend-swatch b"></span> Alternating colors mark pauses &amp; turn shifts</span>
-          <span>Click any phrase to play · Hover a turn for In/Out marks or 1-click Quote copy</span>
-        </div>
-        <div class="tx-stream" id="tx-stream"></div>
         <dialog class="spk-dialog" id="spk-dialog" aria-label="Edit speaker"></dialog>
       </section>
     `);
 
+    this.headEl = this.$('#tx-head');
+    this.toggleBtn = this.$<HTMLButtonElement>('#btn-tx-toggle');
+    this.previewBtn = this.$<HTMLButtonElement>('#tx-preview');
+    this.previewTimeEl = this.$('#tx-preview-time');
+    this.previewSpeakerEl = this.$('#tx-preview-speaker');
+    this.previewTextEl = this.$('#tx-preview-text');
+    this.bodyEl = this.$('#tx-body');
     this.toolbarEl = this.$('#tx-toolbar');
     this.followBtn = this.$<HTMLButtonElement>('#btn-tx-follow');
     this.filterInput = this.$<HTMLInputElement>('#tx-filter');
@@ -136,6 +180,13 @@ export class OtrTranscript extends OtrElement {
   }
 
   protected bindEvents(): void {
+    this.toggleBtn.addEventListener('click', () => {
+      this.setExpanded(!this.expanded, false);
+    });
+    this.previewBtn.addEventListener('click', () => {
+      this.setExpanded(true, true);
+    });
+
     this.filterInput.addEventListener('input', () => {
       const value = this.filterInput.value;
       if (this.filterTimer != null) {
@@ -287,14 +338,100 @@ export class OtrTranscript extends OtrElement {
     playerController.on(
       'locate-segment',
       ({ segmentId, smooth }) => {
+        if (!this.expanded) return;
         this.scrollToSegment(segmentId ?? playerController.activeSegmentId, smooth, true);
       },
       this.signal,
     );
 
+    this.maybeAutoExpandForSearch();
+    this.syncExpandedUI();
     this.syncToolbarControls();
     this.renderTranscript();
     this.applyActiveHighlight(playerController.activeSegmentId, false, false);
+    this.syncPreview();
+  }
+
+  public expand(locate = false): void {
+    this.setExpanded(true, locate);
+  }
+
+  private maybeAutoExpandForSearch(): void {
+    const q = playerController.searchHighlightQuery.trim();
+    if (q && q !== this.lastAutoExpandedQuery) {
+      this.lastAutoExpandedQuery = q;
+      if (!this.expanded) {
+        this.setExpanded(true, false);
+      }
+    } else if (!q) {
+      this.lastAutoExpandedQuery = '';
+    }
+  }
+
+  private setExpanded(open: boolean, locate: boolean): void {
+    this.expanded = open;
+    this.syncExpandedUI();
+    if (open) {
+      this.scheduleTrimHighlights();
+      if (locate && playerController.activeSegmentId != null) {
+        window.requestAnimationFrame(() => {
+          this.scrollToSegment(playerController.activeSegmentId, true, true);
+        });
+      }
+    } else if (this.exportMenuOpen) {
+      this.exportMenuOpen = false;
+      this.syncExportMenu();
+    }
+  }
+
+  private syncExpandedUI(): void {
+    this.bodyEl.classList.toggle('hidden', !this.expanded);
+    this.previewBtn.classList.toggle('hidden', this.expanded);
+    this.headEl.classList.toggle('is-open', this.expanded);
+    this.toggleBtn.setAttribute('aria-expanded', String(this.expanded));
+    this.renderLit(
+      this.expanded ? html`${iconChevronUp} Hide` : html`${iconChevronDown} Show`,
+      this.toggleBtn,
+    );
+  }
+
+  private syncPreview(): void {
+    if (playerController.mode === 'live') {
+      this.previewTimeEl.classList.add('hidden');
+      this.previewSpeakerEl.classList.add('hidden');
+      this.previewTextEl.textContent = 'Live radio — open transcript to browse earlier today';
+      return;
+    }
+
+    const active = playerController.getActiveSegment();
+    if (active) {
+      const tz = playerController.timeline?.timezone || playerController.timezone;
+      this.previewTimeEl.textContent = formatClock(active.startMs, tz, true);
+      this.previewTimeEl.classList.remove('hidden');
+      if (active.seg.speaker_name) {
+        this.previewSpeakerEl.textContent = active.seg.speaker_name;
+        this.previewSpeakerEl.classList.remove('hidden');
+      } else {
+        this.previewSpeakerEl.classList.add('hidden');
+      }
+      this.previewTextEl.textContent = active.seg.text;
+      return;
+    }
+
+    this.previewTimeEl.classList.add('hidden');
+    this.previewSpeakerEl.classList.add('hidden');
+    if (
+      playerController.transcriptStatus === 'loading' ||
+      playerController.transcriptStatus === 'idle'
+    ) {
+      this.previewTextEl.textContent = 'Loading transcript…';
+    } else if (playerController.transcriptStatus === 'error') {
+      this.previewTextEl.textContent = 'Transcript unavailable';
+    } else if (playerController.segments.length === 0) {
+      this.previewTextEl.textContent = 'No transcript available for this day yet';
+    } else {
+      this.previewTextEl.textContent = 'Click Show to browse full transcript';
+    }
   }
 
   protected onDisconnect(): void {
@@ -515,6 +652,7 @@ export class OtrTranscript extends OtrElement {
   }
 
   private renderTranscript(): void {
+    this.maybeAutoExpandForSearch();
     this.segmentById.clear();
     this.segElById.clear();
     this.inTrimSegIds.clear();
@@ -532,6 +670,7 @@ export class OtrTranscript extends OtrElement {
       this.countsEl.textContent = '';
       this.searchBannerEl.classList.add('hidden');
       this.renderLit(html`<div class="tx-empty">Loading transcript…</div>`, this.streamEl);
+      this.syncPreview();
       return;
     }
 
@@ -542,6 +681,7 @@ export class OtrTranscript extends OtrElement {
         html`<div class="tx-empty">Transcript unavailable: ${playerController.transcriptError}</div>`,
         this.streamEl,
       );
+      this.syncPreview();
       return;
     }
 
@@ -556,6 +696,7 @@ export class OtrTranscript extends OtrElement {
         </div>`,
         this.streamEl,
       );
+      this.syncPreview();
       return;
     }
 
@@ -710,12 +851,15 @@ export class OtrTranscript extends OtrElement {
     }
     this.highlightedSegId = activeId;
     this.syncActiveClipPill();
+    this.syncPreview();
   }
 
   private syncPlayback(snap: PlaybackSnapshot): void {
     const nextId = playerController.activeSegmentId;
-    const allowScroll = playerController.autoFollow && snap.playing && !this.suppressNextAutoScroll;
+    const allowScroll =
+      this.expanded && playerController.autoFollow && snap.playing && !this.suppressNextAutoScroll;
     this.applyActiveHighlight(nextId, allowScroll, false);
+    this.syncPreview();
   }
 
   private applyActiveHighlight(

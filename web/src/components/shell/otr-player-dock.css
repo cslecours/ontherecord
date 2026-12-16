@@ -10,6 +10,18 @@
   -webkit-backdrop-filter: blur(14px);
   border-top: 1px solid var(--color-border-default);
   box-shadow: var(--shadow-dock);
+  transition:
+    background var(--duration-normal),
+    border-color var(--duration-normal),
+    box-shadow var(--duration-normal);
+}
+:host([dock-hidden]) {
+  pointer-events: none;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-top-color: transparent;
+  box-shadow: none;
 }
 
 .dock-toast {
@@ -62,6 +74,21 @@
   padding: var(--space-1-5) var(--space-4);
   display: grid;
   gap: var(--space-1-5);
+  transition:
+    transform var(--duration-normal),
+    opacity var(--duration-normal);
+}
+:host([dock-hidden]) .dock-inner {
+  transform: translateY(100%);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+:host([dock-hidden]) .dock-toast {
+  bottom: var(--space-4);
+}
+:host([dock-hidden]) .dock-toast.visible {
+  pointer-events: auto;
 }
 
 .drawer-tools {
