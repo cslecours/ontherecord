@@ -4,6 +4,7 @@ import {
   iconBook,
   iconBookmark,
   iconClose,
+  iconGitHub,
   iconHelp,
   iconMenu,
   iconMic,
@@ -132,7 +133,16 @@ export class OtrApp extends OtrElement {
           </div>
         </div>
         <div class="sidebar-foot">
-          <button type="button" class="icon-btn help-open-btn" id="btn-help-side" aria-label="Shortcuts and tips (?)" title="Shortcuts and tips (?)">${iconHelp}</button>
+          <a
+            class="icon-btn foot-icon-btn"
+            href="https://github.com/cslecours/ontherecord"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="GitHub repository"
+            title="GitHub repository"
+            >${iconGitHub}</a
+          >
+          <button type="button" class="icon-btn foot-icon-btn" id="btn-help-side" aria-label="Shortcuts and tips (?)" title="Shortcuts and tips (?)">${iconHelp}</button>
           <button type="button" class="theme-btn" id="btn-theme-side" aria-label="Theme: Auto" title="Switch theme (Auto / Light / Dark)"></button>
         </div>
       </aside>
@@ -156,6 +166,16 @@ export class OtrApp extends OtrElement {
           </nav>
 
           <div class="topbar-right">
+            <a
+              class="icon-btn"
+              id="topbar-github"
+              href="https://github.com/cslecours/ontherecord"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="GitHub repository"
+              title="GitHub repository"
+              >${iconGitHub}</a
+            >
             <button type="button" class="icon-btn" id="btn-help-top" aria-label="Shortcuts and tips (?)" title="Shortcuts and tips (?)">${iconHelp}</button>
             <a class="icon-btn" id="topbar-settings" href="/settings" data-route="/settings" data-section="settings" aria-label="Settings" title="Settings">${iconSettings}</a>
             <button type="button" class="theme-btn" id="btn-theme-top" aria-label="Theme: Auto" title="Switch theme (Auto / Light / Dark)"></button>

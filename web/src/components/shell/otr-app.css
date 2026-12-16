@@ -276,11 +276,16 @@ main {
 .help-tip-entry strong {
   color: var(--color-text-primary);
 }
-.sidebar-foot .help-open-btn {
+.sidebar-foot .foot-icon-btn {
   flex: 0 0 32px;
 }
-:host([sidebar-collapsed]) .sidebar-foot .help-open-btn {
-  flex-basis: 100%;
+:host([sidebar-collapsed]) .sidebar-foot {
+  flex-direction: column;
+  align-items: center;
+}
+:host([sidebar-collapsed]) .sidebar-foot .foot-icon-btn {
+  flex: 0 0 32px;
+  width: 32px;
 }
 
 :is(a, button):focus-visible {
@@ -509,7 +514,10 @@ main {
     padding: var(--space-1-5) var(--space-2-5);
   }
   :host([sidebar-collapsed]) .sidebar-foot .theme-btn {
-    padding: var(--space-1-5);
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    padding: 0;
   }
   :host([sidebar-collapsed]) .sidebar-foot .theme-btn span {
     display: none;
