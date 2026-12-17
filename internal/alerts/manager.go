@@ -129,10 +129,23 @@ func (m *Manager) NotifyWatchlistHits(
 			break
 		}
 		localTime := h.StartedAtUTC.In(loc).Format("2006-01-02 15:04:05 MST")
+		var matchDesc string
+		switch h.MatchKind {
+		case "speaker":
+			if h.MatchScore > 0 {
+				matchDesc = fmt.Sprintf("voice detected: %s, %.0f%%", h.MatchedTerm, h.MatchScore*100)
+			} else {
+				matchDesc = fmt.Sprintf("voice detected: %s", h.MatchedTerm)
+			}
+		case "semantic":
+			matchDesc = fmt.Sprintf("semantic match %.0f%%: %q", h.MatchScore*100, h.MatchedTerm)
+		default:
+			matchDesc = fmt.Sprintf("matched %q", h.MatchedTerm)
+		}
 		if h.ShowName != "" {
-			fmt.Fprintf(&body, "- [%s] %s (matched %q):\n", localTime, h.ShowName, h.MatchedTerm)
+			fmt.Fprintf(&body, "- [%s] %s (%s):\n", localTime, h.ShowName, matchDesc)
 		} else {
-			fmt.Fprintf(&body, "- [%s] (matched %q):\n", localTime, h.MatchedTerm)
+			fmt.Fprintf(&body, "- [%s] (%s):\n", localTime, matchDesc)
 		}
 		fmt.Fprintf(&body, "  \"%s\"\n", strings.TrimSpace(h.Snippet))
 		if base != "" {

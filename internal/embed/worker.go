@@ -44,6 +44,18 @@ type Worker struct {
 	mu                sync.RWMutex
 	lastError         string
 	lastEmbeddedAtUTC *time.Time
+	onChunkEmbedded   func(ctx context.Context, chunk store.AudioChunk, windows []store.TranscriptWindow)
+}
+
+// SetOnChunkEmbedded registers a post-embedding callback invoked after a chunk's windows
+// are persisted (e.g. for semantic watchlist evaluation).
+func (w *Worker) SetOnChunkEmbedded(fn func(ctx context.Context, chunk store.AudioChunk, windows []store.TranscriptWindow)) {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	w.onChunkEmbedded = fn
+	w.mu.Unlock()
 }
 
 // NewWorker constructs an embedding worker from config. If cfg.Enabled is false,
@@ -280,7 +292,11 @@ func (w *Worker) EmbedChunk(ctx context.Context, chunk store.AudioChunk) error {
 	w.mu.Lock()
 	w.lastError = ""
 	w.lastEmbeddedAtUTC = &now
+	cb := w.onChunkEmbedded
 	w.mu.Unlock()
+	if cb != nil {
+		cb(ctx, chunk, windows)
+	}
 	return nil
 }
 

@@ -366,11 +366,13 @@ func (s *Server) handleWorkerSubmitSpeakers(w http.ResponseWriter, r *http.Reque
 		LastSpeedRT:   speedRT,
 		LastSeenAtUTC: time.Now().UTC(),
 	}, 1)
+	speakerHits := s.processChunkSpeakerWatchlist(r.Context(), chunkID)
 	s.log.Info("saved chunk speakers",
 		"chunk_id", chunkID,
 		"worker_id", workerID,
 		"local_speakers", len(req.Speakers),
 		"assigned_segments", assigned,
+		"watchlist_hits", speakerHits,
 		"wall_sec", req.WallSec,
 	)
 	w.Header().Set("Content-Type", "application/json")
@@ -378,6 +380,7 @@ func (s *Server) handleWorkerSubmitSpeakers(w http.ResponseWriter, r *http.Reque
 		"status":            "done",
 		"local_speakers":    len(req.Speakers),
 		"assigned_segments": assigned,
+		"watchlist_hits":    speakerHits,
 	})
 }
 

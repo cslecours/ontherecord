@@ -146,11 +146,17 @@ func (p *PostgresStore) ReplaceSearchAliases(ctx context.Context, aliases []Sear
 }
 
 func (p *PostgresStore) ListWatchlistRules(ctx context.Context) ([]WatchlistRule, error) {
-	rows, err := p.pool.Query(ctx, `
-		SELECT id, name, terms_json, station_ids_json, enabled, email_enabled, cooldown_minutes
+	embExpr := "''"
+	if p.vectorReady {
+		embExpr = "COALESCE(semantic_embedding::text, '')"
+	}
+	query := fmt.Sprintf(`
+		SELECT id, name, terms_json, speaker_ids_json, semantic_query, semantic_threshold,
+		       semantic_model, %s, station_ids_json, enabled, email_enabled, cooldown_minutes
 		FROM watchlist_rules
 		ORDER BY sort_order ASC, id ASC
-	`)
+	`, embExpr)
+	rows, err := p.pool.Query(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -159,17 +165,28 @@ func (p *PostgresStore) ListWatchlistRules(ctx context.Context) ([]WatchlistRule
 	var out []WatchlistRule
 	for rows.Next() {
 		var r WatchlistRule
-		var termsJSON, stationsJSON []byte
-		if err := rows.Scan(&r.ID, &r.Name, &termsJSON, &stationsJSON, &r.Enabled, &r.EmailEnabled, &r.CooldownMinutes); err != nil {
+		var termsJSON, speakersJSON, stationsJSON []byte
+		var embText string
+		if err := rows.Scan(
+			&r.ID, &r.Name, &termsJSON, &speakersJSON, &r.SemanticQuery, &r.SemanticThreshold,
+			&r.SemanticModel, &embText, &stationsJSON, &r.Enabled, &r.EmailEnabled, &r.CooldownMinutes,
+		); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(termsJSON, &r.Terms)
+		_ = json.Unmarshal(speakersJSON, &r.SpeakerIDs)
 		_ = json.Unmarshal(stationsJSON, &r.StationIDs)
 		if r.Terms == nil {
 			r.Terms = []string{}
 		}
+		if r.SpeakerIDs == nil {
+			r.SpeakerIDs = []string{}
+		}
 		if r.StationIDs == nil {
 			r.StationIDs = []string{}
+		}
+		if embText != "" {
+			r.SemanticEmbedding = parseVectorText(embText)
 		}
 		out = append(out, r)
 	}
@@ -203,28 +220,84 @@ func (p *PostgresStore) ReplaceWatchlistRules(ctx context.Context, rules []Watch
 		if len(termsRaw) == 0 || string(termsRaw) == "null" {
 			termsRaw = []byte("[]")
 		}
+		spkRaw, _ := json.Marshal(r.SpeakerIDs)
+		if len(spkRaw) == 0 || string(spkRaw) == "null" {
+			spkRaw = []byte("[]")
+		}
 		stRaw, _ := json.Marshal(r.StationIDs)
 		if len(stRaw) == 0 || string(stRaw) == "null" {
 			stRaw = []byte("[]")
 		}
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO watchlist_rules (
-				id, name, terms_json, station_ids_json, enabled, email_enabled, cooldown_minutes, sort_order, updated_at_utc
-			) VALUES ($1, $2, $3::jsonb, $4::jsonb, $5, $6, $7, $8, NOW())
-			ON CONFLICT (id) DO UPDATE SET
-				name = EXCLUDED.name,
-				terms_json = EXCLUDED.terms_json,
-				station_ids_json = EXCLUDED.station_ids_json,
-				enabled = EXCLUDED.enabled,
-				email_enabled = EXCLUDED.email_enabled,
-				cooldown_minutes = EXCLUDED.cooldown_minutes,
-				sort_order = EXCLUDED.sort_order,
-				updated_at_utc = NOW()
-		`, r.ID, r.Name, string(termsRaw), string(stRaw), r.Enabled, r.EmailEnabled, r.CooldownMinutes, i); err != nil {
-			return err
+		if p.vectorReady {
+			var vecArg any
+			if len(r.SemanticEmbedding) > 0 {
+				vecArg = formatVector(r.SemanticEmbedding)
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO watchlist_rules (
+					id, name, terms_json, speaker_ids_json, semantic_query, semantic_threshold,
+					semantic_model, semantic_embedding, station_ids_json, enabled, email_enabled,
+					cooldown_minutes, sort_order, updated_at_utc
+				) VALUES ($1, $2, $3::jsonb, $4::jsonb, $5, $6, $7, $8::vector, $9::jsonb, $10, $11, $12, $13, NOW())
+				ON CONFLICT (id) DO UPDATE SET
+					name = EXCLUDED.name,
+					terms_json = EXCLUDED.terms_json,
+					speaker_ids_json = EXCLUDED.speaker_ids_json,
+					semantic_query = EXCLUDED.semantic_query,
+					semantic_threshold = EXCLUDED.semantic_threshold,
+					semantic_model = EXCLUDED.semantic_model,
+					semantic_embedding = EXCLUDED.semantic_embedding,
+					station_ids_json = EXCLUDED.station_ids_json,
+					enabled = EXCLUDED.enabled,
+					email_enabled = EXCLUDED.email_enabled,
+					cooldown_minutes = EXCLUDED.cooldown_minutes,
+					sort_order = EXCLUDED.sort_order,
+					updated_at_utc = NOW()
+			`, r.ID, r.Name, string(termsRaw), string(spkRaw), r.SemanticQuery, r.SemanticThreshold,
+				r.SemanticModel, vecArg, string(stRaw), r.Enabled, r.EmailEnabled, r.CooldownMinutes, i); err != nil {
+				return err
+			}
+		} else {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO watchlist_rules (
+					id, name, terms_json, speaker_ids_json, semantic_query, semantic_threshold,
+					semantic_model, station_ids_json, enabled, email_enabled, cooldown_minutes,
+					sort_order, updated_at_utc
+				) VALUES ($1, $2, $3::jsonb, $4::jsonb, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, NOW())
+				ON CONFLICT (id) DO UPDATE SET
+					name = EXCLUDED.name,
+					terms_json = EXCLUDED.terms_json,
+					speaker_ids_json = EXCLUDED.speaker_ids_json,
+					semantic_query = EXCLUDED.semantic_query,
+					semantic_threshold = EXCLUDED.semantic_threshold,
+					semantic_model = EXCLUDED.semantic_model,
+					station_ids_json = EXCLUDED.station_ids_json,
+					enabled = EXCLUDED.enabled,
+					email_enabled = EXCLUDED.email_enabled,
+					cooldown_minutes = EXCLUDED.cooldown_minutes,
+					sort_order = EXCLUDED.sort_order,
+					updated_at_utc = NOW()
+			`, r.ID, r.Name, string(termsRaw), string(spkRaw), r.SemanticQuery, r.SemanticThreshold,
+				r.SemanticModel, string(stRaw), r.Enabled, r.EmailEnabled, r.CooldownMinutes, i); err != nil {
+				return err
+			}
 		}
 	}
 	return tx.Commit(ctx)
+}
+
+func (p *PostgresStore) UpdateWatchlistRuleEmbedding(ctx context.Context, ruleID, model string, embedding []float32) error {
+	if !p.vectorReady || len(embedding) == 0 {
+		return nil
+	}
+	_, err := p.pool.Exec(ctx, `
+		UPDATE watchlist_rules
+		SET semantic_model = $1,
+		    semantic_embedding = $2::vector,
+		    updated_at_utc = NOW()
+		WHERE id = $3
+	`, strings.TrimSpace(model), formatVector(embedding), strings.TrimSpace(ruleID))
+	return err
 }
 
 func (p *PostgresStore) ReplaceChunkEntities(ctx context.Context, chunkID string, entities []TranscriptEntity) error {
@@ -454,24 +527,42 @@ func (p *PostgresStore) ListEntityOccurrences(ctx context.Context, f OccurrenceF
 }
 
 func (p *PostgresStore) ReplaceChunkWatchlistHits(ctx context.Context, chunkID string, hits []WatchlistHit) error {
+	return p.replaceChunkWatchlistHitsInternal(ctx, chunkID, "", hits)
+}
+
+func (p *PostgresStore) ReplaceChunkWatchlistHitsByKind(ctx context.Context, chunkID, matchKind string, hits []WatchlistHit) error {
+	return p.replaceChunkWatchlistHitsInternal(ctx, chunkID, normalizeMatchKind(matchKind), hits)
+}
+
+func (p *PostgresStore) replaceChunkWatchlistHitsInternal(ctx context.Context, chunkID, matchKind string, hits []WatchlistHit) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
 
-	if _, err := tx.Exec(ctx, `DELETE FROM watchlist_hits WHERE chunk_id = $1`, chunkID); err != nil {
-		return err
+	if matchKind == "" {
+		if _, err := tx.Exec(ctx, `DELETE FROM watchlist_hits WHERE chunk_id = $1`, chunkID); err != nil {
+			return err
+		}
+	} else {
+		if _, err := tx.Exec(ctx, `DELETE FROM watchlist_hits WHERE chunk_id = $1 AND match_kind = $2`, chunkID, matchKind); err != nil {
+			return err
+		}
 	}
 	for _, h := range hits {
+		kind := matchKind
+		if kind == "" {
+			kind = normalizeMatchKind(h.MatchKind)
+		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO watchlist_hits (
-				rule_id, rule_name, matched_term, chunk_id, segment_id,
+				rule_id, rule_name, match_kind, match_score, speaker_id, matched_term, chunk_id, segment_id,
 				station_id, show_id, show_name, started_at_utc, ended_at_utc,
 				snippet, notified, created_at_utc
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW())
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NOW())
 		`,
-			h.RuleID, h.RuleName, h.MatchedTerm, chunkID, h.SegmentID,
+			h.RuleID, h.RuleName, kind, h.MatchScore, strings.TrimSpace(h.SpeakerID), h.MatchedTerm, chunkID, h.SegmentID,
 			h.StationID, h.ShowID, h.ShowName, h.StartedAtUTC.UTC(), h.EndedAtUTC.UTC(),
 			h.Snippet, h.Notified,
 		); err != nil {
@@ -505,6 +596,11 @@ func (p *PostgresStore) ListWatchlistHits(ctx context.Context, f WatchlistHitFil
 		args = append(args, f.StationID)
 		argN++
 	}
+	if strings.TrimSpace(f.MatchKind) != "" {
+		where = append(where, fmt.Sprintf("match_kind = $%d", argN))
+		args = append(args, normalizeMatchKind(f.MatchKind))
+		argN++
+	}
 	if f.FromUTC != nil {
 		where = append(where, fmt.Sprintf("started_at_utc >= $%d", argN))
 		args = append(args, f.FromUTC.UTC())
@@ -522,7 +618,7 @@ func (p *PostgresStore) ListWatchlistHits(ctx context.Context, f WatchlistHitFil
 	}
 
 	sqlQuery := fmt.Sprintf(`
-		SELECT id, rule_id, rule_name, matched_term, chunk_id, segment_id,
+		SELECT id, rule_id, rule_name, match_kind, match_score, speaker_id, matched_term, chunk_id, segment_id,
 		       station_id, show_id, show_name, started_at_utc, ended_at_utc,
 		       snippet, notified, created_at_utc
 		FROM watchlist_hits
@@ -543,11 +639,14 @@ func (p *PostgresStore) ListWatchlistHits(ctx context.Context, f WatchlistHitFil
 	for rows.Next() {
 		var h WatchlistHit
 		if err := rows.Scan(
-			&h.ID, &h.RuleID, &h.RuleName, &h.MatchedTerm, &h.ChunkID, &h.SegmentID,
+			&h.ID, &h.RuleID, &h.RuleName, &h.MatchKind, &h.MatchScore, &h.SpeakerID, &h.MatchedTerm, &h.ChunkID, &h.SegmentID,
 			&h.StationID, &h.ShowID, &h.ShowName, &h.StartedAtUTC, &h.EndedAtUTC,
 			&h.Snippet, &h.Notified, &h.CreatedAtUTC,
 		); err != nil {
 			return nil, err
+		}
+		if h.MatchKind == "" {
+			h.MatchKind = "term"
 		}
 		out = append(out, h)
 	}

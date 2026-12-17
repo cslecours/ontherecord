@@ -399,10 +399,16 @@ export interface SearchAlias {
   aliases: string[];
 }
 
+export type WatchlistMatchKind = 'term' | 'speaker' | 'semantic';
+
 export interface WatchlistRule {
   id: string;
   name: string;
   terms: string[];
+  speaker_ids?: string[];
+  semantic_query?: string;
+  semantic_threshold?: number;
+  semantic_model?: string;
   station_ids?: string[];
   enabled: boolean;
   email_enabled: boolean;
@@ -413,6 +419,9 @@ export interface WatchlistHit {
   id: number;
   rule_id: string;
   rule_name: string;
+  match_kind?: WatchlistMatchKind;
+  match_score?: number;
+  speaker_id?: string;
   matched_term: string;
   chunk_id: string;
   segment_id?: number;
@@ -512,6 +521,8 @@ export interface SettingsPayload {
   glossary: string[];
   aliases?: SearchAlias[];
   watchlist?: WatchlistRule[];
+  semantic_available?: boolean;
+  speakers_enabled?: boolean;
 }
 
 export interface ShowSummary {

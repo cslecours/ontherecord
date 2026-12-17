@@ -287,23 +287,31 @@ type SearchAlias struct {
 	Aliases    []string `json:"aliases" yaml:"aliases"`
 }
 
-// WatchlistRule defines a tracked person, organization, or phrase that logs hits
-// and optionally dispatches cooldown-deduplicated SMTPS email alerts.
+// WatchlistRule defines a tracked keyword/alias, speaker voiceprint, and/or semantic concept
+// rule that logs hits and optionally dispatches cooldown-deduplicated SMTPS email alerts.
 type WatchlistRule struct {
-	ID              string   `json:"id" yaml:"id"`
-	Name            string   `json:"name" yaml:"name"`
-	Terms           []string `json:"terms" yaml:"terms"`
-	StationIDs      []string `json:"station_ids,omitempty" yaml:"station_ids,omitempty"`
-	Enabled         bool     `json:"enabled" yaml:"enabled"`
-	EmailEnabled    bool     `json:"email_enabled" yaml:"email_enabled"`
-	CooldownMinutes int      `json:"cooldown_minutes" yaml:"cooldown_minutes"`
+	ID                string    `json:"id" yaml:"id"`
+	Name              string    `json:"name" yaml:"name"`
+	Terms             []string  `json:"terms" yaml:"terms,omitempty"`
+	SpeakerIDs        []string  `json:"speaker_ids,omitempty" yaml:"speaker_ids,omitempty"`
+	SemanticQuery     string    `json:"semantic_query,omitempty" yaml:"semantic_query,omitempty"`
+	SemanticThreshold float64   `json:"semantic_threshold,omitempty" yaml:"semantic_threshold,omitempty"`
+	SemanticModel     string    `json:"semantic_model,omitempty" yaml:"-"`
+	SemanticEmbedding []float32 `json:"-" yaml:"-"`
+	StationIDs        []string  `json:"station_ids,omitempty" yaml:"station_ids,omitempty"`
+	Enabled           bool      `json:"enabled" yaml:"enabled"`
+	EmailEnabled      bool      `json:"email_enabled" yaml:"email_enabled"`
+	CooldownMinutes   int       `json:"cooldown_minutes" yaml:"cooldown_minutes"`
 }
 
-// WatchlistHit records one matched transcript segment for a WatchlistRule.
+// WatchlistHit records one matched transcript segment or window for a WatchlistRule.
 type WatchlistHit struct {
 	ID           int64     `json:"id"`
 	RuleID       string    `json:"rule_id"`
 	RuleName     string    `json:"rule_name"`
+	MatchKind    string    `json:"match_kind,omitempty"`  // "term" | "speaker" | "semantic"
+	MatchScore   float64   `json:"match_score,omitempty"` // cosine similarity (semantic) or confidence (speaker)
+	SpeakerID    string    `json:"speaker_id,omitempty"`
 	MatchedTerm  string    `json:"matched_term"`
 	ChunkID      string    `json:"chunk_id"`
 	SegmentID    int64     `json:"segment_id,omitempty"`
@@ -321,6 +329,7 @@ type WatchlistHit struct {
 type WatchlistHitFilter struct {
 	RuleID    string
 	StationID string
+	MatchKind string
 	FromUTC   *time.Time
 	ToUTC     *time.Time
 	Limit     int
@@ -618,11 +627,13 @@ type Store interface {
 	ReplaceSearchAliases(ctx context.Context, aliases []SearchAlias) error
 	ListWatchlistRules(ctx context.Context) ([]WatchlistRule, error)
 	ReplaceWatchlistRules(ctx context.Context, rules []WatchlistRule) error
+	UpdateWatchlistRuleEmbedding(ctx context.Context, ruleID, model string, embedding []float32) error
 	ReplaceChunkEntities(ctx context.Context, chunkID string, entities []TranscriptEntity) error
 	ListMentionSummaries(ctx context.Context, filter MentionFilter) ([]EntitySummary, error)
 	ListEntityOccurrences(ctx context.Context, filter OccurrenceFilter) ([]TranscriptEntity, error)
 	CountTranscriptEntities(ctx context.Context) (int64, error)
 	ReplaceChunkWatchlistHits(ctx context.Context, chunkID string, hits []WatchlistHit) error
+	ReplaceChunkWatchlistHitsByKind(ctx context.Context, chunkID, matchKind string, hits []WatchlistHit) error
 	ListWatchlistHits(ctx context.Context, filter WatchlistHitFilter) ([]WatchlistHit, error)
 
 	// Worker fleet presence

@@ -1262,7 +1262,7 @@ func (m *MemStore) ListChunkTranscriptSegments(_ context.Context, chunkID string
 	var out []TranscriptSegment
 	for _, seg := range m.segments {
 		if seg.ChunkID == chunkID {
-			out = append(out, seg)
+			out = append(out, m.enrichSegmentSpeakerLocked(seg))
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -1326,7 +1326,11 @@ func (m *MemStore) ListWatchlistRules(_ context.Context) ([]WatchlistRule, error
 	for i, r := range m.watchlistRules {
 		cp := r
 		cp.Terms = append([]string(nil), r.Terms...)
+		cp.SpeakerIDs = append([]string(nil), r.SpeakerIDs...)
 		cp.StationIDs = append([]string(nil), r.StationIDs...)
+		if len(r.SemanticEmbedding) > 0 {
+			cp.SemanticEmbedding = append([]float32(nil), r.SemanticEmbedding...)
+		}
 		out[i] = cp
 	}
 	return out, nil
@@ -1348,6 +1352,23 @@ func (m *MemStore) ReplaceWatchlistRules(_ context.Context, rules []WatchlistRul
 		}
 	}
 	m.watchlistHits = keptHits
+	return nil
+}
+
+func (m *MemStore) UpdateWatchlistRuleEmbedding(_ context.Context, ruleID, model string, embedding []float32) error {
+	if len(embedding) == 0 {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id := strings.TrimSpace(ruleID)
+	for i := range m.watchlistRules {
+		if m.watchlistRules[i].ID == id {
+			m.watchlistRules[i].SemanticModel = strings.TrimSpace(model)
+			m.watchlistRules[i].SemanticEmbedding = append([]float32(nil), embedding...)
+			return nil
+		}
+	}
 	return nil
 }
 
@@ -1559,11 +1580,23 @@ func (m *MemStore) ListEntityOccurrences(_ context.Context, f OccurrenceFilter) 
 }
 
 func (m *MemStore) ReplaceChunkWatchlistHits(_ context.Context, chunkID string, hits []WatchlistHit) error {
+	return m.replaceChunkWatchlistHitsLocked(chunkID, "", hits)
+}
+
+func (m *MemStore) ReplaceChunkWatchlistHitsByKind(_ context.Context, chunkID, matchKind string, hits []WatchlistHit) error {
+	return m.replaceChunkWatchlistHitsLocked(chunkID, normalizeMatchKind(matchKind), hits)
+}
+
+func (m *MemStore) replaceChunkWatchlistHitsLocked(chunkID, matchKind string, hits []WatchlistHit) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	kept := m.watchlistHits[:0]
 	for _, h := range m.watchlistHits {
 		if h.ChunkID != chunkID {
+			kept = append(kept, h)
+			continue
+		}
+		if matchKind != "" && normalizeMatchKind(h.MatchKind) != matchKind {
 			kept = append(kept, h)
 		}
 	}
@@ -1574,6 +1607,11 @@ func (m *MemStore) ReplaceChunkWatchlistHits(_ context.Context, chunkID string, 
 		cp.ID = m.nextHit
 		m.nextHit++
 		cp.ChunkID = chunkID
+		if matchKind != "" {
+			cp.MatchKind = matchKind
+		} else {
+			cp.MatchKind = normalizeMatchKind(cp.MatchKind)
+		}
 		cp.StartedAtUTC = cp.StartedAtUTC.UTC()
 		cp.EndedAtUTC = cp.EndedAtUTC.UTC()
 		if cp.CreatedAtUTC.IsZero() {
@@ -1596,6 +1634,10 @@ func (m *MemStore) ListWatchlistHits(_ context.Context, f WatchlistHitFilter) ([
 	if offset < 0 {
 		offset = 0
 	}
+	wantKind := ""
+	if strings.TrimSpace(f.MatchKind) != "" {
+		wantKind = normalizeMatchKind(f.MatchKind)
+	}
 	var out []WatchlistHit
 	for _, h := range m.watchlistHits {
 		if f.RuleID != "" && h.RuleID != f.RuleID {
@@ -1604,11 +1646,17 @@ func (m *MemStore) ListWatchlistHits(_ context.Context, f WatchlistHitFilter) ([
 		if f.StationID != "" && h.StationID != f.StationID {
 			continue
 		}
+		if wantKind != "" && normalizeMatchKind(h.MatchKind) != wantKind {
+			continue
+		}
 		if f.FromUTC != nil && h.StartedAtUTC.Before(f.FromUTC.UTC()) {
 			continue
 		}
 		if f.ToUTC != nil && !h.StartedAtUTC.Before(f.ToUTC.UTC()) {
 			continue
+		}
+		if h.MatchKind == "" {
+			h.MatchKind = "term"
 		}
 		out = append(out, h)
 	}

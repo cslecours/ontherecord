@@ -39,6 +39,7 @@ func (p *PostgresStore) ensureVectorExtension(ctx context.Context, conn *pgxpool
 	}
 	_, _ = conn.Exec(ctx, `ALTER TABLE speakers ADD COLUMN IF NOT EXISTS centroid vector`)
 	_, _ = conn.Exec(ctx, `ALTER TABLE speaker_embeddings ADD COLUMN IF NOT EXISTS embedding vector`)
+	_, _ = conn.Exec(ctx, `ALTER TABLE watchlist_rules ADD COLUMN IF NOT EXISTS semantic_embedding vector`)
 	return true
 }
 

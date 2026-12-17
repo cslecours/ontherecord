@@ -44,6 +44,7 @@ export class OtrMentions extends OtrElement {
   private days = 1;
   private stationFilter = '';
   private typeFilter: '' | 'PERSON' | 'ORG' = '';
+  private hitKindFilter: '' | 'term' | 'speaker' | 'semantic' = '';
   private data: MentionsResponse | null = null;
   private loading = false;
   private reindexing = false;
@@ -114,7 +115,15 @@ export class OtrMentions extends OtrElement {
                 </div>
               </details>
             </div>
-            <a class="btn sm" href="/settings?tab=intel" data-nav="/settings?tab=intel">Manage Rules</a>
+            <div class="group">
+              <div class="seg-group" id="hit-kind-group" role="group" aria-label="Watchlist match type">
+                <button type="button" class="seg-btn active" data-hit-kind="">All</button>
+                <button type="button" class="seg-btn" data-hit-kind="term">Keyword</button>
+                <button type="button" class="seg-btn" data-hit-kind="speaker">Voice</button>
+                <button type="button" class="seg-btn" data-hit-kind="semantic">Semantic</button>
+              </div>
+              <a class="btn sm" href="/settings?tab=intel" data-nav="/settings?tab=intel">Manage Rules</a>
+            </div>
           </div>
           <div id="hits-list" class="hits-list"></div>
         </section>
@@ -181,6 +190,18 @@ export class OtrMentions extends OtrElement {
       this.expandedKey = '';
       this.occurrences.clear();
       void this.loadMentions();
+    });
+
+    this.$('#hit-kind-group').addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-hit-kind]');
+      if (!btn) return;
+      const nextKind = (btn.dataset.hitKind || '') as '' | 'term' | 'speaker' | 'semantic';
+      if (nextKind === this.hitKindFilter) return;
+      this.hitKindFilter = nextKind;
+      for (const b of this.root.querySelectorAll<HTMLButtonElement>('[data-hit-kind]')) {
+        b.classList.toggle('active', (b.dataset.hitKind || '') === this.hitKindFilter);
+      }
+      this.renderHits();
     });
 
     this.dateInput.addEventListener('change', () => {
@@ -419,15 +440,21 @@ export class OtrMentions extends OtrElement {
   }
 
   private renderHits(): void {
-    const hits: WatchlistHit[] = this.data?.watchlist_hits || [];
-    this.hitsCountEl.textContent = String(hits.length);
+    const allHits: WatchlistHit[] = this.data?.watchlist_hits || [];
+    const hits = this.hitKindFilter
+      ? allHits.filter((h) => (h.match_kind || 'term') === this.hitKindFilter)
+      : allHits;
+    this.hitsCountEl.textContent =
+      this.hitKindFilter && hits.length !== allHits.length
+        ? `${hits.length} / ${allHits.length}`
+        : String(hits.length);
 
     if (this.loading && !this.data) {
       this.renderLit(html`<div class="meta">Loading watchlist hits…</div>`, this.hitsEl);
       return;
     }
 
-    if (hits.length === 0) {
+    if (allHits.length === 0) {
       this.renderLit(
         this.watchlistRuleCount === 0
           ? html`
@@ -441,10 +468,18 @@ export class OtrMentions extends OtrElement {
           `
           : html`
             <div class="empty-inline">
-              <span>No watchlist hits in this window. Add tracked people, organizations, or topics in Settings to log hits and trigger SMTPS alerts.</span>
+              <span>No watchlist hits in this window. Add tracked keywords, speakers, or semantic concepts in Settings to log hits and trigger SMTPS alerts.</span>
               <a class="btn sm" href="/settings?tab=intel" data-nav="/settings?tab=intel">Configure Watchlist</a>
             </div>
           `,
+        this.hitsEl,
+      );
+      return;
+    }
+
+    if (hits.length === 0) {
+      this.renderLit(
+        html`<div class="empty-inline"><span>No ${this.hitKindFilter} watchlist hits in this window.</span></div>`,
         this.hitsEl,
       );
       return;
@@ -456,11 +491,29 @@ export class OtrMentions extends OtrElement {
         const dateStr = formatDateISO(startMs, this.timezone);
         const clockStr = formatClock(startMs, this.timezone, true);
         const stName = this.stationNames.get(h.station_id) || h.station_id;
+        const kind = h.match_kind || 'term';
+        const scorePct = h.match_score ? Math.round(h.match_score * 100) : 0;
+
+        let kindBadge = html`<span class="badge muted">Keyword</span>`;
+        if (kind === 'speaker') {
+          kindBadge = h.speaker_id
+            ? html`<a
+                class="badge voice-pill"
+                href=${`/speakers?id=${encodeURIComponent(h.speaker_id)}`}
+                data-nav=${`/speakers?id=${encodeURIComponent(h.speaker_id)}`}
+                title="Open voice profile"
+              >${iconMic} Voice: ${h.matched_term}${scorePct > 0 ? ` · ${scorePct}%` : ''}</a>`
+            : html`<span class="badge voice-pill">${iconMic} Voice: ${h.matched_term}</span>`;
+        } else if (kind === 'semantic') {
+          kindBadge = html`<span class="badge green" title=${`Concept: ${h.matched_term}`}>Semantic${scorePct > 0 ? ` ${scorePct}%` : ''}</span>`;
+        }
+
         return html`
           <article class="hit-card">
             <div class="hit-head">
               <div class="hit-meta">
                 <span class="badge amber">${h.rule_name}</span>
+                ${kindBadge}
                 <span class="badge blue">${stName}</span>
                 ${h.show_name ? html`<span class="hit-show">${h.show_name}</span>` : null}
                 <span class="hit-time">${dateStr} ${clockStr}</span>
@@ -473,7 +526,9 @@ export class OtrMentions extends OtrElement {
                 data-play-at=${h.started_at_utc}
               >${iconPlay} Play</button>
             </div>
-            <div class="hit-text">${unsafeHTML(highlightText(h.snippet, h.matched_term))}</div>
+            <div class="hit-text">
+              ${kind === 'term' ? unsafeHTML(highlightText(h.snippet, h.matched_term)) : h.snippet}
+            </div>
           </article>
         `;
       })}`,

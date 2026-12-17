@@ -180,10 +180,20 @@ func NormalizeWatchlistRules(in []WatchlistRule) []WatchlistRule {
 	for i, r := range in {
 		name := strings.TrimSpace(r.Name)
 		terms := normalizeGlossary(r.Terms)
-		if name == "" && len(terms) > 0 {
-			name = terms[0]
+		speakerIDs := cleanSpeakerIDs(r.SpeakerIDs)
+		semQuery := strings.TrimSpace(r.SemanticQuery)
+
+		if name == "" {
+			switch {
+			case len(terms) > 0:
+				name = terms[0]
+			case semQuery != "":
+				name = truncatePreviewText([]string{semQuery}, 48)
+			case len(speakerIDs) > 0:
+				name = "Speaker Watch"
+			}
 		}
-		if name == "" || len(terms) == 0 {
+		if name == "" || (len(terms) == 0 && len(speakerIDs) == 0 && semQuery == "") {
 			continue
 		}
 		id := slugifyRuleID(r.ID)
@@ -212,17 +222,59 @@ func NormalizeWatchlistRules(in []WatchlistRule) []WatchlistRule {
 		if cooldown > 1440 {
 			cooldown = 1440
 		}
+
+		semThreshold := r.SemanticThreshold
+		if semQuery != "" {
+			if semThreshold <= 0 {
+				semThreshold = 0.62
+			}
+			if semThreshold < 0.30 {
+				semThreshold = 0.30
+			}
+			if semThreshold > 0.95 {
+				semThreshold = 0.95
+			}
+			semThreshold = math.Round(semThreshold*100) / 100
+		} else {
+			semThreshold = 0
+		}
+
+		var semModel string
+		var semEmb []float32
+		if semQuery != "" {
+			semModel = strings.TrimSpace(r.SemanticModel)
+			if len(r.SemanticEmbedding) > 0 {
+				semEmb = append([]float32(nil), r.SemanticEmbedding...)
+			}
+		}
+
 		out = append(out, WatchlistRule{
-			ID:              id,
-			Name:            name,
-			Terms:           terms,
-			StationIDs:      normalizeGlossary(r.StationIDs),
-			Enabled:         r.Enabled,
-			EmailEnabled:    r.EmailEnabled,
-			CooldownMinutes: cooldown,
+			ID:                id,
+			Name:              name,
+			Terms:             terms,
+			SpeakerIDs:        speakerIDs,
+			SemanticQuery:     semQuery,
+			SemanticThreshold: semThreshold,
+			SemanticModel:     semModel,
+			SemanticEmbedding: semEmb,
+			StationIDs:        normalizeGlossary(r.StationIDs),
+			Enabled:           r.Enabled,
+			EmailEnabled:      r.EmailEnabled,
+			CooldownMinutes:   cooldown,
 		})
 	}
 	return out
+}
+
+func normalizeMatchKind(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "speaker":
+		return "speaker"
+	case "semantic":
+		return "semantic"
+	default:
+		return "term"
+	}
 }
 
 func slugifyRuleID(raw string) string {

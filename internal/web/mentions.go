@@ -217,6 +217,7 @@ func (s *Server) handleAPIWatchlistHits(w http.ResponseWriter, r *http.Request) 
 	hits, err := s.store.ListWatchlistHits(r.Context(), store.WatchlistHitFilter{
 		RuleID:    strings.TrimSpace(q.Get("rule_id")),
 		StationID: strings.TrimSpace(q.Get("station")),
+		MatchKind: strings.TrimSpace(q.Get("kind")),
 		FromUTC:   &fromUTC,
 		Limit:     limit,
 	})
@@ -344,30 +345,40 @@ func (s *Server) processChunkIntelligence(ctx context.Context, chunk store.Audio
 	}
 
 	ruleMatches := intel.EvaluateWatchlist(chunk, segs, rules, aliases)
-	if len(ruleMatches) == 0 {
-		if err := s.store.ReplaceChunkWatchlistHits(ctx, chunk.ID, nil); err != nil {
-			s.log.Warn("intel: failed to clear stale watchlist hits", "chunk_id", chunk.ID, "err", err)
-		}
-		return len(entities), 0
-	}
+	hitCount := s.dispatchAndSaveWatchlistMatches(ctx, chunk, "term", ruleMatches)
+	return len(entities), hitCount
+}
 
-	stationName := chunk.StationID
+func (s *Server) resolveStationName(ctx context.Context, stationID string) string {
 	if stations, sErr := s.store.ListStations(ctx); sErr == nil {
 		for _, st := range stations {
-			if st.ID == chunk.StationID && st.Name != "" {
-				stationName = st.Name
-				break
-			}
-		}
-	} else {
-		for _, st := range s.cfg.Stations {
-			if st.ID == chunk.StationID && st.Name != "" {
-				stationName = st.Name
-				break
+			if st.ID == stationID && st.Name != "" {
+				return st.Name
 			}
 		}
 	}
+	for _, st := range s.cfg.Stations {
+		if st.ID == stationID && st.Name != "" {
+			return st.Name
+		}
+	}
+	return stationID
+}
 
+func (s *Server) dispatchAndSaveWatchlistMatches(
+	ctx context.Context,
+	chunk store.AudioChunk,
+	matchKind string,
+	ruleMatches []intel.WatchlistRuleMatch,
+) int {
+	if len(ruleMatches) == 0 {
+		if err := s.store.ReplaceChunkWatchlistHitsByKind(ctx, chunk.ID, matchKind, nil); err != nil {
+			s.log.Warn("intel: failed to clear stale watchlist hits", "chunk_id", chunk.ID, "kind", matchKind, "err", err)
+		}
+		return 0
+	}
+
+	stationName := s.resolveStationName(ctx, chunk.StationID)
 	var allHits []store.WatchlistHit
 	for _, rm := range ruleMatches {
 		notified := false
@@ -388,8 +399,81 @@ func (s *Server) processChunkIntelligence(ctx context.Context, chunk store.Audio
 		}
 	}
 
-	if err := s.store.ReplaceChunkWatchlistHits(ctx, chunk.ID, allHits); err != nil {
-		s.log.Warn("intel: failed to persist watchlist hits", "chunk_id", chunk.ID, "err", err)
+	if err := s.store.ReplaceChunkWatchlistHitsByKind(ctx, chunk.ID, matchKind, allHits); err != nil {
+		s.log.Warn("intel: failed to persist watchlist hits", "chunk_id", chunk.ID, "kind", matchKind, "err", err)
 	}
-	return len(entities), len(allHits)
+	return len(allHits)
+}
+
+// processChunkSpeakerWatchlist evaluates speaker-aware watchlist rules right after
+// diarization assigns speakers to a chunk's segments.
+func (s *Server) processChunkSpeakerWatchlist(ctx context.Context, chunkID string) int {
+	rules, err := s.store.ListWatchlistRules(ctx)
+	if err != nil || len(rules) == 0 {
+		return 0
+	}
+	hasSpeakerRule := false
+	for _, r := range rules {
+		if r.Enabled && len(r.SpeakerIDs) > 0 {
+			hasSpeakerRule = true
+			break
+		}
+	}
+	if !hasSpeakerRule {
+		return 0
+	}
+
+	chunk, err := s.store.GetChunk(ctx, chunkID)
+	if err != nil {
+		s.log.Warn("intel: failed to load chunk for speaker watchlist", "chunk_id", chunkID, "err", err)
+		return 0
+	}
+	segs, err := s.store.ListChunkTranscriptSegments(ctx, chunkID)
+	if err != nil || len(segs) == 0 {
+		return 0
+	}
+
+	matches := intel.EvaluateSpeakerWatchlist(chunk, segs, rules, s.cfg.Speakers.MinEnrollSpeechSec)
+	return s.dispatchAndSaveWatchlistMatches(ctx, chunk, "speaker", matches)
+}
+
+// processChunkSemanticWatchlist evaluates semantic concept watchlist rules right after
+// embed.Worker embeds a chunk's transcript windows. Lazily embeds any rule missing an
+// embedding for the active model.
+func (s *Server) processChunkSemanticWatchlist(ctx context.Context, chunk store.AudioChunk, windows []store.TranscriptWindow) {
+	if len(windows) == 0 || s.embedder == nil || !s.embedder.Enabled() {
+		return
+	}
+	rules, err := s.store.ListWatchlistRules(ctx)
+	if err != nil || len(rules) == 0 {
+		return
+	}
+
+	activeModel := strings.TrimSpace(s.embedder.Model())
+	hasSemanticRule := false
+	for i := range rules {
+		if !rules[i].Enabled || strings.TrimSpace(rules[i].SemanticQuery) == "" {
+			continue
+		}
+		hasSemanticRule = true
+		if len(rules[i].SemanticEmbedding) == 0 || (activeModel != "" && rules[i].SemanticModel != activeModel) {
+			vec, embErr := s.embedder.EmbedQuery(ctx, rules[i].SemanticQuery)
+			if embErr != nil {
+				s.log.Warn("intel: lazy semantic watchlist embedding failed", "rule_id", rules[i].ID, "err", embErr)
+				continue
+			}
+			rules[i].SemanticEmbedding = vec
+			rules[i].SemanticModel = activeModel
+			_ = s.store.UpdateWatchlistRuleEmbedding(ctx, rules[i].ID, activeModel, vec)
+		}
+	}
+	if !hasSemanticRule {
+		return
+	}
+
+	matches := intel.EvaluateSemanticWatchlist(chunk, windows, rules)
+	hits := s.dispatchAndSaveWatchlistMatches(ctx, chunk, "semantic", matches)
+	if hits > 0 {
+		s.log.Info("semantic watchlist matched chunk", "chunk_id", chunk.ID, "station", chunk.StationID, "hits", hits)
+	}
 }

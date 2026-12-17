@@ -2,8 +2,10 @@ import { html } from 'lit-html';
 import { live } from 'lit-html/directives/live.js';
 import {
   fetchSettings,
+  fetchSpeakers,
   importSettingsYAML,
   type SearchAlias,
+  type Speaker,
   type StationConfig,
   saveAliases,
   saveGlossary,
@@ -16,6 +18,7 @@ import {
   iconDownload,
   iconFileText,
   iconHelp,
+  iconMic,
   iconPlus,
   iconRadio,
   iconTag,
@@ -37,6 +40,9 @@ export class OtrSettings extends OtrElement {
   private glossary: string[] = [];
   private aliases: SearchAlias[] = [];
   private watchlist: WatchlistRule[] = [];
+  private namedSpeakers: Speaker[] = [];
+  private semanticAvailable = false;
+  private speakersEnabled = true;
   private stationsDirty = false;
   private glossaryDirty = false;
   private aliasesDirty = false;
@@ -113,7 +119,7 @@ export class OtrSettings extends OtrElement {
               </div>
             </div>
             <p class="meta" style="margin:0 0 0.6rem;">
-              Track people, organizations, or phrases across newly transcribed chunks. Matches inherit Search Aliases, log to the <strong>Mentions</strong> feed, and optionally send cooldown-deduplicated SMTPS alert emails.
+              Track keywords/aliases, voice-indexed speakers, or semantic concepts across new broadcasts. Hits log to the <strong>Mentions</strong> feed and optionally send cooldown-deduplicated SMTPS alert emails.
             </p>
             <div id="watchlist-feedback" class="feedback" style="margin-bottom:0.5rem;" role="status" aria-live="polite"></div>
             <div id="watchlist-list"></div>
@@ -291,6 +297,9 @@ export class OtrSettings extends OtrElement {
         id: '',
         name: '',
         terms: [],
+        speaker_ids: [],
+        semantic_query: '',
+        semantic_threshold: 0.62,
         station_ids: [],
         enabled: true,
         email_enabled: true,
@@ -323,6 +332,21 @@ export class OtrSettings extends OtrElement {
       );
       if (addExample) {
         this.addExampleWatchlistRule();
+        return;
+      }
+      const rmSpk = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(
+        '[data-remove-watch-speaker]',
+      );
+      if (rmSpk) {
+        const card = rmSpk.closest<HTMLElement>('[data-watch-row]');
+        const item = card ? this.watchlist[Number(card.dataset.watchRow)] : null;
+        const sid = rmSpk.dataset.removeWatchSpeaker;
+        if (item && sid) {
+          item.speaker_ids = (item.speaker_ids || []).filter((id) => id !== sid);
+          this.watchlistDirty = true;
+          this.syncDirtyUI();
+          this.renderWatchlist();
+        }
         return;
       }
       const rm = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(
@@ -632,14 +656,15 @@ export class OtrSettings extends OtrElement {
   }
 
   private syncWatchlistFromEvent(e: Event): void {
-    const el = e.target as HTMLInputElement | null;
+    const el = e.target as HTMLInputElement | HTMLSelectElement | null;
     const field = el?.dataset.wf;
     if (!el || !field) return;
-    const row = el.closest<HTMLTableRowElement>('tr[data-watch-row]');
+    const row = el.closest<HTMLElement>('[data-watch-row]');
     if (!row) return;
     const item = this.watchlist[Number(row.dataset.watchRow)];
     if (!item) return;
 
+    let rerender = false;
     switch (field) {
       case 'name':
         item.name = el.value;
@@ -650,6 +675,36 @@ export class OtrSettings extends OtrElement {
           .map((s) => s.trim())
           .filter(Boolean);
         break;
+      case 'add_speaker': {
+        const sid = el.value.trim();
+        if (sid) {
+          const cur = item.speaker_ids || [];
+          if (!cur.includes(sid)) {
+            item.speaker_ids = [...cur, sid];
+          }
+          el.value = '';
+          rerender = true;
+        }
+        break;
+      }
+      case 'semantic_query':
+        item.semantic_query = el.value;
+        if (
+          item.semantic_query.trim() &&
+          !(item.semantic_threshold && item.semantic_threshold > 0)
+        ) {
+          item.semantic_threshold = 0.62;
+        }
+        break;
+      case 'semantic_threshold': {
+        const v = Number(el.value);
+        if (Number.isFinite(v) && v >= 0.3 && v <= 0.95) {
+          item.semantic_threshold = Math.round(v * 100) / 100;
+          const out = row.querySelector<HTMLElement>('[data-wf-threshold-val]');
+          if (out) out.textContent = `${Math.round(item.semantic_threshold * 100)}%`;
+        }
+        break;
+      }
       case 'station_ids':
         item.station_ids = el.value
           .split(',')
@@ -662,15 +717,18 @@ export class OtrSettings extends OtrElement {
         break;
       }
       case 'enabled':
-        item.enabled = el.checked;
+        item.enabled = (el as HTMLInputElement).checked;
         break;
       case 'email_enabled':
-        item.email_enabled = el.checked;
+        item.email_enabled = (el as HTMLInputElement).checked;
         break;
     }
     if (!this.watchlistDirty) {
       this.watchlistDirty = true;
       this.syncDirtyUI();
+    }
+    if (rerender) {
+      this.renderWatchlist();
     }
   }
 
@@ -695,8 +753,14 @@ export class OtrSettings extends OtrElement {
   private async load(): Promise<boolean> {
     const signal = this.nextRequestSignal('load');
     try {
-      const data = await fetchSettings(signal);
+      const [data, spkRes] = await Promise.all([
+        fetchSettings(signal),
+        fetchSpeakers({ named: 'named', sort: 'name', limit: 200 }, signal).catch(() => null),
+      ]);
       if (signal.aborted) return false;
+      this.namedSpeakers = spkRes?.speakers || [];
+      this.semanticAvailable = Boolean(data.semantic_available);
+      this.speakersEnabled = data.speakers_enabled !== false;
       this.stations = (data.stations || []).map((s) => ({
         ...s,
         enabled: s.enabled !== false,
@@ -714,6 +778,10 @@ export class OtrSettings extends OtrElement {
         id: w.id || '',
         name: w.name || '',
         terms: [...(w.terms || [])],
+        speaker_ids: [...(w.speaker_ids || [])],
+        semantic_query: w.semantic_query || '',
+        semantic_threshold: w.semantic_threshold || 0.62,
+        semantic_model: w.semantic_model || '',
         station_ids: [...(w.station_ids || [])],
         enabled: w.enabled !== false,
         email_enabled: w.email_enabled !== false,
@@ -818,6 +886,11 @@ export class OtrSettings extends OtrElement {
     );
   }
 
+  private speakerLabelById(id: string): string {
+    const found = this.namedSpeakers.find((s) => s.id === id);
+    return found ? found.label : id;
+  }
+
   private renderWatchlist(): void {
     this.watchlistCountEl.textContent = `${this.watchlist.length} rule${this.watchlist.length === 1 ? '' : 's'}`;
     if (this.watchlist.length === 0) {
@@ -825,7 +898,7 @@ export class OtrSettings extends OtrElement {
         html`<div class="empty-guide">
         <div class="empty-guide-copy">
           <span class="empty-guide-title">No watchlist rules yet</span>
-          <span class="empty-guide-desc">Start with a rule named “Example Authority” and terms “Example Authority, outage”.</span>
+          <span class="empty-guide-desc">Track keywords, named speaker voiceprints, or semantic concepts—or start with an example rule.</span>
         </div>
         <button type="button" class="btn sm" data-add-example-watchlist>${iconPlus} Add example rule</button>
       </div>`,
@@ -836,34 +909,157 @@ export class OtrSettings extends OtrElement {
 
     this.renderLit(
       html`
-      <table class="rules-table">
-        <thead>
-          <tr>
-            <th>Rule Name</th>
-            <th>Match Terms (comma-separated)</th>
-            <th>Stations (blank = all)</th>
-            <th class="col-num">Cooldown (m)</th>
-            <th class="col-check">On</th>
-            <th class="col-check">Email</th>
-            <th class="col-act"></th>
-          </tr>
-        </thead>
-        <tbody>
-          ${this.watchlist.map(
-            (w, idx) => html`
-            <tr data-watch-row=${idx}>
-              <td><input type="text" data-wf="name" .value=${live(w.name)} placeholder="Example Authority" aria-label="Rule name" /></td>
-              <td><input type="text" data-wf="terms" .value=${live((w.terms || []).join(', '))} placeholder="Example Authority, outage" aria-label="Match terms" /></td>
-              <td><input type="text" data-wf="station_ids" .value=${live((w.station_ids || []).join(', '))} placeholder="All stations" aria-label="Station IDs" /></td>
-              <td class="col-num"><input type="number" min="1" max="1440" data-wf="cooldown_minutes" .value=${live(String(w.cooldown_minutes || 30))} aria-label="Cooldown minutes" /></td>
-              <td class="col-check"><input type="checkbox" data-wf="enabled" .checked=${live(w.enabled)} aria-label="Rule enabled" /></td>
-              <td class="col-check"><input type="checkbox" data-wf="email_enabled" .checked=${live(w.email_enabled)} aria-label="Email enabled" /></td>
-              <td class="col-act"><button type="button" class="btn sm danger" data-remove-watchlist=${idx} title="Remove rule" aria-label="Remove rule">${iconTrash}</button></td>
-            </tr>
-          `,
-          )}
-        </tbody>
-      </table>
+      <div class="watch-list">
+        ${this.watchlist.map((w, idx) => {
+          const selectedSpeakerIds = w.speaker_ids || [];
+          const availableSpeakers = this.namedSpeakers.filter(
+            (sp) => !selectedSpeakerIds.includes(sp.id),
+          );
+          const thr =
+            w.semantic_threshold && w.semantic_threshold > 0 ? w.semantic_threshold : 0.62;
+          return html`
+            <div class="watch-card" data-watch-row=${idx}>
+              <div class="watch-card-head">
+                <input
+                  type="text"
+                  class="watch-name-input"
+                  data-wf="name"
+                  .value=${live(w.name)}
+                  placeholder="Rule Name (e.g. Housing Policy, Mayor Watch)"
+                  aria-label="Rule name"
+                />
+                <div class="watch-head-controls">
+                  <label class="check">
+                    <input type="checkbox" data-wf="enabled" .checked=${live(w.enabled)} />
+                    Enabled
+                  </label>
+                  <label class="check">
+                    <input type="checkbox" data-wf="email_enabled" .checked=${live(w.email_enabled)} />
+                    Email
+                  </label>
+                  <button
+                    type="button"
+                    class="btn sm danger"
+                    data-remove-watchlist=${idx}
+                    title="Remove rule"
+                    aria-label="Remove rule"
+                  >${iconTrash}</button>
+                </div>
+              </div>
+
+              <div class="field-grid watch-grid">
+                <label class="field wide">
+                  Keywords &amp; Aliases (comma-separated)
+                  <input
+                    type="text"
+                    data-wf="terms"
+                    .value=${live((w.terms || []).join(', '))}
+                    placeholder="Example Authority, outage"
+                    aria-label="Match terms"
+                  />
+                </label>
+                <label class="field">
+                  Stations (blank = all)
+                  <input
+                    type="text"
+                    data-wf="station_ids"
+                    .value=${live((w.station_ids || []).join(', '))}
+                    placeholder="All stations"
+                    aria-label="Station IDs"
+                  />
+                </label>
+                <label class="field">
+                  Cooldown (min)
+                  <input
+                    type="number"
+                    min="1"
+                    max="1440"
+                    data-wf="cooldown_minutes"
+                    .value=${live(String(w.cooldown_minutes || 30))}
+                    aria-label="Cooldown minutes"
+                  />
+                </label>
+              </div>
+
+              <div class="watch-triggers">
+                <div class="field">
+                  <span class="field-title-row">
+                    <span>Voice Trigger (Speakers)</span>
+                    ${!this.speakersEnabled ? html`<span class="meta">(diarizer disabled)</span>` : null}
+                  </span>
+                  <div class="watch-speaker-row">
+                    ${selectedSpeakerIds.map(
+                      (sid) => html`
+                        <span class="watch-chip">
+                          ${iconMic}
+                          <span>${this.speakerLabelById(sid)}</span>
+                          <button
+                            type="button"
+                            class="watch-chip-rm"
+                            data-remove-watch-speaker=${sid}
+                            aria-label=${`Remove ${this.speakerLabelById(sid)}`}
+                          >✕</button>
+                        </span>
+                      `,
+                    )}
+                    <select
+                      data-wf="add_speaker"
+                      aria-label="Add speaker to watchlist rule"
+                      ?disabled=${availableSpeakers.length === 0}
+                    >
+                      <option value="">
+                        ${
+                          this.namedSpeakers.length === 0
+                            ? 'No named speakers yet (name voices in /speakers)'
+                            : availableSpeakers.length === 0
+                              ? 'All named speakers added'
+                              : '+ Add named speaker…'
+                        }
+                      </option>
+                      ${availableSpeakers.map(
+                        (sp) => html`<option value=${sp.id}>${sp.label}</option>`,
+                      )}
+                    </select>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <span class="field-title-row">
+                    <span>Semantic Concept Trigger</span>
+                    <span class="meta">
+                      ${
+                        this.semanticAvailable
+                          ? html`Min similarity: <strong data-wf-threshold-val>${Math.round(thr * 100)}%</strong>`
+                          : 'Enable embeddings to activate'
+                      }
+                    </span>
+                  </span>
+                  <div class="watch-semantic-row">
+                    <input
+                      type="text"
+                      data-wf="semantic_query"
+                      .value=${live(w.semantic_query || '')}
+                      placeholder="e.g. housing affordability and rent control debate"
+                      aria-label="Semantic concept"
+                    />
+                    <input
+                      type="range"
+                      min="0.45"
+                      max="0.85"
+                      step="0.01"
+                      data-wf="semantic_threshold"
+                      .value=${live(String(thr))}
+                      title="Minimum cosine similarity threshold"
+                      aria-label="Semantic similarity threshold"
+                      ?disabled=${!this.semanticAvailable && !w.semantic_query}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        })}
+      </div>
     `,
       this.watchlistListEl,
     );

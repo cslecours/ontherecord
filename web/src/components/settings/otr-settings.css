@@ -187,3 +187,109 @@ textarea.glossary-box {
 input[type="file"] {
   display: none;
 }
+.watch-list {
+  display: grid;
+  gap: var(--space-3);
+}
+.watch-card {
+  background: var(--color-bg-surface-inner);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3-5);
+  display: grid;
+  gap: var(--space-2-5);
+}
+.watch-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2-5);
+}
+.watch-name-input {
+  flex: 1 1 220px;
+  font-weight: var(--font-weight-semibold);
+}
+.watch-head-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.watch-grid {
+  margin-bottom: 0;
+}
+.watch-triggers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-3);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border-subtle);
+}
+.field-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-1-5);
+}
+.field-title-row .meta {
+  text-transform: none;
+  letter-spacing: var(--font-letter-spacing-normal);
+  font-weight: var(--font-weight-regular);
+}
+.watch-speaker-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+.watch-speaker-row select {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.watch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-0-5) var(--space-2);
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-accent-dim);
+  background: var(--color-accent-tint-subtle);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-xs);
+  text-transform: none;
+  letter-spacing: var(--font-letter-spacing-normal);
+  font-weight: var(--font-weight-medium);
+}
+.watch-chip svg {
+  width: 12px;
+  height: 12px;
+  color: var(--color-accent-default);
+}
+.watch-chip-rm {
+  border: none;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  padding: 0 var(--space-0-5);
+  font: inherit;
+  line-height: 1;
+}
+.watch-chip-rm:hover {
+  color: var(--color-text-strong);
+}
+.watch-semantic-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.watch-semantic-row input[type="text"] {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.watch-semantic-row input[type="range"] {
+  width: 110px;
+  flex: 0 0 auto;
+}

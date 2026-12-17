@@ -13,10 +13,12 @@ import (
 )
 
 type settingsPayload struct {
-	Stations  []config.Station      `json:"stations" yaml:"stations"`
-	Glossary  []string              `json:"glossary" yaml:"glossary"`
-	Aliases   []store.SearchAlias   `json:"aliases" yaml:"aliases,omitempty"`
-	Watchlist []store.WatchlistRule `json:"watchlist" yaml:"watchlist,omitempty"`
+	Stations          []config.Station      `json:"stations" yaml:"stations"`
+	Glossary          []string              `json:"glossary" yaml:"glossary"`
+	Aliases           []store.SearchAlias   `json:"aliases" yaml:"aliases,omitempty"`
+	Watchlist         []store.WatchlistRule `json:"watchlist" yaml:"watchlist,omitempty"`
+	SemanticAvailable bool                  `json:"semantic_available,omitempty" yaml:"-"`
+	SpeakersEnabled   bool                  `json:"speakers_enabled,omitempty" yaml:"-"`
 }
 
 func (s *Server) currentStations(r *http.Request) []config.Station {
@@ -58,10 +60,12 @@ func (s *Server) handleAPIGetSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(settingsPayload{
-		Stations:  stations,
-		Glossary:  glossary,
-		Aliases:   aliases,
-		Watchlist: watchlist,
+		Stations:          stations,
+		Glossary:          glossary,
+		Aliases:           aliases,
+		Watchlist:         watchlist,
+		SemanticAvailable: s.semanticAvailable(r.Context()),
+		SpeakersEnabled:   s.cfg.Speakers.IsEnabled(),
 	})
 }
 
@@ -128,6 +132,51 @@ func (s *Server) handleAPIPutAliases(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"status": "saved", "count": len(saved), "aliases": saved})
 }
 
+func (s *Server) prepareWatchlistEmbeddings(r *http.Request, rules []store.WatchlistRule) []store.WatchlistRule {
+	ctx := r.Context()
+	clean := store.NormalizeWatchlistRules(rules)
+	if len(clean) == 0 {
+		return clean
+	}
+	existing, _ := s.store.ListWatchlistRules(ctx)
+	prevByID := make(map[string]store.WatchlistRule, len(existing))
+	for _, ex := range existing {
+		prevByID[ex.ID] = ex
+	}
+	semAvail := s.semanticAvailable(ctx)
+	activeModel := ""
+	if s.embedder != nil {
+		activeModel = strings.TrimSpace(s.embedder.Model())
+	}
+
+	for i := range clean {
+		q := strings.TrimSpace(clean[i].SemanticQuery)
+		if q == "" {
+			clean[i].SemanticModel = ""
+			clean[i].SemanticEmbedding = nil
+			continue
+		}
+		if prev, ok := prevByID[clean[i].ID]; ok &&
+			strings.TrimSpace(prev.SemanticQuery) == q &&
+			len(prev.SemanticEmbedding) > 0 &&
+			(activeModel == "" || prev.SemanticModel == activeModel) {
+			clean[i].SemanticModel = prev.SemanticModel
+			clean[i].SemanticEmbedding = prev.SemanticEmbedding
+			continue
+		}
+		if semAvail {
+			vec, err := s.embedder.EmbedQuery(ctx, q)
+			if err != nil {
+				s.log.Warn("failed to embed semantic watchlist query on save; will retry lazily", "rule_id", clean[i].ID, "err", err)
+			} else {
+				clean[i].SemanticModel = activeModel
+				clean[i].SemanticEmbedding = vec
+			}
+		}
+	}
+	return clean
+}
+
 func (s *Server) handleAPIPutWatchlist(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Watchlist []store.WatchlistRule `json:"watchlist"`
@@ -136,7 +185,8 @@ func (s *Server) handleAPIPutWatchlist(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	if err := s.store.ReplaceWatchlistRules(r.Context(), body.Watchlist); err != nil {
+	prepared := s.prepareWatchlistEmbeddings(r, body.Watchlist)
+	if err := s.store.ReplaceWatchlistRules(r.Context(), prepared); err != nil {
 		http.Error(w, "failed to save watchlist rules: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -211,7 +261,8 @@ func (s *Server) handleAPIImportSettingsYAML(w http.ResponseWriter, r *http.Requ
 		}
 	}
 	if payload.Watchlist != nil {
-		if err := s.store.ReplaceWatchlistRules(r.Context(), payload.Watchlist); err != nil {
+		prepared := s.prepareWatchlistEmbeddings(r, payload.Watchlist)
+		if err := s.store.ReplaceWatchlistRules(r.Context(), prepared); err != nil {
 			http.Error(w, "save watchlist failed: "+err.Error(), http.StatusInternalServerError)
 			return
 		}

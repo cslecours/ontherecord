@@ -75,6 +75,9 @@ func NewServer(cfg *config.Config, st store.Store, backend storage.Backend, log 
 		},
 	}
 	s.renderClip = s.defaultClipRender
+	if s.embedder != nil {
+		s.embedder.SetOnChunkEmbedded(s.processChunkSemanticWatchlist)
+	}
 	s.routes()
 	s.handler = withGzip(s.mux)
 	return s, nil
@@ -98,6 +101,9 @@ func (s *Server) EmbedWorker() *otrembed.Worker {
 // SetEmbedWorker replaces the embedding worker (useful for tests).
 func (s *Server) SetEmbedWorker(w *otrembed.Worker) {
 	s.embedder = w
+	if s.embedder != nil {
+		s.embedder.SetOnChunkEmbedded(s.processChunkSemanticWatchlist)
+	}
 }
 
 // SetReadOnlyStorage configures /healthz to verify storage readability without writing
