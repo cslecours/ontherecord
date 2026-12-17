@@ -345,7 +345,42 @@ func (p *PostgresStore) ListMentionSummaries(ctx context.Context, f MentionFilte
 		}
 		out = append(out, s)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	if len(out) > 0 {
+		spRows, spErr := p.pool.Query(ctx, `
+			SELECT id, seq_num, display_name, linked_entity_norm, verified, total_speech_sec
+			FROM speakers
+			WHERE display_name <> '' OR linked_entity_norm <> ''
+		`)
+		if spErr == nil {
+			defer spRows.Close()
+			var namedSpeakers []Speaker
+			for spRows.Next() {
+				var sp Speaker
+				if err := spRows.Scan(&sp.ID, &sp.SeqNum, &sp.DisplayName, &sp.LinkedEntityNorm, &sp.Verified, &sp.TotalSpeechSec); err == nil {
+					sp.Label = FormatSpeakerLabel(sp.DisplayName, sp.SeqNum)
+					namedSpeakers = append(namedSpeakers, sp)
+				}
+			}
+			if len(namedSpeakers) > 0 {
+				aliases, _ := p.ListSearchAliases(ctx)
+				idx := buildEntitySpeakerIndex(namedSpeakers, aliases)
+				for i := range out {
+					if out[i].EntityType != "PERSON" {
+						continue
+					}
+					if sp, ok := idx[out[i].EntityNorm]; ok {
+						out[i].LinkedSpeakerID = sp.ID
+						out[i].LinkedSpeakerLabel = sp.Label
+					}
+				}
+			}
+		}
+	}
+	return out, nil
 }
 
 func (p *PostgresStore) ListEntityOccurrences(ctx context.Context, f OccurrenceFilter) ([]TranscriptEntity, error) {

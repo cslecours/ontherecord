@@ -313,6 +313,9 @@ func (m *MemStore) SearchSemanticWindows(_ context.Context, filter SemanticSearc
 		if filter.ShowID != "" && w.ShowID != filter.ShowID {
 			continue
 		}
+		if filter.SpeakerID != "" && !m.windowHasSpeakerLocked(w, filter.SpeakerID) {
+			continue
+		}
 		if filter.FromUTC != nil && w.EndedAtUTC.Before(filter.FromUTC.UTC()) {
 			continue
 		}
@@ -416,4 +419,21 @@ func (m *MemStore) FindRelatedWindows(_ context.Context, filter RelatedFilter) (
 		out = out[:limit]
 	}
 	return out, nil
+}
+
+func (m *MemStore) windowHasSpeakerLocked(w TranscriptWindow, speakerID string) bool {
+	for _, s := range m.segments {
+		if s.ChunkID != w.ChunkID || s.SpeakerID != speakerID {
+			continue
+		}
+		if w.FirstSegmentID > 0 && w.LastSegmentID >= w.FirstSegmentID {
+			if s.ID >= w.FirstSegmentID && s.ID <= w.LastSegmentID {
+				return true
+			}
+		}
+		if s.StartedAtUTC.Before(w.EndedAtUTC) && s.EndedAtUTC.After(w.StartedAtUTC) {
+			return true
+		}
+	}
+	return false
 }

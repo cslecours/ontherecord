@@ -370,3 +370,80 @@ func truncatePreviewText(parts []string, maxChars int) string {
 	}
 	return strings.TrimRight(string(cut), " ,;:-") + "…"
 }
+
+// NormalizeEntityLink canonicalizes a speaker display name or explicit entity link
+// to match transcript_entities.entity_norm (accent-folded, lowercased, single-spaced).
+func NormalizeEntityLink(raw string) string {
+	s := strings.NewReplacer("’", "'", "‘", "'", "–", "-", "—", "-").Replace(strings.TrimSpace(raw))
+	if s == "" {
+		return ""
+	}
+	return strings.Join(strings.Fields(foldAccentsLower(s)), " ")
+}
+
+// ResolveSpeakerEntityNorms returns the ordered canonical entity_norm keys associated
+// with a speaker (explicit linked_entity_norm if set, otherwise normalized display_name,
+// plus canonical alias targets when the speaker name matches a configured alias).
+func ResolveSpeakerEntityNorms(sp Speaker, aliases []SearchAlias) []string {
+	primary := NormalizeEntityLink(sp.LinkedEntityNorm)
+	if primary == "" {
+		primary = NormalizeEntityLink(sp.DisplayName)
+	}
+	if primary == "" {
+		return nil
+	}
+	out := []string{primary}
+	seen := map[string]struct{}{primary: {}}
+	for _, a := range aliases {
+		canon := NormalizeEntityLink(a.Canonical)
+		if canon == "" {
+			continue
+		}
+		matched := canon == primary
+		if !matched {
+			for _, al := range a.Aliases {
+				if NormalizeEntityLink(al) == primary {
+					matched = true
+					break
+				}
+			}
+		}
+		if matched {
+			if _, ok := seen[canon]; !ok {
+				seen[canon] = struct{}{}
+				out = append(out, canon)
+			}
+		}
+	}
+	return out
+}
+
+func speakerOutranksForEntity(cand, existing Speaker) bool {
+	cExplicit := NormalizeEntityLink(cand.LinkedEntityNorm) != ""
+	eExplicit := NormalizeEntityLink(existing.LinkedEntityNorm) != ""
+	if cExplicit != eExplicit {
+		return cExplicit
+	}
+	if cand.Verified != existing.Verified {
+		return cand.Verified
+	}
+	if cand.TotalSpeechSec != existing.TotalSpeechSec {
+		return cand.TotalSpeechSec > existing.TotalSpeechSec
+	}
+	return cand.SeqNum < existing.SeqNum
+}
+
+func buildEntitySpeakerIndex(speakers []Speaker, aliases []SearchAlias) map[string]Speaker {
+	idx := make(map[string]Speaker)
+	for _, sp := range speakers {
+		if sp.Label == "" {
+			sp.Label = FormatSpeakerLabel(sp.DisplayName, sp.SeqNum)
+		}
+		for _, normKey := range ResolveSpeakerEntityNorms(sp, aliases) {
+			if cur, ok := idx[normKey]; !ok || speakerOutranksForEntity(sp, cur) {
+				idx[normKey] = sp
+			}
+		}
+	}
+	return idx
+}

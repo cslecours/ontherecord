@@ -1479,6 +1479,29 @@ func (m *MemStore) ListMentionSummaries(_ context.Context, f MentionFilter) ([]E
 	if len(out) > limit {
 		out = out[:limit]
 	}
+
+	if len(out) > 0 && len(m.speakers) > 0 {
+		namedSpeakers := make([]Speaker, 0, len(m.speakers))
+		for _, spRec := range m.speakers {
+			if strings.TrimSpace(spRec.speaker.DisplayName) != "" || strings.TrimSpace(spRec.speaker.LinkedEntityNorm) != "" {
+				sp := spRec.speaker
+				sp.Label = FormatSpeakerLabel(sp.DisplayName, sp.SeqNum)
+				namedSpeakers = append(namedSpeakers, sp)
+			}
+		}
+		if len(namedSpeakers) > 0 {
+			idx := buildEntitySpeakerIndex(namedSpeakers, m.aliases)
+			for i := range out {
+				if out[i].EntityType != "PERSON" {
+					continue
+				}
+				if sp, ok := idx[out[i].EntityNorm]; ok {
+					out[i].LinkedSpeakerID = sp.ID
+					out[i].LinkedSpeakerLabel = sp.Label
+				}
+			}
+		}
+	}
 	return out, nil
 }
 

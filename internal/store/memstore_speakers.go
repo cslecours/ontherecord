@@ -563,6 +563,7 @@ func (m *MemStore) GetSpeaker(_ context.Context, id string) (SpeakerDetail, erro
 		Speaker:        sp,
 		Similar:        make([]SimilarSpeaker, 0),
 		RecentSegments: make([]TranscriptSegment, 0),
+		ShowBreakdown:  make([]SpeakerShowStat, 0),
 	}
 
 	if len(spRec.centroid) > 0 {
@@ -586,21 +587,95 @@ func (m *MemStore) GetSpeaker(_ context.Context, id string) (SpeakerDetail, erro
 		}
 	}
 
+	type showAgg struct {
+		stat SpeakerShowStat
+	}
+	showMap := make(map[string]*showAgg)
 	for _, seg := range m.segments {
 		if seg.SpeakerID == id {
 			detail.RecentSegments = append(detail.RecentSegments, m.enrichSegmentSpeakerLocked(seg))
+			key := seg.StationID + "|" + seg.ShowID + "|" + seg.ShowName
+			a, ok := showMap[key]
+			if !ok {
+				a = &showAgg{
+					stat: SpeakerShowStat{
+						StationID: seg.StationID,
+						ShowID:    seg.ShowID,
+						ShowName:  seg.ShowName,
+					},
+				}
+				showMap[key] = a
+			}
+			dur := seg.EndedAtUTC.Sub(seg.StartedAtUTC).Seconds()
+			if dur > 0 {
+				a.stat.SpeechSec += dur
+			}
+			a.stat.SegmentCount++
 		}
 	}
+	for _, a := range showMap {
+		a.stat.SpeechSec = math.Round(a.stat.SpeechSec*10) / 10
+		detail.ShowBreakdown = append(detail.ShowBreakdown, a.stat)
+	}
+	sort.Slice(detail.ShowBreakdown, func(i, j int) bool {
+		if detail.ShowBreakdown[i].SpeechSec != detail.ShowBreakdown[j].SpeechSec {
+			return detail.ShowBreakdown[i].SpeechSec > detail.ShowBreakdown[j].SpeechSec
+		}
+		return detail.ShowBreakdown[i].SegmentCount > detail.ShowBreakdown[j].SegmentCount
+	})
+	if len(detail.ShowBreakdown) > 10 {
+		detail.ShowBreakdown = detail.ShowBreakdown[:10]
+	}
+
 	sort.Slice(detail.RecentSegments, func(i, j int) bool {
 		return detail.RecentSegments[i].StartedAtUTC.After(detail.RecentSegments[j].StartedAtUTC)
 	})
 	if len(detail.RecentSegments) > 15 {
 		detail.RecentSegments = detail.RecentSegments[:15]
 	}
+
+	if entityNorms := ResolveSpeakerEntityNorms(sp, m.aliases); len(entityNorms) > 0 {
+		normSet := make(map[string]struct{}, len(entityNorms))
+		for _, n := range entityNorms {
+			normSet[n] = struct{}{}
+		}
+		cutoff30d := time.Now().UTC().AddDate(0, 0, -30)
+		ms := &SpeakerMentionSummary{
+			EntityNorm:     entityNorms[0],
+			EntityText:     sp.DisplayName,
+			RecentMentions: make([]TranscriptEntity, 0),
+		}
+		var matched []TranscriptEntity
+		for _, e := range m.entities {
+			if _, ok := normSet[e.EntityNorm]; !ok {
+				continue
+			}
+			ms.TotalMentions++
+			if !e.StartedAtUTC.Before(cutoff30d) {
+				ms.Mentions30d++
+			}
+			matched = append(matched, e)
+		}
+		sort.Slice(matched, func(i, j int) bool {
+			if !matched[i].StartedAtUTC.Equal(matched[j].StartedAtUTC) {
+				return matched[i].StartedAtUTC.After(matched[j].StartedAtUTC)
+			}
+			return matched[i].ID > matched[j].ID
+		})
+		if len(matched) > 0 && matched[0].EntityText != "" {
+			ms.EntityText = matched[0].EntityText
+		}
+		if len(matched) > 12 {
+			matched = matched[:12]
+		}
+		ms.RecentMentions = matched
+		detail.Mentions = ms
+	}
+
 	return detail, nil
 }
 
-func (m *MemStore) UpdateSpeaker(_ context.Context, id, displayName, notes string, verified *bool) (Speaker, error) {
+func (m *MemStore) UpdateSpeaker(_ context.Context, id, displayName, notes string, verified *bool, linkedEntityNorm *string) (Speaker, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	spRec, ok := m.speakers[id]
@@ -609,6 +684,9 @@ func (m *MemStore) UpdateSpeaker(_ context.Context, id, displayName, notes strin
 	}
 	spRec.speaker.DisplayName = strings.TrimSpace(displayName)
 	spRec.speaker.Notes = strings.TrimSpace(notes)
+	if linkedEntityNorm != nil {
+		spRec.speaker.LinkedEntityNorm = NormalizeEntityLink(*linkedEntityNorm)
+	}
 	if verified != nil {
 		spRec.speaker.Verified = *verified
 	} else {
@@ -651,6 +729,9 @@ func (m *MemStore) MergeSpeakers(_ context.Context, sourceID, targetID string) (
 		dst.speaker.LastSeenAtUTC = src.speaker.LastSeenAtUTC
 	}
 	dst.speaker.Notes = mergeSpeakerNotes(dst.speaker.Notes, src.speaker.Notes)
+	if strings.TrimSpace(dst.speaker.LinkedEntityNorm) == "" && strings.TrimSpace(src.speaker.LinkedEntityNorm) != "" {
+		dst.speaker.LinkedEntityNorm = src.speaker.LinkedEntityNorm
+	}
 	delete(m.speakers, sourceID)
 	m.recomputeSpeakerCentroidLocked(targetID)
 	return m.hydrateSpeakerLocked(dst), nil

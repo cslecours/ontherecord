@@ -176,3 +176,15 @@
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
 }
+.voice-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  border-color: var(--color-accent-dim);
+  background: var(--color-accent-tint-subtle);
+  color: var(--color-accent-default);
+}
+.voice-pill svg {
+  width: 11px;
+  height: 11px;
+}

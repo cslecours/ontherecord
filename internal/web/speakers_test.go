@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cslecours/ontherecord/internal/config"
+	"github.com/cslecours/ontherecord/internal/embed"
 	"github.com/cslecours/ontherecord/internal/storage"
 	"github.com/cslecours/ontherecord/internal/store"
 )
@@ -383,5 +384,202 @@ func TestSpeakersDuplicatesMinSpeechMergeNotesAndBulkDelete(t *testing.T) {
 	_ = json.NewDecoder(rec.Body).Decode(&bulkResp)
 	if bulkResp.Deleted != int64(len(ids)) {
 		t.Fatalf("expected %d deleted, got %d", len(ids), bulkResp.Deleted)
+	}
+}
+
+func TestUnifiedPeopleGraphAndSemanticSpeakerFilter(t *testing.T) {
+	srv, st := newSpeakerTestServer(t)
+	ctx := context.Background()
+
+	embCfg := config.EmbeddingsConfig{
+		Enabled:       true,
+		APIURL:        "http://127.0.0.1:11434/v1/embeddings",
+		Model:         "bge-m3",
+		WindowSeconds: 60,
+		StrideSeconds: 45,
+		BatchSize:     8,
+	}
+	ew := embed.NewWorkerWithClient(embCfg, st, fakeEmbedder{model: "bge-m3"}, nil)
+	srv.SetEmbedWorker(ew)
+
+	// Seed a glossary term so Éric Girard is extracted reliably as a PERSON mention.
+	_ = st.ReplaceGlossary(ctx, []string{"Éric Girard"})
+
+	t0 := time.Date(2026, 12, 16, 8, 0, 0, 0, time.UTC)
+	c1 := store.AudioChunk{
+		ID: "pg-c1", StationID: "radio-1", ShowID: "morning", ShowName: "Morning Show",
+		ObjectKey: "radio-1/2026/12/16/pg-c1.ogg", StartedAtUTC: t0, EndedAtUTC: t0.Add(15 * time.Minute),
+		DurationSec: 900, TranscriptStatus: "pending",
+	}
+	c2 := store.AudioChunk{
+		ID: "pg-c2", StationID: "radio-1", ShowID: "noon", ShowName: "Noon Update",
+		ObjectKey: "radio-1/2026/12/16/pg-c2.ogg", StartedAtUTC: t0.Add(4 * time.Hour), EndedAtUTC: t0.Add(4*time.Hour + 15*time.Minute),
+		DurationSec: 900, TranscriptStatus: "pending",
+	}
+	for _, c := range []store.AudioChunk{c1, c2} {
+		if err := st.InsertChunk(ctx, c); err != nil {
+			t.Fatalf("insert chunk %s: %v", c.ID, err)
+		}
+	}
+
+	// Chunk 1: Speaker A talks about metro (transit vector), Speaker B talks about Éric Girard.
+	rec := doJSON(t, srv, "POST", "/api/worker/chunks/pg-c1/transcript", map[string]any{
+		"worker_id": "tx-1",
+		"segments": []map[string]any{
+			{"start_sec": 0.0, "end_sec": 12.0, "text": "The metro expansion plan needs urgent transit funding."},
+			{"start_sec": 15.0, "end_sec": 25.0, "text": "Earlier today Éric Girard commented on the provincial budget."},
+		},
+	}, "test-tok")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("submit c1 transcript: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Chunk 2: Speaker B talks about subway delays (also transit vector) and mentions Éric Girard again.
+	rec = doJSON(t, srv, "POST", "/api/worker/chunks/pg-c2/transcript", map[string]any{
+		"worker_id": "tx-1",
+		"segments": []map[string]any{
+			{"start_sec": 0.0, "end_sec": 10.0, "text": "Subway delays continued while Éric Girard answered questions."},
+		},
+	}, "test-tok")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("submit c2 transcript: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Diarize both chunks: Speaker A = [1,0,0,0] on c1 seg 0; Speaker B = [0,1,0,0] on c1 seg 1 & c2 seg 0.
+	rec = doJSON(t, srv, "POST", "/api/worker/speakers/claim", map[string]any{"worker_id": "d-1"}, "test-tok")
+	var job1 store.ClaimedSpeakerJob
+	_ = json.NewDecoder(rec.Body).Decode(&job1)
+	if job1.Chunk.ID != "pg-c2" {
+		// Claim orders by started_at DESC, so pg-c2 is claimed first.
+		t.Fatalf("expected pg-c2 first, got %s", job1.Chunk.ID)
+	}
+	rec = doJSON(t, srv, "POST", "/api/worker/chunks/pg-c2/speakers", map[string]any{
+		"worker_id":       "d-1",
+		"embedding_model": "wespeaker_resnet34",
+		"speakers":        []map[string]any{{"local_id": "SPK_B", "speech_sec": 10.0, "embedding": []float32{0, 1, 0, 0}}},
+		"assignments":     []map[string]any{{"segment_id": job1.Segments[0].ID, "local_speaker": "SPK_B"}},
+	}, "test-tok")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("submit c2 speakers: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSON(t, srv, "POST", "/api/worker/speakers/claim", map[string]any{"worker_id": "d-1"}, "test-tok")
+	var job2 store.ClaimedSpeakerJob
+	_ = json.NewDecoder(rec.Body).Decode(&job2)
+	rec = doJSON(t, srv, "POST", "/api/worker/chunks/pg-c1/speakers", map[string]any{
+		"worker_id":       "d-1",
+		"embedding_model": "wespeaker_resnet34",
+		"speakers": []map[string]any{
+			{"local_id": "SPK_A", "speech_sec": 12.0, "embedding": []float32{1, 0, 0, 0}},
+			{"local_id": "SPK_B", "speech_sec": 10.0, "embedding": []float32{0, 1, 0, 0}},
+		},
+		"assignments": []map[string]any{
+			{"segment_id": job2.Segments[0].ID, "local_speaker": "SPK_A"},
+			{"segment_id": job2.Segments[1].ID, "local_speaker": "SPK_B"},
+		},
+	}, "test-tok")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("submit c1 speakers: %d %s", rec.Code, rec.Body.String())
+	}
+
+	segs1, _ := st.ListChunkTranscriptSegments(ctx, "pg-c1")
+	spkA := segs1[0].SpeakerID
+	spkB := segs1[1].SpeakerID
+	if spkA == "" || spkB == "" || spkA == spkB {
+		t.Fatalf("expected 2 distinct speakers, got spkA=%q spkB=%q", spkA, spkB)
+	}
+
+	// Name Speaker A "Éric Girard" -> should auto-link to PERSON mentions of "eric girard".
+	rec = doJSON(t, srv, "PUT", "/api/speakers/"+spkA, map[string]any{
+		"display_name": "Éric Girard",
+		"notes":        "Finance minister",
+	}, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("name spkA: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Check GET /api/speakers/{spkA}: should include show_breakdown + 2 linked mentions.
+	rec = doJSON(t, srv, "GET", "/api/speakers/"+spkA, nil, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get spkA detail: %d %s", rec.Code, rec.Body.String())
+	}
+	var detail store.SpeakerDetail
+	_ = json.NewDecoder(rec.Body).Decode(&detail)
+	if len(detail.ShowBreakdown) != 1 || detail.ShowBreakdown[0].ShowName != "Morning Show" {
+		t.Fatalf("expected 1 show breakdown for Morning Show, got %+v", detail.ShowBreakdown)
+	}
+	if detail.Mentions == nil || detail.Mentions.TotalMentions != 2 || len(detail.Mentions.RecentMentions) != 2 {
+		t.Fatalf("expected 2 linked mentions for Éric Girard, got %+v", detail.Mentions)
+	}
+
+	// Check GET /api/mentions: "Éric Girard" PERSON row should link back to spkA.
+	rec = doJSON(t, srv, "GET", "/api/mentions?date=2026-12-16&days=1", nil, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get mentions: %d %s", rec.Code, rec.Body.String())
+	}
+	var mResp mentionsResponse
+	_ = json.NewDecoder(rec.Body).Decode(&mResp)
+	foundLink := false
+	for _, ent := range mResp.Entities {
+		if ent.EntityNorm == "eric girard" {
+			if ent.LinkedSpeakerID != spkA || ent.LinkedSpeakerLabel != "Éric Girard" {
+				t.Fatalf("expected linked_speaker_id=%s label=Éric Girard, got id=%q label=%q", spkA, ent.LinkedSpeakerID, ent.LinkedSpeakerLabel)
+			}
+			foundLink = true
+		}
+	}
+	if !foundLink {
+		t.Fatalf("expected entity 'eric girard' in mentions response: %+v", mResp.Entities)
+	}
+
+	// Explicit linked_entity_norm override on spkB should persist even across subsequent PUTs that omit it.
+	rec = doJSON(t, srv, "PUT", "/api/speakers/"+spkB, map[string]any{
+		"display_name":       "Minister Guest",
+		"notes":              "Panelist",
+		"linked_entity_norm": "Éric Girard",
+	}, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update spkB link: %d %s", rec.Code, rec.Body.String())
+	}
+	var spkBUpdated store.Speaker
+	_ = json.NewDecoder(rec.Body).Decode(&spkBUpdated)
+	if spkBUpdated.LinkedEntityNorm != "eric girard" {
+		t.Fatalf("expected normalized linked_entity_norm 'eric girard', got %q", spkBUpdated.LinkedEntityNorm)
+	}
+	// Subsequent PUT omitting linked_entity_norm must preserve it.
+	rec = doJSON(t, srv, "PUT", "/api/speakers/"+spkB, map[string]any{
+		"display_name": "Minister Guest",
+		"notes":        "Updated notes",
+	}, "")
+	_ = json.NewDecoder(rec.Body).Decode(&spkBUpdated)
+	if spkBUpdated.LinkedEntityNorm != "eric girard" {
+		t.Fatalf("expected linked_entity_norm preserved, got %q", spkBUpdated.LinkedEntityNorm)
+	}
+
+	// Embed both chunks and verify semantic & hybrid search respect speaker=<id>.
+	if n := ew.ProcessBatch(ctx, 10); n != 2 {
+		t.Fatalf("expected 2 chunks embedded, got %d", n)
+	}
+
+	// Semantic search for "transit" filtered to spkB should ONLY return pg-c2 (not pg-c1 where spkA also spoke in the window? Wait: spkB is in pg-c1 window too because c1 segs are 0..25s! So filter by spkA should ONLY return pg-c1, NOT pg-c2!).
+	rec = doJSON(t, srv, "GET", "/api/search?q=transit&mode=semantic&speaker="+spkA, nil, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("semantic speaker search: %d %s", rec.Code, rec.Body.String())
+	}
+	var semResp searchResponse
+	_ = json.NewDecoder(rec.Body).Decode(&semResp)
+	if len(semResp.Hits) != 1 || semResp.Hits[0].ChunkID != "pg-c1" {
+		t.Fatalf("expected only pg-c1 for semantic search filtered to spkA, got %+v", semResp.Hits)
+	}
+
+	// Hybrid search for "transit" filtered to spkA should also only return pg-c1.
+	rec = doJSON(t, srv, "GET", "/api/search?q=transit&mode=hybrid&speaker="+spkA, nil, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("hybrid speaker search: %d %s", rec.Code, rec.Body.String())
+	}
+	var hybResp searchResponse
+	_ = json.NewDecoder(rec.Body).Decode(&hybResp)
+	if len(hybResp.Hits) != 1 || hybResp.Hits[0].ChunkID != "pg-c1" {
+		t.Fatalf("expected only pg-c1 for hybrid search filtered to spkA, got %+v", hybResp.Hits)
 	}
 }

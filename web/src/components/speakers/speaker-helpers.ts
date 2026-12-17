@@ -11,6 +11,7 @@ export interface SpeakersFilterState {
   minSpeechSec: number;
   sort: SortMode;
   page: number;
+  focusId?: string;
 }
 
 export const DEFAULT_SPEAKERS_FILTER: SpeakersFilterState = {
@@ -21,6 +22,7 @@ export const DEFAULT_SPEAKERS_FILTER: SpeakersFilterState = {
   minSpeechSec: 0,
   sort: 'recent',
   page: 1,
+  focusId: '',
 };
 
 export function segmentDurationSec(seg: TranscriptSegment): number {
@@ -87,6 +89,8 @@ export function parseSpeakersQuery(search: string): SpeakersFilterState {
   const pageRaw = Number.parseInt(p.get('page') || '1', 10);
   const page = Number.isFinite(pageRaw) && pageRaw >= 1 ? pageRaw : 1;
 
+  const focusId = (p.get('id') || '').trim();
+
   return {
     q: p.get('q') || '',
     named,
@@ -95,11 +99,13 @@ export function parseSpeakersQuery(search: string): SpeakersFilterState {
     minSpeechSec,
     sort,
     page,
+    focusId,
   };
 }
 
 export function buildSpeakersQuery(state: SpeakersFilterState): string {
   const p = new URLSearchParams();
+  if (state.focusId?.trim()) p.set('id', state.focusId.trim());
   if (state.q.trim()) p.set('q', state.q.trim());
   if (state.named !== 'all') p.set('named', state.named);
   if (state.station) p.set('station', state.station);

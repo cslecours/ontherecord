@@ -1,4 +1,5 @@
 import { html } from 'lit-html';
+import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import {
   bulkDeleteSpeakers,
   deleteSpeaker,
@@ -14,6 +15,7 @@ import {
   type SpeakerStats,
   type StationShowRef,
   type StationView,
+  type TranscriptEntity,
   type TranscriptSegment,
   triggerSpeakerBackfill,
   updateSpeaker,
@@ -40,6 +42,7 @@ import { isAbortError } from '../../lib/http';
 import { queryCache, queryKeys } from '../../lib/query';
 import { playerController } from '../../player-controller';
 import { createSheet, sharedStyles } from '../../shared-styles';
+import { highlightText } from '../../transcript-layout';
 import speakersCSS from './otr-speakers.css?inline';
 import {
   buildSpeakersQuery,
@@ -77,6 +80,7 @@ export class OtrSpeakers extends OtrElement {
   private minSpeechSec = 0;
   private sortMode: SortMode = 'recent';
   private page = 1;
+  private focusId = '';
   private searchTimer: number | null = null;
   private statsPollTimer: number | null = null;
 
@@ -92,6 +96,7 @@ export class OtrSpeakers extends OtrElement {
   private editingNameDraft = '';
   private editingBusy = false;
   private notesSavingId: string | null = null;
+  private linkSavingId: string | null = null;
 
   private playingSpeakerId: string | null = null;
   private loadingSampleId: string | null = null;
@@ -155,6 +160,10 @@ export class OtrSpeakers extends OtrElement {
     this.minSpeechSec = parsed.minSpeechSec;
     this.sortMode = parsed.sort;
     this.page = parsed.page;
+    this.focusId = parsed.focusId || '';
+    if (this.focusId) {
+      this.expandedIds.add(this.focusId);
+    }
   }
 
   private pushFilterURL(): void {
@@ -166,6 +175,7 @@ export class OtrSpeakers extends OtrElement {
       minSpeechSec: this.minSpeechSec,
       sort: this.sortMode,
       page: this.page,
+      focusId: this.focusId,
     });
     const next = qs ? `/speakers?${qs}` : '/speakers';
     if (`${window.location.pathname}${window.location.search}` !== next) {
@@ -229,6 +239,17 @@ export class OtrSpeakers extends OtrElement {
       this.total = listRes.total || 0;
       this.stats = statsRes.stats;
       this.statsEnabled = statsRes.enabled;
+
+      if (this.focusId) {
+        this.expandedIds.add(this.focusId);
+        const focusedDetail = await this.ensureSpeakerDetail(this.focusId);
+        if (!signal.aborted && focusedDetail) {
+          const alreadyListed = this.speakers.some((s) => s.id === this.focusId);
+          if (!alreadyListed) {
+            this.speakers = [focusedDetail.speaker, ...this.speakers];
+          }
+        }
+      }
 
       // Drop selections for speakers no longer on this page.
       const visibleIds = new Set(this.speakers.map((s) => s.id));
@@ -497,6 +518,9 @@ export class OtrSpeakers extends OtrElement {
       this.editingSpeakerId = null;
       this.editingNameDraft = '';
       this.infoMsg = nextName ? `Renamed to ${updated.label}.` : `Cleared name (${updated.label}).`;
+      if (this.expandedIds.has(sp.id)) {
+        void this.ensureSpeakerDetail(sp.id).then(() => this.renderSpeakers());
+      }
       void this.pollStats();
     } catch (err) {
       this.errMsg = err instanceof Error ? err.message : 'Rename failed';
@@ -530,6 +554,59 @@ export class OtrSpeakers extends OtrElement {
       this.notesSavingId = null;
       this.renderSpeakers();
     }
+  }
+
+  private async saveSpeakerEntityLink(sp: Speaker, rawEntity: string): Promise<void> {
+    this.linkSavingId = sp.id;
+    this.errMsg = '';
+    this.renderSpeakers();
+    try {
+      const updated = await updateSpeaker(sp.id, {
+        display_name: sp.display_name || '',
+        notes: sp.notes || '',
+        verified: sp.verified,
+        linked_entity_norm: rawEntity.trim(),
+      });
+      this.speakers = this.speakers.map((item) =>
+        item.id === sp.id ? { ...item, linked_entity_norm: updated.linked_entity_norm } : item,
+      );
+      this.detailCache.delete(sp.id);
+      await this.ensureSpeakerDetail(sp.id);
+      this.infoMsg = updated.linked_entity_norm
+        ? `Linked ${sp.label} to mentions of “${updated.linked_entity_norm}”.`
+        : `Reset mention link for ${sp.label} to automatic matching.`;
+    } catch (err) {
+      this.errMsg = err instanceof Error ? err.message : 'Failed to update mention link';
+    } finally {
+      this.linkSavingId = null;
+      this.renderSpeakers();
+    }
+  }
+
+  private playMentionOccurrence(occ: TranscriptEntity): void {
+    const startMs = Date.parse(occ.started_at_utc);
+    if (!Number.isFinite(startMs)) return;
+    const jumpMs = Math.max(0, startMs - 3_000);
+    const dateStr = formatDateISO(jumpMs, this.timezone);
+    const params = new URLSearchParams({
+      station: occ.station_id,
+      date: dateStr,
+      at: new Date(jumpMs).toISOString(),
+    });
+    playerController.unlockAudio();
+    void playerController.openFromRouteSearch(params.toString());
+  }
+
+  private listenUrlForMention(occ: TranscriptEntity): string {
+    const startMs = Date.parse(occ.started_at_utc);
+    const jumpMs = Math.max(0, startMs - 3_000);
+    const dateStr = formatDateISO(jumpMs, this.timezone);
+    const params = new URLSearchParams({
+      station: occ.station_id,
+      date: dateStr,
+      at: new Date(jumpMs).toISOString(),
+    });
+    return `/listen?${params.toString()}`;
   }
 
   private toggleExpand(sp: Speaker): void {
@@ -1290,17 +1367,29 @@ export class OtrSpeakers extends OtrElement {
       return html`<div class="spk-detail"><span class="meta">Could not load speaker details.</span></div>`;
     }
     const samples = pickOrderedSamples(detail.recent_segments).slice(0, 5);
+    const showBreakdown = detail.show_breakdown || [];
+    const maxShowSec = Math.max(1, ...showBreakdown.map((s) => s.speech_sec || 0));
+    const mentions = detail.mentions;
+    const recentMentions = mentions?.recent_mentions || [];
     const firstMs = Date.parse(sp.first_seen_at_utc);
     const firstText = Number.isFinite(firstMs)
       ? `${formatDateISO(firstMs, this.timezone)} ${formatClock(firstMs, this.timezone, false)}`
       : '';
     const notesFormId = `spk-notes-${sp.id}`;
+    const linkFormId = `spk-link-${sp.id}`;
 
     const onNotesSubmit = (e: Event) => {
       e.preventDefault();
       const form = e.target as HTMLFormElement;
       const ta = form.querySelector<HTMLTextAreaElement>('textarea');
       void this.saveSpeakerNotes(sp, ta?.value || '');
+    };
+
+    const onLinkSubmit = (e: Event) => {
+      e.preventDefault();
+      const form = e.target as HTMLFormElement;
+      const input = form.querySelector<HTMLInputElement>('input[name="linked_entity"]');
+      void this.saveSpeakerEntityLink(sp, input?.value || '');
     };
 
     return html`
@@ -1367,8 +1456,65 @@ export class OtrSpeakers extends OtrElement {
           </div>
         </div>
 
+        ${
+          showBreakdown.length > 0
+            ? html`
+                <div class="spk-detail-box">
+                  <div class="spk-detail-head">
+                    <span class="spk-detail-label">Airtime by show (${showBreakdown.length})</span>
+                    <button
+                      type="button"
+                      class="btn sm"
+                      @click=${() => navigateTo(this, `/search?speaker=${encodeURIComponent(sp.id)}`)}
+                    >
+                      ${iconSearch} Search everything they said
+                    </button>
+                  </div>
+                  <div class="spk-show-bars">
+                    ${showBreakdown.slice(0, 6).map((row) => {
+                      const pct = Math.max(4, Math.round((row.speech_sec / maxShowSec) * 100));
+                      const stName = this.stationNames.get(row.station_id) || row.station_id;
+                      const showLabel = row.show_name || row.show_id || 'Unscheduled';
+                      return html`
+                        <div class="spk-show-row">
+                          <div class="spk-show-row-top">
+                            <span class="spk-show-title">
+                              <strong>${showLabel}</strong>
+                              <span class="meta">· ${stName}</span>
+                            </span>
+                            <span class="meta">
+                              ${formatHumanDuration(Math.round(row.speech_sec))} · ${row.segment_count} seg${row.segment_count === 1 ? '' : 's'}
+                            </span>
+                          </div>
+                          <div class="spk-show-track">
+                            <div class="spk-show-fill" style=${`width:${pct}%`}></div>
+                          </div>
+                        </div>
+                      `;
+                    })}
+                  </div>
+                </div>
+              `
+            : null
+        }
+
         <div class="spk-detail-box">
-          <span class="spk-detail-label">Voice samples (${samples.length})</span>
+          <div class="spk-detail-head">
+            <span class="spk-detail-label">Voice samples (${samples.length})</span>
+            ${
+              showBreakdown.length === 0
+                ? html`
+                    <button
+                      type="button"
+                      class="btn sm"
+                      @click=${() => navigateTo(this, `/search?speaker=${encodeURIComponent(sp.id)}`)}
+                    >
+                      ${iconSearch} Search everything they said
+                    </button>
+                  `
+                : null
+            }
+          </div>
           ${
             samples.length === 0
               ? html`<span class="meta">No recent transcript segments available.</span>`
@@ -1412,6 +1558,109 @@ export class OtrSpeakers extends OtrElement {
                     })}
                   </div>
                 `
+          }
+        </div>
+
+        <div class="spk-detail-box">
+          <div class="spk-detail-head">
+            <div class="group">
+              <span class="spk-detail-label">
+                Mentioned on air${mentions ? ` (${mentions.total_mentions.toLocaleString()} total · ${mentions.mentions_30d.toLocaleString()} in 30d)` : ''}
+              </span>
+            </div>
+            ${
+              mentions?.entity_text
+                ? html`
+                    <button
+                      type="button"
+                      class="btn sm"
+                      @click=${() =>
+                        navigateTo(
+                          this,
+                          `/search?q=${encodeURIComponent(mentions.entity_text || sp.display_name)}`,
+                        )}
+                    >
+                      ${iconSearch} Search mentions
+                    </button>
+                  `
+                : null
+            }
+          </div>
+
+          <form id=${linkFormId} class="spk-link-form" @submit=${onLinkSubmit}>
+            <input
+              type="text"
+              name="linked_entity"
+              placeholder=${sp.display_name ? `Auto-matched to “${sp.display_name}” (override entity…)` : 'Name speaker or enter a mention entity to link…'}
+              .value=${sp.linked_entity_norm || ''}
+            />
+            <button
+              type="submit"
+              class="btn sm"
+              ?disabled=${this.linkSavingId === sp.id}
+            >
+              ${this.linkSavingId === sp.id ? 'Linking…' : 'Link entity'}
+            </button>
+            ${
+              sp.linked_entity_norm
+                ? html`
+                    <button
+                      type="button"
+                      class="btn sm"
+                      ?disabled=${this.linkSavingId === sp.id}
+                      @click=${() => void this.saveSpeakerEntityLink(sp, '')}
+                    >
+                      Auto
+                    </button>
+                  `
+                : null
+            }
+          </form>
+
+          ${
+            !mentions
+              ? html`<span class="meta">Name this speaker (or set an explicit linked entity above) to see when other broadcasts talk about them.</span>`
+              : recentMentions.length === 0
+                ? html`<span class="meta">No on-air mentions recorded for “${mentions.entity_text || mentions.entity_norm}” yet.</span>`
+                : html`
+                    <div class="spk-quote-list">
+                      ${recentMentions.slice(0, 6).map((occ) => {
+                        const ms = Date.parse(occ.started_at_utc);
+                        const ts = Number.isFinite(ms)
+                          ? `${formatDateISO(ms, this.timezone)} ${formatClock(ms, this.timezone, false)}`
+                          : '';
+                        const stName = this.stationNames.get(occ.station_id) || occ.station_id;
+                        return html`
+                          <div class="spk-quote-row">
+                            <div class="spk-quote-body">
+                              <span class="spk-quote-meta">
+                                ${ts}${stName ? ` · ${stName}` : ''}${occ.show_name ? ` · ${occ.show_name}` : ''}
+                              </span>
+                              <span class="spk-quote-text">${unsafeHTML(highlightText(occ.snippet, occ.entity_text))}</span>
+                            </div>
+                            <div class="group">
+                              <button
+                                type="button"
+                                class="btn sm"
+                                title="Play mention in the player dock"
+                                @click=${() => this.playMentionOccurrence(occ)}
+                              >
+                                ${iconPlay}
+                              </button>
+                              <button
+                                type="button"
+                                class="btn sm"
+                                title="Open in Listen view"
+                                @click=${() => navigateTo(this, this.listenUrlForMention(occ))}
+                              >
+                                Listen
+                              </button>
+                            </div>
+                          </div>
+                        `;
+                      })}
+                    </div>
+                  `
           }
         </div>
       </div>
@@ -1744,6 +1993,7 @@ export class OtrSpeakers extends OtrElement {
                           ? `${formatDateISO(lastMs, this.timezone)} ${formatClock(lastMs, this.timezone, false)}`
                           : '';
                         const isSelected = this.selectedIds.has(sp.id);
+                        const isFocused = Boolean(this.focusId) && this.focusId === sp.id;
                         const isExpanded = this.expandedIds.has(sp.id);
                         const isEditing = this.editingSpeakerId === sp.id;
                         const isPlaying =
@@ -1753,7 +2003,7 @@ export class OtrSpeakers extends OtrElement {
                         const tone = speakerAvatarTone(sp.seq_num);
 
                         return html`
-                          <article class=${`spk-card ${isSelected ? 'selected' : ''}`}>
+                          <article class=${`spk-card ${isSelected ? 'selected' : ''} ${isFocused ? 'focused' : ''}`}>
                             <div class="spk-card-top">
                               <div class="spk-card-left">
                                 <input

@@ -86,9 +86,10 @@ func (s *Server) handleAPIGetSpeaker(w http.ResponseWriter, r *http.Request) {
 }
 
 type updateSpeakerRequest struct {
-	DisplayName string `json:"display_name"`
-	Notes       string `json:"notes"`
-	Verified    *bool  `json:"verified,omitempty"`
+	DisplayName      string  `json:"display_name"`
+	Notes            string  `json:"notes"`
+	Verified         *bool   `json:"verified,omitempty"`
+	LinkedEntityNorm *string `json:"linked_entity_norm,omitempty"`
 }
 
 func (s *Server) handleAPIUpdateSpeaker(w http.ResponseWriter, r *http.Request) {
@@ -102,7 +103,7 @@ func (s *Server) handleAPIUpdateSpeaker(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "invalid JSON body", http.StatusBadRequest)
 		return
 	}
-	sp, err := s.store.UpdateSpeaker(r.Context(), id, req.DisplayName, req.Notes, req.Verified)
+	sp, err := s.store.UpdateSpeaker(r.Context(), id, req.DisplayName, req.Notes, req.Verified, req.LinkedEntityNorm)
 	if errors.Is(err, store.ErrNotFound) {
 		http.Error(w, "speaker not found", http.StatusNotFound)
 		return

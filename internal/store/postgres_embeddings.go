@@ -426,6 +426,21 @@ func (p *PostgresStore) SearchSemanticWindows(ctx context.Context, filter Semant
 		args = append(args, filter.ShowID)
 		nextArg++
 	}
+	if filter.SpeakerID != "" {
+		conds = append(conds, fmt.Sprintf(`EXISTS (
+			SELECT 1 FROM transcript_segments s
+			WHERE s.chunk_id = transcript_windows.chunk_id
+			  AND s.speaker_id = $%d
+			  AND (
+			      (transcript_windows.first_segment_id > 0
+			       AND transcript_windows.last_segment_id >= transcript_windows.first_segment_id
+			       AND s.id BETWEEN transcript_windows.first_segment_id AND transcript_windows.last_segment_id)
+			      OR (s.started_at_utc < transcript_windows.ended_at_utc AND s.ended_at_utc > transcript_windows.started_at_utc)
+			  )
+		)`, nextArg))
+		args = append(args, filter.SpeakerID)
+		nextArg++
+	}
 	if filter.FromUTC != nil {
 		conds = append(conds, fmt.Sprintf("ended_at_utc >= $%d", nextArg))
 		args = append(args, filter.FromUTC.UTC())

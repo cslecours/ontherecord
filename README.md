@@ -1,6 +1,6 @@
 # ontherecord
 
-Lightweight, self-hosted radio stream archiver, continuous DVR player, clip exporter, speech transcription pipeline, and searchable broadcast index written in Go, native Web Components, and Python/OpenVINO.
+Lightweight, self-hosted radio stream archiver, continuous DVR player, clip exporter, speech transcription & speaker diarization pipeline, and hybrid semantic broadcast index written in Go, native Web Components, and Python/ONNX/OpenVINO.
 
 ## Screenshots
 
@@ -28,16 +28,18 @@ Lightweight, self-hosted radio stream archiver, continuous DVR player, clip expo
 - **Show-driven recording (`ontherecord serve`):** Supervises one `ffmpeg` pipeline per configured station, encoding live Icecast/HLS streams (with HLS master-playlist preflight resolution) to **32 kbps Opus mono** in 15-minute `.ogg` chunks tagged automatically with the active show.
 - **Crash-safe atomic ingestion & stall watchdog:** Records into `/audio/.tmp/*.part.ogg`, flushes Ogg pages every 2s, detects silent output stalls, reconnects with capped backoff, and salvages partial chunks on restart or `SIGTERM`.
 - **Quota-managed storage (`StorageBackend`):** Stores chunks using deterministic S3-compatible object keys (`stations/<id>/<YYYY>/<MM>/<DD>/<ts>.ogg`) on local filesystem/ZFS with FIFO watermark pruning (`soft_cap_gb` -> `low_watermark_gb`) while preserving metadata and transcripts indefinitely.
-- **Continuous DVR Player & Quote-to-Clip Trimmer (`/listen`):** Native Web Components UI (rendered with `lit-html`) featuring a 24h/zoomed timeline scrubber, gapless cross-chunk dual-`<audio>` playback, playback speed controls, live wall-clock readout, synced clickable transcript with `[In]`/`[Out]` quote snapping, and `.ogg`/`.mp3` clip export (`GET /api/clip`). A small in-house query cache handles shared status/job data and request deduplication.
-- **Accent-Insensitive, Fuzzy & Alias-Expanded Transcript Search (`/search`):** Powered by PostgreSQL 18 (`unaccent`, French `tsvector` FTS, `pg_trgm` trigram similarity, and configurable search alias rules), finding mentions of people, topics, or quotes even with missing accents, acronyms, or spelling variations — and jumping straight into playback with 3s of lead-in context.
+- **Continuous DVR Player, Live Relay & Quote-to-Clip Trimmer (`/listen`):** Native Web Components UI (rendered with `lit-html`) featuring a persistent bottom player dock, live stream relay (`/api/live/{station}`), 24h/zoomed timeline scrubber, gapless cross-chunk dual-`<audio>` playback, playback speed controls, live wall-clock readout, synced clickable transcript with expandable preview and `[In]`/`[Out]` quote snapping, transcript export (`txt`/`md`/`srt`/`vtt`), Related Coverage sidebar (`/api/related`), and `.ogg`/`.mp3` clip export (`GET /api/clip`).
+- **Shows Catalog & Saved Clips Library (`/shows`, `/clips`):** Browse stations by scheduled show and daily episode (with transcription progress and text previews) and curate a tagged library of saved audio quotes & clips that persist independently of audio retention.
+- **Hybrid Keyword + Semantic Broadcast Search (`/search`):** Powered by PostgreSQL 18 + `pgvector` (`unaccent`, French `tsvector` FTS, `pg_trgm` trigram similarity, configurable search alias rules, and HNSW cosine similarity over sliding transcript windows fused via Reciprocal Rank Fusion). Works with the bundled self-hosted multilingual ONNX sidecar (`services/embedder`) or any OpenAI-compatible `/v1/embeddings` endpoint (such as Ollama), jumping straight into playback with 3s of lead-in context.
+- **Voice-Indexed Speakers & Diarization (`/speakers`, `services/diarizer/`):** Standalone pull-based diarization worker extracting voiceprints matched via `pgvector` with show priors, plus a full speaker management UI for naming, verifying, triaging unnamed voices, scanning/merging duplicates, bulk cleanup, and reassigning individual transcript segments.
 - **Mentioned Today & Watchlist Alerts (`/mentions`):** Pure-Go hybrid FR/EN entity extractor (`PERSON`/`ORG`, canonicalized via glossary & search aliases, with an optional worker-NER hook) powering a daily/multi-day mention leaderboard with timestamped drill-down playback, plus a persistent Watchlist Hit Feed and cooldown-deduplicated SMTPS email alerts with `/listen` deep links.
 - **DB-Backed Live Settings & YAML Backup (`/settings`):** Add/edit stations, show schedules, Whisper glossaries, search alias rules, and watchlist alert rules directly in the UI with instant zero-downtime recorder reload (`LISTEN/NOTIFY`) and 1-click YAML export/import.
 - **24/7 Idle-Aware Transcription Worker (`services/transcriber/`):** Decoupled pull-based worker running Silero VAD (ONNX) + Whisper with 10s cross-chunk boundary overlap, glossary prompting, and 15s live progress heartbeats. Supports three backends out of the box:
   - **OpenVINO (`openvino`, default in Docker):** `whisper-large-v3-turbo-int8-ov` on Intel iGPU (`/dev/dri`) at `nice 19` with VAD window packing, host CPU load gating (`MAX_LOAD_AVG`), and blackout windows.
   - **Apple Silicon (`mlx`, auto-detected on M-series Macs):** Native Metal GPU via `mlx-whisper` (`mlx-community/whisper-large-v3-turbo`) for draining backlogs in parallel.
   - **External Whisper HTTP Server (`whisper_server`):** Offloads inference to `whisper-server` (Vulkan/ROCm/CUDA on Windows or Linux) via `/inference` (`verbose_json`).
-- **Live Transcription Jobs & Worker Fleet Dashboard (`/jobs`):** Auto-refreshing view of connected workers (live `working`/`idle`/`blackout`/`load throttled` presence, backend/device, host load), active jobs (stage & progress bar), rolling `× RT` speed, pending audio backlog & catch-up ETA, per-station progress breakdown, error inspection, and 1-click chunk retry.
-- **Prometheus Metrics & Split-Role Production Stack (`/metrics`, `compose.prod.yaml`):** Zero-dependency OpenMetrics/Prometheus exposition on both `web` and `recorder` roles alongside a production split-role Compose reference and [operations runbook](docs/OPERATIONS.md).
+- **Unified System Overview & Pipelines Dashboard (`/system`):** Auto-refreshing operational dashboard combining station health, storage retention, raw audio chunks (`/system/chunks`), and live transcription, diarization, and embedding worker queues (`/system/pipelines`) with rolling `× RT` speeds, backlog/ETA tracking, error inspection, and 1-click job retries.
+- **Prometheus Metrics & Split-Role Production Stack (`/metrics`, `compose.prod.yaml`):** Zero-dependency OpenMetrics/Prometheus exposition on both `web` and `recorder` roles alongside a production split-role Compose reference (with optional `transcriber`, `diarizer`, and `embedder` profiles) and [operations runbook](docs/OPERATIONS.md).
 - **SMTPS outage & storage alerts:** Deduplicated stream-down, recovery, and storage-cap emails over Implicit TLS (`:465`), STARTTLS (`:587`), or plain SMTP.
 - **Stream soak-tester (`ontherecord probe`):** Pure-Go Icecast + HLS + `.pls`/`.m3u` soak-test CLI (zero external dependencies) for verifying live stream stability, bitrates, stalls, and CDN disconnects.
 
@@ -58,16 +60,16 @@ cp config.example.yaml config.yaml
 
 Then open `http://127.0.0.1:8080`.
 
-### Local Development with PostgreSQL 18
+### Local Development with PostgreSQL 18 + `pgvector`
 
-`ontherecord` uses PostgreSQL 18 as its single database backend (with `unaccent`, `pg_trgm`, French FTS, `FOR UPDATE SKIP LOCKED`, and `LISTEN/NOTIFY`). Run the full local dev stack with:
+`ontherecord` uses PostgreSQL 18 with `pgvector` (`services/database/`, `unaccent`, `pg_trgm`, French FTS, HNSW vector search, `FOR UPDATE SKIP LOCKED`, and `LISTEN/NOTIFY`). Run the full local dev stack with:
 
 ```bash
 cp config.example.yaml config.yaml
 docker compose up --build
 ```
 
-For 24/7 split-role production deployments (`recorder` on `:recorder`, read-only `web` on `:latest`, optional Intel iGPU `transcriber`, Prometheus `/metrics`, and backups), see [compose.prod.yaml](compose.prod.yaml) and [docs/OPERATIONS.md](docs/OPERATIONS.md).
+For 24/7 split-role production deployments (`recorder` on `:recorder`, read-only `web` on `:latest`, optional Intel iGPU `transcriber`, `diarizer`, and `embedder` profiles, Prometheus `/metrics`, and backups), see [compose.prod.yaml](compose.prod.yaml) and [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 ### Running Extra GPU Workers (Backlog Burst / Offload)
 
@@ -121,6 +123,7 @@ You can also pass a batch file via `--file streams.txt` (see `streams.example.tx
 
 - **Phase 0 (Done):** Pure-Go stream probe CLI.
 - **Milestone 1 (Done):** Scheduled `ffmpeg` -> Opus recorder daemon, SQLite (WAL), 500 GB watermark retention, SMTPS alerts, continuous DVR timeline player + clip trimmer (Native Web Components), hardened Dockerfile + Trivy-gated GHCR CI.
-- **Milestone 2 (Done):** PostgreSQL 18 (`unaccent` + `pg_trgm` + French FTS), DB-backed Settings UI with live recorder reload + YAML backup, pull-based worker API, 24/7 idle-aware OpenVINO GPU + Silero VAD transcriber container, Apple MLX & `whisper-server` burst-worker backends, live `/jobs` dashboard with throughput/ETA/retries, `/search` UI, and synced transcript with quote-to-clip snapping.
-- **Milestone 3A (Done):** PostgreSQL 18-only backend + CI integration tests, search alias rules with query expansion, pure-Go hybrid FR/EN NER (`PERSON`/`ORG`) with `/mentions` ("Mentioned Today") leaderboard & drill-down playback, and watchlist hit feed + cooldown-deduplicated SMTPS alerts.
-- **Milestone 3B (Planned):** Optional S3/R2 cold-tier `StorageBackend` with hot-to-cold lifecycle tiering.
+- **Milestone 2 (Done):** PostgreSQL 18 (`unaccent` + `pg_trgm` + French FTS), DB-backed Settings UI with live recorder reload + YAML backup, pull-based worker API, 24/7 idle-aware OpenVINO GPU + Silero VAD transcriber container, Apple MLX & `whisper-server` burst-worker backends, live pipelines dashboard with throughput/ETA/retries, `/search` UI, and synced transcript with quote-to-clip snapping.
+- **Milestone 3A (Done):** PostgreSQL 18-only backend + CI integration tests, search alias rules with query expansion, pure-Go hybrid FR/EN NER (`PERSON`/`ORG`) with `/mentions` ("Mentioned Today") leaderboard & drill-down playback, watchlist hit feed + cooldown-deduplicated SMTPS alerts, Saved Clips (`/clips`), Shows catalog (`/shows`), and transcript export (`txt`/`md`/`srt`/`vtt`).
+- **Semantic Search, Voice-Indexed Speakers & Unified Pipelines (Done):** `pgvector` sliding-window embeddings + bundled ONNX `services/embedder`, hybrid RRF search & Related Coverage (`/api/related`), embedding job state machine, standalone `services/diarizer` + `/speakers` voiceprint triage/deduplication/merge UI, and unified `/system` + `/system/pipelines` dashboard.
+- **Next Up & Future Backlog:** Unified People Graph (`Speakers ↔ Mentions ↔ Search`), Semantic & Speaker-Aware Watchlists, Zero-LLM Cross-Station Story Radar, PWA + Media Session API, On-Demand URL & Podcast RSS Ingest, [External Schedule Sync](docs/SCHEDULE_SYNC_PROPOSAL.md), S3/R2 cold-tier storage (Milestone 3B), and more — see [docs/ROADMAP.md](docs/ROADMAP.md) for the full roadmap and parked ideas.

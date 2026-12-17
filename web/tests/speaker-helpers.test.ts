@@ -81,6 +81,7 @@ describe('URL query parsing and serialization', () => {
       minSpeechSec: 60,
       sort: 'speech',
       page: 3,
+      focusId: 'spk-42',
     });
     const parsed = parseSpeakersQuery(`?${qs}`);
     assert.deepEqual(parsed, {
@@ -91,6 +92,7 @@ describe('URL query parsing and serialization', () => {
       minSpeechSec: 60,
       sort: 'speech',
       page: 3,
+      focusId: 'spk-42',
     });
   });
 

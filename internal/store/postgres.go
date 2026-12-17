@@ -100,6 +100,7 @@ func (p *PostgresStore) migrate(ctx context.Context) error {
 		{6, "migrations_pg/006_pgvector_embeddings.sql"},
 		{7, "migrations_pg/007_speakers.sql"},
 		{8, "migrations_pg/008_embed_jobs.sql"},
+		{9, "migrations_pg/009_people_graph.sql"},
 	}
 
 	for _, m := range migrations {

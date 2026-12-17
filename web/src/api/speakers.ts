@@ -54,7 +54,12 @@ export function fetchSpeakerDetail(id: string, signal?: AbortSignal): Promise<Sp
 
 export function updateSpeaker(
   id: string,
-  payload: { display_name: string; notes?: string; verified?: boolean },
+  payload: {
+    display_name: string;
+    notes?: string;
+    verified?: boolean;
+    linked_entity_norm?: string;
+  },
 ): Promise<Speaker> {
   return requestJSON<Speaker>(`/api/speakers/${encodeURIComponent(id)}`, {
     method: 'PUT',

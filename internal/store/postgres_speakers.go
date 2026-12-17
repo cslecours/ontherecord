@@ -540,7 +540,7 @@ func (p *PostgresStore) ListSpeakers(ctx context.Context, f SpeakerFilter) ([]Sp
 	}
 
 	query := fmt.Sprintf(`
-		SELECT sp.id, sp.seq_num, sp.display_name, sp.notes, sp.verified,
+		SELECT sp.id, sp.seq_num, sp.display_name, sp.notes, sp.linked_entity_norm, sp.verified,
 		       sp.embedding_model, sp.embedding_dim, sp.sample_count, sp.total_speech_sec,
 		       sp.first_seen_at_utc, sp.last_seen_at_utc,
 		       COUNT(*) OVER()::INTEGER AS total_count,
@@ -575,7 +575,7 @@ func (p *PostgresStore) ListSpeakers(ctx context.Context, f SpeakerFilter) ([]Sp
 		var sp Speaker
 		var rowTotal int
 		if err := rows.Scan(
-			&sp.ID, &sp.SeqNum, &sp.DisplayName, &sp.Notes, &sp.Verified,
+			&sp.ID, &sp.SeqNum, &sp.DisplayName, &sp.Notes, &sp.LinkedEntityNorm, &sp.Verified,
 			&sp.EmbeddingModel, &sp.EmbeddingDim, &sp.SampleCount, &sp.TotalSpeechSec,
 			&sp.FirstSeenAtUTC, &sp.LastSeenAtUTC,
 			&rowTotal, &sp.ChunkCount, &sp.Stations, &sp.TopShows,
@@ -594,7 +594,7 @@ func (p *PostgresStore) ListSpeakers(ctx context.Context, f SpeakerFilter) ([]Sp
 func (p *PostgresStore) GetSpeaker(ctx context.Context, id string) (SpeakerDetail, error) {
 	var sp Speaker
 	err := p.pool.QueryRow(ctx, `
-		SELECT sp.id, sp.seq_num, sp.display_name, sp.notes, sp.verified,
+		SELECT sp.id, sp.seq_num, sp.display_name, sp.notes, sp.linked_entity_norm, sp.verified,
 		       sp.embedding_model, sp.embedding_dim, sp.sample_count, sp.total_speech_sec,
 		       sp.first_seen_at_utc, sp.last_seen_at_utc,
 		       COALESCE((SELECT COUNT(DISTINCT se.chunk_id) FROM speaker_embeddings se WHERE se.speaker_id = sp.id), 0)::INTEGER,
@@ -612,7 +612,7 @@ func (p *PostgresStore) GetSpeaker(ctx context.Context, id string) (SpeakerDetai
 		FROM speakers sp
 		WHERE sp.id = $1
 	`, id).Scan(
-		&sp.ID, &sp.SeqNum, &sp.DisplayName, &sp.Notes, &sp.Verified,
+		&sp.ID, &sp.SeqNum, &sp.DisplayName, &sp.Notes, &sp.LinkedEntityNorm, &sp.Verified,
 		&sp.EmbeddingModel, &sp.EmbeddingDim, &sp.SampleCount, &sp.TotalSpeechSec,
 		&sp.FirstSeenAtUTC, &sp.LastSeenAtUTC,
 		&sp.ChunkCount, &sp.Stations, &sp.TopShows,
@@ -629,6 +629,7 @@ func (p *PostgresStore) GetSpeaker(ctx context.Context, id string) (SpeakerDetai
 		Speaker:        sp,
 		Similar:        make([]SimilarSpeaker, 0),
 		RecentSegments: make([]TranscriptSegment, 0),
+		ShowBreakdown:  make([]SpeakerShowStat, 0),
 	}
 
 	if p.vectorReady && sp.EmbeddingDim > 0 {
@@ -689,10 +690,75 @@ func (p *PostgresStore) GetSpeaker(ctx context.Context, id string) (SpeakerDetai
 		}
 	}
 
+	showRows, err := p.pool.Query(ctx, `
+		SELECT station_id, show_id, show_name,
+		       COALESCE(SUM(GREATEST(0, EXTRACT(EPOCH FROM (ended_at_utc - started_at_utc)))), 0) AS speech_sec,
+		       COUNT(*)::INTEGER AS seg_count
+		FROM transcript_segments
+		WHERE speaker_id = $1
+		GROUP BY station_id, show_id, show_name
+		ORDER BY speech_sec DESC, seg_count DESC
+		LIMIT 10
+	`, id)
+	if err == nil {
+		defer showRows.Close()
+		for showRows.Next() {
+			var st SpeakerShowStat
+			if err := showRows.Scan(&st.StationID, &st.ShowID, &st.ShowName, &st.SpeechSec, &st.SegmentCount); err == nil {
+				st.SpeechSec = math.Round(st.SpeechSec*10) / 10
+				detail.ShowBreakdown = append(detail.ShowBreakdown, st)
+			}
+		}
+	}
+
+	aliases, _ := p.ListSearchAliases(ctx)
+	if entityNorms := ResolveSpeakerEntityNorms(sp, aliases); len(entityNorms) > 0 {
+		ms := &SpeakerMentionSummary{
+			EntityNorm:     entityNorms[0],
+			EntityText:     sp.DisplayName,
+			RecentMentions: make([]TranscriptEntity, 0),
+		}
+		var latestText string
+		if err := p.pool.QueryRow(ctx, `
+			SELECT COUNT(*)::BIGINT,
+			       COUNT(*) FILTER (WHERE started_at_utc >= NOW() - INTERVAL '30 days')::BIGINT,
+			       COALESCE((ARRAY_AGG(entity_text ORDER BY started_at_utc DESC, id DESC))[1], '')
+			FROM transcript_entities
+			WHERE entity_norm = ANY($1::text[])
+		`, entityNorms).Scan(&ms.TotalMentions, &ms.Mentions30d, &latestText); err == nil {
+			if latestText != "" {
+				ms.EntityText = latestText
+			}
+		}
+		if ms.TotalMentions > 0 {
+			mRows, err := p.pool.Query(ctx, `
+				SELECT id, chunk_id, segment_id, station_id, show_id, show_name,
+				       started_at_utc, ended_at_utc, entity_text, entity_norm, entity_type, source, snippet
+				FROM transcript_entities
+				WHERE entity_norm = ANY($1::text[])
+				ORDER BY started_at_utc DESC, id DESC
+				LIMIT 12
+			`, entityNorms)
+			if err == nil {
+				defer mRows.Close()
+				for mRows.Next() {
+					var e TranscriptEntity
+					if err := mRows.Scan(
+						&e.ID, &e.ChunkID, &e.SegmentID, &e.StationID, &e.ShowID, &e.ShowName,
+						&e.StartedAtUTC, &e.EndedAtUTC, &e.EntityText, &e.EntityNorm, &e.EntityType, &e.Source, &e.Snippet,
+					); err == nil {
+						ms.RecentMentions = append(ms.RecentMentions, e)
+					}
+				}
+			}
+		}
+		detail.Mentions = ms
+	}
+
 	return detail, nil
 }
 
-func (p *PostgresStore) UpdateSpeaker(ctx context.Context, id, displayName, notes string, verified *bool) (Speaker, error) {
+func (p *PostgresStore) UpdateSpeaker(ctx context.Context, id, displayName, notes string, verified *bool, linkedEntityNorm *string) (Speaker, error) {
 	name := strings.TrimSpace(displayName)
 	notes = strings.TrimSpace(notes)
 	var ver bool
@@ -702,22 +768,45 @@ func (p *PostgresStore) UpdateSpeaker(ctx context.Context, id, displayName, note
 		ver = name != ""
 	}
 
-	var sp Speaker
-	err := p.pool.QueryRow(ctx, `
-		UPDATE speakers
-		SET display_name = $1,
-		    notes = $2,
-		    verified = $3,
-		    updated_at_utc = NOW()
-		WHERE id = $4
-		RETURNING id, seq_num, display_name, notes, verified,
-		          embedding_model, embedding_dim, sample_count, total_speech_sec,
-		          first_seen_at_utc, last_seen_at_utc
-	`, name, notes, ver, id).Scan(
-		&sp.ID, &sp.SeqNum, &sp.DisplayName, &sp.Notes, &sp.Verified,
-		&sp.EmbeddingModel, &sp.EmbeddingDim, &sp.SampleCount, &sp.TotalSpeechSec,
-		&sp.FirstSeenAtUTC, &sp.LastSeenAtUTC,
+	var (
+		sp  Speaker
+		err error
 	)
+	if linkedEntityNorm != nil {
+		norm := NormalizeEntityLink(*linkedEntityNorm)
+		err = p.pool.QueryRow(ctx, `
+			UPDATE speakers
+			SET display_name = $1,
+			    notes = $2,
+			    verified = $3,
+			    linked_entity_norm = $4,
+			    updated_at_utc = NOW()
+			WHERE id = $5
+			RETURNING id, seq_num, display_name, notes, linked_entity_norm, verified,
+			          embedding_model, embedding_dim, sample_count, total_speech_sec,
+			          first_seen_at_utc, last_seen_at_utc
+		`, name, notes, ver, norm, id).Scan(
+			&sp.ID, &sp.SeqNum, &sp.DisplayName, &sp.Notes, &sp.LinkedEntityNorm, &sp.Verified,
+			&sp.EmbeddingModel, &sp.EmbeddingDim, &sp.SampleCount, &sp.TotalSpeechSec,
+			&sp.FirstSeenAtUTC, &sp.LastSeenAtUTC,
+		)
+	} else {
+		err = p.pool.QueryRow(ctx, `
+			UPDATE speakers
+			SET display_name = $1,
+			    notes = $2,
+			    verified = $3,
+			    updated_at_utc = NOW()
+			WHERE id = $4
+			RETURNING id, seq_num, display_name, notes, linked_entity_norm, verified,
+			          embedding_model, embedding_dim, sample_count, total_speech_sec,
+			          first_seen_at_utc, last_seen_at_utc
+		`, name, notes, ver, id).Scan(
+			&sp.ID, &sp.SeqNum, &sp.DisplayName, &sp.Notes, &sp.LinkedEntityNorm, &sp.Verified,
+			&sp.EmbeddingModel, &sp.EmbeddingDim, &sp.SampleCount, &sp.TotalSpeechSec,
+			&sp.FirstSeenAtUTC, &sp.LastSeenAtUTC,
+		)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Speaker{}, ErrNotFound
 	}
@@ -742,8 +831,8 @@ func (p *PostgresStore) MergeSpeakers(ctx context.Context, sourceID, targetID st
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var srcFirst, srcLast time.Time
-	var srcNotes string
-	err = tx.QueryRow(ctx, `SELECT first_seen_at_utc, last_seen_at_utc, notes FROM speakers WHERE id = $1`, sourceID).Scan(&srcFirst, &srcLast, &srcNotes)
+	var srcNotes, srcLinked string
+	err = tx.QueryRow(ctx, `SELECT first_seen_at_utc, last_seen_at_utc, notes, linked_entity_norm FROM speakers WHERE id = $1`, sourceID).Scan(&srcFirst, &srcLast, &srcNotes, &srcLinked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Speaker{}, ErrNotFound
 	}
@@ -751,8 +840,8 @@ func (p *PostgresStore) MergeSpeakers(ctx context.Context, sourceID, targetID st
 		return Speaker{}, err
 	}
 
-	var dstNotes string
-	err = tx.QueryRow(ctx, `SELECT notes FROM speakers WHERE id = $1`, targetID).Scan(&dstNotes)
+	var dstNotes, dstLinked string
+	err = tx.QueryRow(ctx, `SELECT notes, linked_entity_norm FROM speakers WHERE id = $1`, targetID).Scan(&dstNotes, &dstLinked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Speaker{}, ErrNotFound
 	}
@@ -760,6 +849,10 @@ func (p *PostgresStore) MergeSpeakers(ctx context.Context, sourceID, targetID st
 		return Speaker{}, err
 	}
 	mergedNotes := mergeSpeakerNotes(dstNotes, srcNotes)
+	mergedLinked := strings.TrimSpace(dstLinked)
+	if mergedLinked == "" {
+		mergedLinked = strings.TrimSpace(srcLinked)
+	}
 
 	if _, err := tx.Exec(ctx, `UPDATE transcript_segments SET speaker_id = $1 WHERE speaker_id = $2`, targetID, sourceID); err != nil {
 		return Speaker{}, err
@@ -772,9 +865,10 @@ func (p *PostgresStore) MergeSpeakers(ctx context.Context, sourceID, targetID st
 		SET first_seen_at_utc = LEAST(first_seen_at_utc, $1),
 		    last_seen_at_utc = GREATEST(last_seen_at_utc, $2),
 		    notes = $3,
+		    linked_entity_norm = $4,
 		    updated_at_utc = NOW()
-		WHERE id = $4
-	`, srcFirst.UTC(), srcLast.UTC(), mergedNotes, targetID); err != nil {
+		WHERE id = $5
+	`, srcFirst.UTC(), srcLast.UTC(), mergedNotes, mergedLinked, targetID); err != nil {
 		return Speaker{}, err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM speakers WHERE id = $1`, sourceID); err != nil {
@@ -786,12 +880,12 @@ func (p *PostgresStore) MergeSpeakers(ctx context.Context, sourceID, targetID st
 
 	var sp Speaker
 	if err := tx.QueryRow(ctx, `
-		SELECT id, seq_num, display_name, notes, verified,
+		SELECT id, seq_num, display_name, notes, linked_entity_norm, verified,
 		       embedding_model, embedding_dim, sample_count, total_speech_sec,
 		       first_seen_at_utc, last_seen_at_utc
 		FROM speakers WHERE id = $1
 	`, targetID).Scan(
-		&sp.ID, &sp.SeqNum, &sp.DisplayName, &sp.Notes, &sp.Verified,
+		&sp.ID, &sp.SeqNum, &sp.DisplayName, &sp.Notes, &sp.LinkedEntityNorm, &sp.Verified,
 		&sp.EmbeddingModel, &sp.EmbeddingDim, &sp.SampleCount, &sp.TotalSpeechSec,
 		&sp.FirstSeenAtUTC, &sp.LastSeenAtUTC,
 	); err != nil {

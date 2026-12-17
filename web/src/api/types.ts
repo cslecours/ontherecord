@@ -208,6 +208,7 @@ export interface Speaker {
   display_name: string;
   label: string;
   notes?: string;
+  linked_entity_norm?: string;
   verified: boolean;
   embedding_model?: string;
   embedding_dim?: number;
@@ -218,6 +219,22 @@ export interface Speaker {
   stations?: string[];
   first_seen_at_utc: string;
   last_seen_at_utc: string;
+}
+
+export interface SpeakerShowStat {
+  station_id: string;
+  show_id?: string;
+  show_name: string;
+  speech_sec: number;
+  segment_count: number;
+}
+
+export interface SpeakerMentionSummary {
+  entity_norm?: string;
+  entity_text?: string;
+  total_mentions: number;
+  mentions_30d: number;
+  recent_mentions: TranscriptEntity[];
 }
 
 export interface SimilarSpeaker {
@@ -240,6 +257,8 @@ export interface SpeakerDetail {
   speaker: Speaker;
   similar: SimilarSpeaker[];
   recent_segments: TranscriptSegment[];
+  show_breakdown?: SpeakerShowStat[];
+  mentions?: SpeakerMentionSummary;
 }
 
 export interface SpeakerListResponse {
@@ -434,6 +453,8 @@ export interface EntitySummary {
   first_seen_utc: string;
   last_seen_utc: string;
   sample_snippet: string;
+  linked_speaker_id?: string;
+  linked_speaker_label?: string;
 }
 
 export interface MentionsSummaryStats {

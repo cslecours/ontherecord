@@ -14,7 +14,15 @@ import {
   type WatchlistHit,
 } from '../../api';
 import { navigateTo } from '../../dom';
-import { iconBell, iconHelp, iconPlay, iconRefresh, iconSearch, iconUsers } from '../../icons';
+import {
+  iconBell,
+  iconHelp,
+  iconMic,
+  iconPlay,
+  iconRefresh,
+  iconSearch,
+  iconUsers,
+} from '../../icons';
 import { OtrElement } from '../../lib/element';
 import { formatClock, formatDateISO } from '../../lib/format';
 import { bindHelpPopovers } from '../../lib/help-popover';
@@ -551,7 +559,19 @@ export class OtrMentions extends OtrElement {
             <div class="occ-panel">
               <div class="occ-actions">
                 <span class="meta">Showing timestamped mentions in current window</span>
-                <button type="button" class="btn sm" data-search-entity=${ent.entity_text}>${iconSearch} Search all history</button>
+                <div class="group">
+                  ${
+                    ent.linked_speaker_id
+                      ? html`<a
+                          class="btn sm primary"
+                          href=${`/speakers?id=${encodeURIComponent(ent.linked_speaker_id)}`}
+                          data-nav=${`/speakers?id=${encodeURIComponent(ent.linked_speaker_id)}`}
+                          title=${`Open voice profile for ${ent.linked_speaker_label || ent.entity_text}`}
+                        >${iconMic} Voice Profile</a>`
+                      : null
+                  }
+                  <button type="button" class="btn sm" data-search-entity=${ent.entity_text}>${iconSearch} Search all history</button>
+                </div>
               </div>
               ${occBody}
             </div>
@@ -572,6 +592,11 @@ export class OtrMentions extends OtrElement {
                 <div class="entity-name-wrap">
                   <span class="badge ${badgeTone}">${badgeLabel}</span>
                   <span class="entity-name">${ent.entity_text}</span>
+                  ${
+                    ent.linked_speaker_id
+                      ? html`<span class="badge voice-pill" title=${`Linked to voice profile: ${ent.linked_speaker_label || ent.entity_text}`}>${iconMic} Voice</span>`
+                      : null
+                  }
                 </div>
                 <div class="entity-stations">
                   ${stBadges}

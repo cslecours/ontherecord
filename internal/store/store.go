@@ -356,16 +356,18 @@ type MentionFilter struct {
 
 // EntitySummary aggregates mention counts for one canonical entity over a time window.
 type EntitySummary struct {
-	EntityText    string    `json:"entity_text"`
-	EntityNorm    string    `json:"entity_norm"`
-	EntityType    string    `json:"entity_type"`
-	MentionCount  int64     `json:"mention_count"`
-	StationCount  int       `json:"station_count"`
-	Stations      []string  `json:"stations"`
-	Shows         []string  `json:"shows,omitempty"`
-	FirstSeenUTC  time.Time `json:"first_seen_utc"`
-	LastSeenUTC   time.Time `json:"last_seen_utc"`
-	SampleSnippet string    `json:"sample_snippet"`
+	EntityText         string    `json:"entity_text"`
+	EntityNorm         string    `json:"entity_norm"`
+	EntityType         string    `json:"entity_type"`
+	MentionCount       int64     `json:"mention_count"`
+	StationCount       int       `json:"station_count"`
+	Stations           []string  `json:"stations"`
+	Shows              []string  `json:"shows,omitempty"`
+	FirstSeenUTC       time.Time `json:"first_seen_utc"`
+	LastSeenUTC        time.Time `json:"last_seen_utc"`
+	SampleSnippet      string    `json:"sample_snippet"`
+	LinkedSpeakerID    string    `json:"linked_speaker_id,omitempty"`
+	LinkedSpeakerLabel string    `json:"linked_speaker_label,omitempty"`
 }
 
 // OccurrenceFilter scopes ListEntityOccurrences queries.
@@ -413,6 +415,7 @@ type SemanticSearchFilter struct {
 	Model         string
 	StationID     string
 	ShowID        string
+	SpeakerID     string
 	FromUTC       *time.Time
 	ToUTC         *time.Time
 	Limit         int
@@ -438,21 +441,40 @@ type RelatedFilter struct {
 
 // Speaker represents a voice-indexed speaker profile across recordings.
 type Speaker struct {
-	ID             string    `json:"id"`
-	SeqNum         int64     `json:"seq_num"`
-	DisplayName    string    `json:"display_name"`
-	Label          string    `json:"label"` // DisplayName if set, otherwise "Speaker #<SeqNum>"
-	Notes          string    `json:"notes,omitempty"`
-	Verified       bool      `json:"verified"`
-	EmbeddingModel string    `json:"embedding_model,omitempty"`
-	EmbeddingDim   int       `json:"embedding_dim,omitempty"`
-	SampleCount    int       `json:"sample_count"`
-	TotalSpeechSec float64   `json:"total_speech_sec"`
-	ChunkCount     int       `json:"chunk_count,omitempty"`
-	TopShows       []string  `json:"top_shows,omitempty"`
-	Stations       []string  `json:"stations,omitempty"`
-	FirstSeenAtUTC time.Time `json:"first_seen_at_utc"`
-	LastSeenAtUTC  time.Time `json:"last_seen_at_utc"`
+	ID               string    `json:"id"`
+	SeqNum           int64     `json:"seq_num"`
+	DisplayName      string    `json:"display_name"`
+	Label            string    `json:"label"` // DisplayName if set, otherwise "Speaker #<SeqNum>"
+	Notes            string    `json:"notes,omitempty"`
+	LinkedEntityNorm string    `json:"linked_entity_norm,omitempty"`
+	Verified         bool      `json:"verified"`
+	EmbeddingModel   string    `json:"embedding_model,omitempty"`
+	EmbeddingDim     int       `json:"embedding_dim,omitempty"`
+	SampleCount      int       `json:"sample_count"`
+	TotalSpeechSec   float64   `json:"total_speech_sec"`
+	ChunkCount       int       `json:"chunk_count,omitempty"`
+	TopShows         []string  `json:"top_shows,omitempty"`
+	Stations         []string  `json:"stations,omitempty"`
+	FirstSeenAtUTC   time.Time `json:"first_seen_at_utc"`
+	LastSeenAtUTC    time.Time `json:"last_seen_at_utc"`
+}
+
+// SpeakerShowStat summarizes a speaker's airtime on one station/show.
+type SpeakerShowStat struct {
+	StationID    string  `json:"station_id"`
+	ShowID       string  `json:"show_id,omitempty"`
+	ShowName     string  `json:"show_name"`
+	SpeechSec    float64 `json:"speech_sec"`
+	SegmentCount int     `json:"segment_count"`
+}
+
+// SpeakerMentionSummary aggregates on-air mentions linked to a voice-indexed speaker.
+type SpeakerMentionSummary struct {
+	EntityNorm     string             `json:"entity_norm,omitempty"`
+	EntityText     string             `json:"entity_text,omitempty"`
+	TotalMentions  int64              `json:"total_mentions"`
+	Mentions30d    int64              `json:"mentions_30d"`
+	RecentMentions []TranscriptEntity `json:"recent_mentions"`
 }
 
 // SimilarSpeaker pairs a candidate speaker with its cosine similarity to another speaker.
@@ -468,11 +490,14 @@ type SpeakerDuplicatePair struct {
 	Similarity float64 `json:"similarity"`
 }
 
-// SpeakerDetail enriches a Speaker with similar merge candidates and recent sample segments.
+// SpeakerDetail enriches a Speaker with similar merge candidates, recent sample segments,
+// show airtime breakdown, and linked on-air mentions.
 type SpeakerDetail struct {
-	Speaker        Speaker             `json:"speaker"`
-	Similar        []SimilarSpeaker    `json:"similar"`
-	RecentSegments []TranscriptSegment `json:"recent_segments"`
+	Speaker        Speaker                `json:"speaker"`
+	Similar        []SimilarSpeaker       `json:"similar"`
+	RecentSegments []TranscriptSegment    `json:"recent_segments"`
+	ShowBreakdown  []SpeakerShowStat      `json:"show_breakdown"`
+	Mentions       *SpeakerMentionSummary `json:"mentions,omitempty"`
 }
 
 // SpeakerFilter scopes ListSpeakers queries.
@@ -626,7 +651,7 @@ type Store interface {
 	ListSpeakers(ctx context.Context, filter SpeakerFilter) ([]Speaker, int, error)
 	ListSpeakerDuplicates(ctx context.Context, minSimilarity float64, limit int) ([]SpeakerDuplicatePair, error)
 	GetSpeaker(ctx context.Context, id string) (SpeakerDetail, error)
-	UpdateSpeaker(ctx context.Context, id, displayName, notes string, verified *bool) (Speaker, error)
+	UpdateSpeaker(ctx context.Context, id, displayName, notes string, verified *bool, linkedEntityNorm *string) (Speaker, error)
 	MergeSpeakers(ctx context.Context, sourceID, targetID string) (Speaker, error)
 	DeleteSpeaker(ctx context.Context, id string) error
 	DeleteSpeakers(ctx context.Context, ids []string) (int64, error)
