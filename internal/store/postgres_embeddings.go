@@ -593,3 +593,66 @@ func (p *PostgresStore) FindRelatedWindows(ctx context.Context, filter RelatedFi
 	}
 	return out, rows.Err()
 }
+
+func (p *PostgresStore) ListEmbeddedWindows(ctx context.Context, model string, fromUTC, toUTC time.Time, stationID string, limit int) ([]TranscriptWindow, error) {
+	if !p.vectorReady {
+		return nil, nil
+	}
+	if limit <= 0 || limit > 5000 {
+		limit = 3000
+	}
+	conds := []string{
+		"embedding IS NOT NULL",
+		"started_at_utc >= $1",
+		"started_at_utc < $2",
+	}
+	args := []any{fromUTC.UTC(), toUTC.UTC()}
+	nextArg := 3
+
+	if m := strings.TrimSpace(model); m != "" {
+		conds = append(conds, fmt.Sprintf("embedding_model = $%d", nextArg))
+		args = append(args, m)
+		nextArg++
+	}
+	if st := strings.TrimSpace(stationID); st != "" {
+		conds = append(conds, fmt.Sprintf("station_id = $%d", nextArg))
+		args = append(args, st)
+		nextArg++
+	}
+	args = append(args, limit)
+
+	query := fmt.Sprintf(`
+		SELECT id, chunk_id, station_id, show_id, show_name,
+		       started_at_utc, ended_at_utc, first_segment_id, last_segment_id,
+		       text, embedding_model, embedding_dim, embedding::text
+		FROM transcript_windows
+		WHERE %s
+		ORDER BY started_at_utc ASC, id ASC
+		LIMIT $%d
+	`, strings.Join(conds, " AND "), nextArg)
+
+	rows, err := p.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []TranscriptWindow
+	for rows.Next() {
+		var w TranscriptWindow
+		var vecText string
+		if err := rows.Scan(
+			&w.ID, &w.ChunkID, &w.StationID, &w.ShowID, &w.ShowName,
+			&w.StartedAtUTC, &w.EndedAtUTC, &w.FirstSegmentID, &w.LastSegmentID,
+			&w.Text, &w.EmbeddingModel, &w.EmbeddingDim, &vecText,
+		); err != nil {
+			return nil, err
+		}
+		w.Embedding = parseVectorText(vecText)
+		if len(w.Embedding) == 0 {
+			continue
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}

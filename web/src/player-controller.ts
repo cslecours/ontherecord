@@ -11,6 +11,7 @@ import { AudioDvrEngine, type PlaybackMode, type PlaybackSnapshot } from './audi
 import { formatQuoteCitation } from './lib/editorial';
 import { formatClock, formatDateISO, resolveLocalTimeMs } from './lib/format';
 import { isAbortError } from './lib/http';
+import { MediaSessionBridge } from './lib/media-session';
 import { queryCache, queryKeys } from './lib/query';
 import { findSegmentAtMs, foldAccentLower, type IndexedSegment } from './transcript-layout';
 
@@ -48,6 +49,7 @@ export interface PlayerEventMap {
  */
 export class PlayerController extends EventTarget {
   private engine = new AudioDvrEngine();
+  private mediaSession = new MediaSessionBridge();
 
   private _stations: StationView[] = [];
   private _timezone = 'UTC';
@@ -87,9 +89,35 @@ export class PlayerController extends EventTarget {
       }
       this._wasPlaying = snap.playing;
       this.updateActiveSegment(snap.mode === 'live' ? null : snap.playheadMs);
+      this.syncMediaSession(snap);
       this.dispatchEvent(new CustomEvent<PlaybackSnapshot>('playback', { detail: snap }));
     });
+    this.mediaSession.bindHandlers({
+      onPlay: () => {
+        if (!this.engine.getSnapshot().playing) this.engine.togglePlay();
+      },
+      onPause: () => {
+        if (this.engine.getSnapshot().playing) this.engine.togglePlay();
+      },
+      onSeekBackward: (offsetSec) => this.engine.skipBy(-Math.abs(offsetSec || 15)),
+      onSeekForward: (offsetSec) => this.engine.skipBy(Math.abs(offsetSec || 15)),
+      onPreviousTrack: () => this.engine.skipBy(-300),
+      onNextTrack: () => this.engine.skipBy(300),
+    });
     this.engine.startTicker();
+  }
+
+  private syncMediaSession(snap: PlaybackSnapshot = this.engine.getSnapshot()): void {
+    const st = this.getSelectedStationView();
+    const stationName = st?.Name || this._timeline?.station.name || this._selectedStation || '';
+    const activeSpeaker = this._activeSegment?.seg.speaker_name || '';
+    this.mediaSession.sync({
+      snapshot: snap,
+      stationName,
+      liveShowName: st?.State?.current_show_name || '',
+      selectedDate: this._selectedDate || this._timeline?.date || '',
+      activeSpeakerName: activeSpeaker,
+    });
   }
 
   public get stations(): readonly StationView[] {

@@ -421,6 +421,48 @@ func (m *MemStore) FindRelatedWindows(_ context.Context, filter RelatedFilter) (
 	return out, nil
 }
 
+func (m *MemStore) ListEmbeddedWindows(_ context.Context, model string, fromUTC, toUTC time.Time, stationID string, limit int) ([]TranscriptWindow, error) {
+	if limit <= 0 || limit > 5000 {
+		limit = 3000
+	}
+	wantModel := strings.TrimSpace(model)
+	wantStation := strings.TrimSpace(stationID)
+	from := fromUTC.UTC()
+	to := toUTC.UTC()
+
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	var out []TranscriptWindow
+	for _, w := range m.windows {
+		if len(w.Embedding) == 0 {
+			continue
+		}
+		if wantModel != "" && w.EmbeddingModel != wantModel {
+			continue
+		}
+		if wantStation != "" && w.StationID != wantStation {
+			continue
+		}
+		if w.StartedAtUTC.Before(from) || !w.StartedAtUTC.Before(to) {
+			continue
+		}
+		cp := w
+		cp.Embedding = append([]float32(nil), w.Embedding...)
+		out = append(out, cp)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].StartedAtUTC.Equal(out[j].StartedAtUTC) {
+			return out[i].StartedAtUTC.Before(out[j].StartedAtUTC)
+		}
+		return out[i].ID < out[j].ID
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
 func (m *MemStore) windowHasSpeakerLocked(w TranscriptWindow, speakerID string) bool {
 	for _, s := range m.segments {
 		if s.ChunkID != w.ChunkID || s.SpeakerID != speakerID {

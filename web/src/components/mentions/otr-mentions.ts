@@ -7,9 +7,12 @@ import {
   fetchMentions,
   fetchSettings,
   fetchStatus,
+  fetchStories,
   type MentionsResponse,
   reindexMentions,
   type StationView,
+  type StoriesResponse,
+  type StoryCluster,
   type TranscriptEntity,
   type WatchlistHit,
 } from '../../api';
@@ -19,6 +22,7 @@ import {
   iconHelp,
   iconMic,
   iconPlay,
+  iconRadio,
   iconRefresh,
   iconSearch,
   iconUsers,
@@ -45,8 +49,11 @@ export class OtrMentions extends OtrElement {
   private stationFilter = '';
   private typeFilter: '' | 'PERSON' | 'ORG' = '';
   private hitKindFilter: '' | 'term' | 'speaker' | 'semantic' = '';
+  private storyMinStations: 1 | 2 = 2;
   private data: MentionsResponse | null = null;
+  private storiesData: StoriesResponse | null = null;
   private loading = false;
+  private loadingStories = false;
   private reindexing = false;
   private watchlistRuleCount: number | null = null;
 
@@ -61,6 +68,9 @@ export class OtrMentions extends OtrElement {
   private statsEl!: HTMLElement;
   private hitsCountEl!: HTMLElement;
   private hitsEl!: HTMLElement;
+  private storiesTitleEl!: HTMLElement;
+  private storiesCountEl!: HTMLElement;
+  private storiesEl!: HTMLElement;
   private entitiesTitleEl!: HTMLElement;
   private entitiesEl!: HTMLElement;
 
@@ -131,6 +141,25 @@ export class OtrMentions extends OtrElement {
         <section class="card">
           <div class="head-row">
             <div class="group">
+              <h2 class="title-icon">${iconRadio} <span id="stories-title">Story Radar</span> (<span id="stories-count">0</span>)</h2>
+              <details class="help-tip help-tip-inline">
+                <summary aria-label="Story Radar help" title="Story Radar help">${iconHelp}</summary>
+                <div class="help-tip-body">
+                  <p>Automatically clusters embedded transcript passages by cosine similarity across stations and labels each cluster using NER entities and distinctive keyphrases—zero external LLM required.</p>
+                </div>
+              </details>
+            </div>
+            <div class="seg-group" id="story-scope-group" role="group" aria-label="Story scope">
+              <button type="button" class="seg-btn active" data-story-min="2">Cross-Station (2+)</button>
+              <button type="button" class="seg-btn" data-story-min="1">All (1+)</button>
+            </div>
+          </div>
+          <div id="stories-list" class="stories-list"></div>
+        </section>
+
+        <section class="card">
+          <div class="head-row">
+            <div class="group">
               <h2 class="title-icon">${iconUsers} <span id="entities-title">Mentioned Today</span></h2>
               <details class="help-tip help-tip-inline">
                 <summary aria-label="Entity extraction help" title="Entity extraction help">${iconHelp}</summary>
@@ -163,6 +192,9 @@ export class OtrMentions extends OtrElement {
     );
     this.hitsCountEl = this.$('#hits-count');
     this.hitsEl = this.$('#hits-list');
+    this.storiesTitleEl = this.$('#stories-title');
+    this.storiesCountEl = this.$('#stories-count');
+    this.storiesEl = this.$('#stories-list');
     this.entitiesTitleEl = this.$('#entities-title');
     this.entitiesEl = this.$('#entities-list');
   }
@@ -202,6 +234,16 @@ export class OtrMentions extends OtrElement {
         b.classList.toggle('active', (b.dataset.hitKind || '') === this.hitKindFilter);
       }
       this.renderHits();
+    });
+
+    this.$('#story-scope-group').addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-story-min]');
+      if (!btn) return;
+      const nextMin = Number(btn.dataset.storyMin) === 1 ? 1 : 2;
+      if (nextMin === this.storyMinStations) return;
+      this.storyMinStations = nextMin;
+      this.syncFilterButtons();
+      void this.loadStories();
     });
 
     this.dateInput.addEventListener('change', () => {
@@ -291,6 +333,10 @@ export class OtrMentions extends OtrElement {
     for (const btn of this.$all<HTMLButtonElement>('#type-group [data-type]')) {
       btn.classList.toggle('active', (btn.dataset.type || '') === this.typeFilter);
     }
+    const effectiveMin = this.stationFilter ? 1 : this.storyMinStations;
+    for (const btn of this.$all<HTMLButtonElement>('#story-scope-group [data-story-min]')) {
+      btn.classList.toggle('active', Number(btn.dataset.storyMin) === effectiveMin);
+    }
   }
 
   private setFeedback(msg: string, isErr = false): void {
@@ -334,6 +380,7 @@ export class OtrMentions extends OtrElement {
     const signal = this.nextRequestSignal('mentions');
     this.loading = true;
     this.renderAll();
+    void this.loadStories();
 
     try {
       const res = await fetchMentions(
@@ -361,6 +408,37 @@ export class OtrMentions extends OtrElement {
       if (!signal.aborted) {
         this.loading = false;
         this.renderAll();
+      }
+    }
+  }
+
+  private async loadStories(): Promise<void> {
+    const signal = this.nextRequestSignal('stories');
+    this.loadingStories = true;
+    this.renderStories();
+
+    const minStations = this.stationFilter ? 1 : this.storyMinStations;
+    try {
+      const res = await fetchStories(
+        {
+          date: this.date || undefined,
+          days: Math.min(this.days, 7),
+          station: this.stationFilter || undefined,
+          min_stations: minStations,
+          limit: 12,
+        },
+        signal,
+      );
+      if (signal.aborted) return;
+      this.storiesData = res;
+      this.timezone = res.timezone || this.timezone;
+    } catch (err) {
+      if (signal.aborted || isAbortError(err)) return;
+      this.storiesData = null;
+    } finally {
+      if (!signal.aborted) {
+        this.loadingStories = false;
+        this.renderStories();
       }
     }
   }
@@ -423,7 +501,120 @@ export class OtrMentions extends OtrElement {
   private renderAll(): void {
     this.renderStats();
     this.renderHits();
+    this.renderStories();
     this.renderEntities();
+  }
+
+  private renderStories(): void {
+    this.storiesTitleEl.textContent =
+      this.days === 1
+        ? `Story Radar · ${this.date || 'Today'}`
+        : `Story Radar (Last ${this.days}d)`;
+
+    const data = this.storiesData;
+    const stories: StoryCluster[] = data?.stories || [];
+    this.storiesCountEl.textContent = String(stories.length);
+
+    if (this.loadingStories && !data) {
+      this.renderLit(html`<div class="meta">Clustering embedded coverage…</div>`, this.storiesEl);
+      return;
+    }
+
+    if (data && !data.semantic_available) {
+      this.renderLit(
+        html`<div class="empty-inline">
+          <span>Enable semantic embeddings (<code>services/embedder</code>) to automatically cluster shared stories across stations—no external LLM required.</span>
+        </div>`,
+        this.storiesEl,
+      );
+      return;
+    }
+
+    if (stories.length === 0) {
+      const analyzed = data?.analyzed_windows || 0;
+      const msg =
+        analyzed === 0
+          ? 'No embedded transcript windows in this date range yet.'
+          : !this.stationFilter && this.storyMinStations > 1
+            ? `Analyzed ${analyzed.toLocaleString()} windows — no stories spanned 2+ stations in this window. Try switching to “All (1+)”.`
+            : `Analyzed ${analyzed.toLocaleString()} windows — no recurring story clusters found in this window.`;
+      this.renderLit(html`<div class="empty-inline"><span>${msg}</span></div>`, this.storiesEl);
+      return;
+    }
+
+    this.renderLit(
+      html`${stories.map((story) => {
+        const firstMs = Date.parse(story.first_seen_utc);
+        const lastMs = Date.parse(story.last_seen_utc);
+        const timeRange =
+          Number.isFinite(firstMs) && Number.isFinite(lastMs)
+            ? `${formatClock(firstMs, this.timezone, false)}–${formatClock(lastMs, this.timezone, false)}`
+            : '';
+        const searchTerm = story.entities[0] || story.keywords[0] || story.title;
+        return html`
+          <article class="story-card">
+            <div class="story-head">
+              <div class="story-title-group">
+                <h3 class="story-title">${story.title}</h3>
+                <div class="story-meta">
+                  <span class="badge blue">${story.station_count} station${story.station_count === 1 ? '' : 's'}</span>
+                  <span class="badge muted">${story.span_count} segment${story.span_count === 1 ? '' : 's'}</span>
+                  ${timeRange ? html`<span class="meta">${timeRange}</span>` : null}
+                </div>
+              </div>
+              <button type="button" class="btn sm" data-search-entity=${searchTerm}>
+                ${iconSearch} Search
+              </button>
+            </div>
+
+            ${
+              story.entities.length > 0 || story.keywords.length > 0
+                ? html`
+                    <div class="story-tags">
+                      ${story.entities.map((e) => html`<span class="badge blue">${e}</span>`)}
+                      ${story.keywords.map((k) => html`<span class="badge muted">${k}</span>`)}
+                    </div>
+                  `
+                : null
+            }
+
+            ${
+              story.summary_excerpt
+                ? html`<p class="story-excerpt">“${story.summary_excerpt}”</p>`
+                : null
+            }
+
+            <div class="story-spans" role="list" aria-label="Station coverage timestamps">
+              ${story.spans.slice(0, 8).map((sp) => {
+                const ms = Date.parse(sp.started_at_utc);
+                const clock = Number.isFinite(ms) ? formatClock(ms, this.timezone, false) : '';
+                const dateLabel =
+                  this.days > 1 && Number.isFinite(ms)
+                    ? `${formatDateISO(ms, this.timezone).slice(5)} `
+                    : '';
+                const stName = this.stationNames.get(sp.station_id) || sp.station_id;
+                const tip = [stName, sp.show_name, sp.excerpt].filter(Boolean).join(' · ');
+                return html`
+                  <button
+                    type="button"
+                    class="story-span-btn"
+                    title=${tip}
+                    data-play-station=${sp.station_id}
+                    data-play-at=${sp.started_at_utc}
+                  >
+                    ${iconPlay}
+                    <strong>${stName}</strong>
+                    ${sp.show_name ? html`<span class="story-span-show">${sp.show_name}</span>` : null}
+                    <span class="story-span-time">${dateLabel}${clock}</span>
+                  </button>
+                `;
+              })}
+            </div>
+          </article>
+        `;
+      })}`,
+      this.storiesEl,
+    );
   }
 
   private renderStats(): void {

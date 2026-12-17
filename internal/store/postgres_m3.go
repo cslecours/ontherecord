@@ -526,6 +526,52 @@ func (p *PostgresStore) ListEntityOccurrences(ctx context.Context, f OccurrenceF
 	return out, rows.Err()
 }
 
+func (p *PostgresStore) ListEntitiesInRange(ctx context.Context, fromUTC, toUTC time.Time, stationID string, limit int) ([]TranscriptEntity, error) {
+	if limit <= 0 || limit > 10000 {
+		limit = 5000
+	}
+	conds := []string{
+		"started_at_utc >= $1",
+		"started_at_utc < $2",
+	}
+	args := []any{fromUTC.UTC(), toUTC.UTC()}
+	nextArg := 3
+	if st := strings.TrimSpace(stationID); st != "" {
+		conds = append(conds, fmt.Sprintf("station_id = $%d", nextArg))
+		args = append(args, st)
+		nextArg++
+	}
+	args = append(args, limit)
+
+	sqlQuery := fmt.Sprintf(`
+		SELECT id, chunk_id, segment_id, station_id, show_id, show_name,
+		       started_at_utc, ended_at_utc, entity_text, entity_norm, entity_type, source, snippet
+		FROM transcript_entities
+		WHERE %s
+		ORDER BY started_at_utc ASC, id ASC
+		LIMIT $%d
+	`, strings.Join(conds, " AND "), nextArg)
+
+	rows, err := p.pool.Query(ctx, sqlQuery, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []TranscriptEntity
+	for rows.Next() {
+		var e TranscriptEntity
+		if err := rows.Scan(
+			&e.ID, &e.ChunkID, &e.SegmentID, &e.StationID, &e.ShowID, &e.ShowName,
+			&e.StartedAtUTC, &e.EndedAtUTC, &e.EntityText, &e.EntityNorm, &e.EntityType, &e.Source, &e.Snippet,
+		); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
 func (p *PostgresStore) ReplaceChunkWatchlistHits(ctx context.Context, chunkID string, hits []WatchlistHit) error {
 	return p.replaceChunkWatchlistHitsInternal(ctx, chunkID, "", hits)
 }

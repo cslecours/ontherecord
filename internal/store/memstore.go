@@ -1579,6 +1579,39 @@ func (m *MemStore) ListEntityOccurrences(_ context.Context, f OccurrenceFilter) 
 	return out, nil
 }
 
+func (m *MemStore) ListEntitiesInRange(_ context.Context, fromUTC, toUTC time.Time, stationID string, limit int) ([]TranscriptEntity, error) {
+	if limit <= 0 || limit > 10000 {
+		limit = 5000
+	}
+	from := fromUTC.UTC()
+	to := toUTC.UTC()
+	wantStation := strings.TrimSpace(stationID)
+
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	var out []TranscriptEntity
+	for _, e := range m.entities {
+		if wantStation != "" && e.StationID != wantStation {
+			continue
+		}
+		if e.StartedAtUTC.Before(from) || !e.StartedAtUTC.Before(to) {
+			continue
+		}
+		out = append(out, e)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].StartedAtUTC.Equal(out[j].StartedAtUTC) {
+			return out[i].StartedAtUTC.Before(out[j].StartedAtUTC)
+		}
+		return out[i].ID < out[j].ID
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
 func (m *MemStore) ReplaceChunkWatchlistHits(_ context.Context, chunkID string, hits []WatchlistHit) error {
 	return m.replaceChunkWatchlistHitsLocked(chunkID, "", hits)
 }

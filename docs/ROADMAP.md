@@ -13,6 +13,11 @@ This document tracks both the **active next milestones** and **parked/future ide
   - `pgvector` HNSW sliding-window embeddings with bundled local ONNX `services/embedder` (or Ollama / OpenAI-compatible endpoints), Reciprocal Rank Fusion (RRF) hybrid search, Related Coverage (`/api/related`), and an embedding job state machine.
   - Standalone speaker diarization worker (`services/diarizer`), multi-exemplar `pgvector` voiceprints, show-prior auto-matching, speaker triage/deduplication/merge/bulk-delete UI (`/speakers`), and manual segment reassignment.
   - Unified System Overview & Pipelines dashboard (`/system`, `/system/pipelines`, `/system/chunks`) and split-role production Compose stack (`compose.prod.yaml`).
+- **Zero-LLM Broadcast Intelligence, People Graph & PWA:**
+  - **Unified People Graph (`Speakers ↔ Mentions ↔ Search`):** Linked voice-indexed speakers to canonical `PERSON` mentions (auto-matched with explicit `linked_entity_norm` overrides), show airtime breakdown & on-air mentions on `/speakers`, reciprocal `Voice Profile` links from `/mentions`, and `SpeakerID` filtering across Keyword, Semantic, and Hybrid search.
+  - **Semantic & Speaker-Aware Watchlists:** Extended `watchlist_rules` and `watchlist_hits` with voiceprint triggers (post-diarization) and semantic concept triggers (post-embedding via `pgvector`), typed hit badges & filters, and descriptive SMTPS email alerts.
+  - **Cross-Station Story Radar (`GET /api/stories`):** Pure-Go cosine-similarity clustering over daily `transcript_windows` vectors with NER entity + FR/EN TF-IDF auto-labeling, medoid excerpts, and clickable per-station timeline jump pills in `/mentions`.
+  - **Mobile / Commuter PWA & Media Session API:** Installable `manifest.webmanifest`, 192/512/maskable icons, defensive app-shell Service Worker bypassing `/audio/*` & `Range` requests, and lock-screen / CarPlay metadata & seek controls in `player-controller.ts`.
 
 ---
 
@@ -20,31 +25,11 @@ This document tracks both the **active next milestones** and **parked/future ide
 
 Everything in this section runs entirely on existing self-hosted infrastructure (Go, PostgreSQL 18 + `pgvector`, `services/embedder`, `services/diarizer`, and Web Components):
 
-### 1. Unified People Graph (`Speakers ↔ Mentions ↔ Search`)
-- Link voice-indexed speaker profiles (`speakers`) to canonical `PERSON` mention entities (auto-matched by normalized name/aliases with an explicit `linked_entity_norm` override).
-- Wire `SpeakerID` filtering into `SearchSemanticWindows` so speaker filters work across Keyword, Semantic, and Hybrid search modes.
-- Enrich `/speakers` detail views with both **Spoken Appearances** (show airtime breakdown, quotes, 1-click "Search everything they said") and **Mentioned On Air** (mention count + jump-to-listen excerpts), with reciprocal links from `/mentions` back to voice profiles.
-
-### 2. Semantic & Speaker-Aware Watchlists
-- Extend `watchlist_rules` beyond literal keywords/aliases to support:
-  - **Voiceprint triggers** (post-diarization): fire whenever a tracked speaker goes on air on any monitored station.
-  - **Semantic concept triggers** (post-embedding): embed the rule's concept prompt once via `services/embedder` and match newly embedded `transcript_windows` via `pgvector` cosine similarity.
-- Tag `watchlist_hits` with `match_kind` (`term` | `speaker` | `semantic`), `match_score`, and `speaker_id`, reusing the existing hit feed and cooldown-deduplicated SMTPS alert machinery.
-
-### 3. Cross-Station Story Radar ("Today's Stories" — Zero-LLM)
-- Pure-Go cosine-similarity clustering over a day's `transcript_windows` embeddings to automatically surface shared stories covered across ≥ 2 stations.
-- Automatic cluster labeling using co-occurring NER `transcript_entities`, distinctive FR/EN TF-IDF keyphrases, and the highest-centrality (medoid) excerpt—no LLM required.
-- Exposed via `GET /api/stories` and surfaced alongside Mentions with clickable per-station jump-to-listen timeline pills.
-
-### 4. Mobile / Commuter PWA & Media Session API
-- Add `manifest.webmanifest`, installable PNG icons (`192x192`, `512x512`), and a minimal app-shell Service Worker that strictly bypasses `/audio/*`, `/api/*`, and `Range` requests so byte-range scrubbing never breaks.
-- Integrate `navigator.mediaSession` in `player-controller.ts` for lock-screen / CarPlay metadata (show name, station, active speaker) and hardware playback controls (`play`, `pause`, ±15s, ±5m).
-
-### 5. On-Demand URL & Podcast RSS Feed Ingest
+### 1. On-Demand URL & Podcast RSS Feed Ingest
 - **Direct Audio URL Ingest (`POST /api/ingest/url`):** Download & transcode a one-off MP3/M4A/OGG/WAV URL via `ffmpeg` into standard 32 kbps Opus chunks that flow through the existing transcribe → diarize → embed → clip pipeline.
 - **Podcast RSS Feed Polling:** Optional `podcast_rss` source mode that polls `<enclosure>` items, deduplicates by GUID, and indexes episodes directly into `/shows` alongside live radio captures.
 
-### 6. Generic External Schedule Sync (`schedule_source`)
+### 2. Generic External Schedule Sync (`schedule_source`)
 - Fully specified in [SCHEDULE_SYNC_PROPOSAL.md](SCHEDULE_SYNC_PROPOSAL.md): pull station show lineups from external JSON/YAML feeds with ETag caching, local `record: false` override preservation, dry-run Preview & Apply UI, and background auto-sync.
 
 ---

@@ -1,5 +1,5 @@
 import { requestJSON } from '../lib/http';
-import type { MentionsResponse, OccurrencesResponse } from './types';
+import type { MentionsResponse, OccurrencesResponse, StoriesResponse } from './types';
 
 export function fetchMentions(
   opts: { date?: string; days?: number; station?: string; type?: string; limit?: number } = {},
@@ -48,5 +48,30 @@ export function reindexMentions(
     method: 'POST',
     json: { days },
     fallbackError: 'Re-index failed',
+  });
+}
+
+export function fetchStories(
+  opts: {
+    date?: string;
+    days?: number;
+    station?: string;
+    min_stations?: number;
+    limit?: number;
+  } = {},
+  signal?: AbortSignal,
+): Promise<StoriesResponse> {
+  const params = new URLSearchParams();
+  if (opts.date) params.set('date', opts.date);
+  if (opts.days) params.set('days', String(opts.days));
+  if (opts.station) params.set('station', opts.station);
+  if (opts.min_stations && opts.min_stations > 0) {
+    params.set('min_stations', String(opts.min_stations));
+  }
+  if (opts.limit && opts.limit > 0) params.set('limit', String(opts.limit));
+  const qs = params.toString();
+  return requestJSON<StoriesResponse>(qs ? `/api/stories?${qs}` : '/api/stories', {
+    signal,
+    fallbackError: 'Stories error',
   });
 }

@@ -441,6 +441,9 @@ func (s *Server) processChunkSpeakerWatchlist(ctx context.Context, chunkID strin
 // embed.Worker embeds a chunk's transcript windows. Lazily embeds any rule missing an
 // embedding for the active model.
 func (s *Server) processChunkSemanticWatchlist(ctx context.Context, chunk store.AudioChunk, windows []store.TranscriptWindow) {
+	if s.storiesCache != nil {
+		s.storiesCache.invalidate()
+	}
 	if len(windows) == 0 || s.embedder == nil || !s.embedder.Enabled() {
 		return
 	}

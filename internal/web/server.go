@@ -42,6 +42,7 @@ type Server struct {
 	onStationsReload func([]config.Station)
 	alertMgr         *alerts.Manager
 	embedder         *otrembed.Worker
+	storiesCache     *storiesCache
 	readOnlyStorage  bool
 	buildInfo        BuildInfo
 }
@@ -63,9 +64,10 @@ func NewServer(cfg *config.Config, st store.Store, backend storage.Backend, log 
 		log:        log,
 		mux:        http.NewServeMux(),
 		clipSem:    make(chan struct{}, maxConcurrentClipJobs),
-		liveHub:    newLiveHub(cfg, log),
-		embedder:   otrembed.NewWorker(cfg.Embeddings, st, log),
-		distFS:     sub,
+		liveHub:      newLiveHub(cfg, log),
+		embedder:     otrembed.NewWorker(cfg.Embeddings, st, log),
+		storiesCache: newStoriesCache(),
+		distFS:       sub,
 		fileServer: http.FileServer(http.FS(sub)),
 		buildInfo: BuildInfo{
 			Version:   "dev",
@@ -169,10 +171,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/settings/export.yaml", s.handleAPIExportSettingsYAML)
 	s.mux.HandleFunc("POST /api/settings/import", s.handleAPIImportSettingsYAML)
 
-	// Milestone 3A: Mentions & Watchlist Hit Feed
+	// Milestone 3A: Mentions, Watchlist Hit Feed & Story Radar
 	s.mux.HandleFunc("GET /api/mentions", s.handleAPIMentions)
 	s.mux.HandleFunc("GET /api/mentions/occurrences", s.handleAPIMentionOccurrences)
 	s.mux.HandleFunc("GET /api/watchlist/hits", s.handleAPIWatchlistHits)
+	s.mux.HandleFunc("GET /api/stories", s.handleAPIStories)
 	s.mux.HandleFunc("POST /api/mentions/reindex", s.handleAPIMentionsReindex)
 
 	// Voice-indexed Speakers
@@ -212,6 +215,11 @@ func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 				} else {
 					w.Header().Set("Cache-Control", "no-cache")
+				}
+				if cleanPath == "manifest.webmanifest" {
+					w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
+				} else if cleanPath == "sw.js" {
+					w.Header().Set("Service-Worker-Allowed", "/")
 				}
 				s.fileServer.ServeHTTP(w, r)
 				return

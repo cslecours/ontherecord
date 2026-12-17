@@ -652,6 +652,8 @@ type Store interface {
 	EmbeddingStats(ctx context.Context, model string) (EmbeddingStats, error)
 	SearchSemanticWindows(ctx context.Context, filter SemanticSearchFilter) ([]SemanticHit, error)
 	FindRelatedWindows(ctx context.Context, filter RelatedFilter) ([]SemanticHit, error)
+	ListEmbeddedWindows(ctx context.Context, model string, fromUTC, toUTC time.Time, stationID string, limit int) ([]TranscriptWindow, error)
+	ListEntitiesInRange(ctx context.Context, fromUTC, toUTC time.Time, stationID string, limit int) ([]TranscriptEntity, error)
 
 	// Voice-indexed speakers & diarizer queue
 	MarkChunkSpeakerPending(ctx context.Context, chunkID string) error

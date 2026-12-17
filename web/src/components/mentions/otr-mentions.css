@@ -188,3 +188,101 @@
   width: 11px;
   height: 11px;
 }
+.stories-list {
+  display: grid;
+  gap: var(--space-3);
+}
+.story-card {
+  background: var(--color-bg-surface-inner);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3-5) var(--space-4);
+  display: grid;
+  gap: var(--space-2);
+  transition: border-color var(--duration-normal);
+}
+.story-card:hover {
+  border-color: var(--color-border-hover);
+}
+.story-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.story-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  flex: 1;
+}
+.story-title {
+  margin: 0;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-strong);
+  line-height: var(--font-line-height-snug);
+}
+.story-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-variant-numeric: tabular-nums;
+}
+.story-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.story-excerpt {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-relaxed);
+  color: var(--color-text-prose);
+}
+.story-spans {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+  padding-top: var(--space-1);
+}
+.story-span-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: var(--space-1) var(--space-2-5);
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-border-chip);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast),
+    background var(--duration-fast);
+}
+.story-span-btn:hover {
+  border-color: var(--color-accent-default);
+  background: var(--color-accent-tint-subtle);
+}
+.story-span-btn svg {
+  width: 11px;
+  height: 11px;
+  color: var(--color-accent-default);
+  flex-shrink: 0;
+}
+.story-span-show {
+  color: var(--color-text-muted);
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.story-span-time {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}

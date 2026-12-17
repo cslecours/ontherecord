@@ -17,6 +17,7 @@ export {
 export {
   fetchMentionOccurrences,
   fetchMentions,
+  fetchStories,
   reindexMentions,
 } from './api/mentions';
 export { buildClipURL, buildLiveStreamURL } from './api/player';

@@ -492,6 +492,47 @@ export interface OccurrencesResponse {
   occurrences: TranscriptEntity[];
 }
 
+export interface StorySpan {
+  station_id: string;
+  show_id?: string;
+  show_name?: string;
+  started_at_utc: string;
+  ended_at_utc: string;
+  window_count: number;
+  similarity: number;
+  excerpt: string;
+}
+
+export interface StoryCluster {
+  id: string;
+  title: string;
+  entities: string[];
+  keywords: string[];
+  summary_excerpt: string;
+  score: number;
+  station_count: number;
+  stations: string[];
+  span_count: number;
+  window_count: number;
+  first_seen_utc: string;
+  last_seen_utc: string;
+  spans: StorySpan[];
+}
+
+export interface StoriesResponse {
+  timezone: string;
+  date: string;
+  days: number;
+  window_from_utc: string;
+  window_to_utc: string;
+  semantic_available: boolean;
+  model?: string;
+  min_stations: number;
+  analyzed_windows: number;
+  count: number;
+  stories: StoryCluster[];
+}
+
 export interface ShowConfig {
   id: string;
   name: string;

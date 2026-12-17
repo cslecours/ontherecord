@@ -220,6 +220,23 @@ func TestHybridSearchAndRelatedCoverage(t *testing.T) {
 		t.Fatalf("expected enriched /api/status with embeddings, speakers, and workers, got %+v", dash)
 	}
 
+	// 4. Verify GET /api/stories clusters station-a + station-b transit coverage into 1 cross-station story.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/stories?date=2026-12-12&days=1&min_stations=2", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("stories HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+	var stResp storiesResponse
+	if err := json.NewDecoder(rec.Body).Decode(&stResp); err != nil {
+		t.Fatal(err)
+	}
+	if !stResp.SemanticAvailable || stResp.AnalyzedWindows != 3 || stResp.Count != 1 {
+		t.Fatalf("expected 1 cross-station story from 3 windows, got %+v", stResp)
+	}
+	if stResp.Stories[0].StationCount != 2 || len(stResp.Stories[0].Spans) != 2 {
+		t.Fatalf("expected 2 stations & 2 spans for transit story, got %+v", stResp.Stories[0])
+	}
+
 	// 7. Verify POST /api/jobs/{id}/retry-embed & POST /api/embeddings/retry-failed.
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/jobs/c1/retry-embed", nil))
