@@ -14,7 +14,14 @@ import { formatQuoteCitation } from './lib/editorial';
 import { formatClock, formatDateISO, resolveLocalTimeMs } from './lib/format';
 import { isAbortError } from './lib/http';
 import { type ExternalMediaSessionContext, MediaSessionBridge } from './lib/media-session';
-import { QueryCache, queryCache, queryKeys } from './lib/query';
+import {
+  createVisibilityPoller,
+  QueryCache,
+  queryCache,
+  queryKeys,
+  type VisibilityPollerDocument,
+  type VisibilityPollerWindow,
+} from './lib/query';
 import { findSegmentAtMs, foldAccentLower, type IndexedSegment } from './transcript-layout';
 
 export interface RoutePlayerParams {
@@ -67,6 +74,8 @@ export interface PlayerControllerDeps {
   buildLiveStreamURL?: (station: string) => string;
   setInterval?: (fn: () => void, ms: number) => ReturnType<typeof setInterval>;
   clearInterval?: (id: ReturnType<typeof setInterval>) => void;
+  document?: VisibilityPollerDocument | null;
+  window?: VisibilityPollerWindow | null;
 }
 
 /**
@@ -90,8 +99,10 @@ export class PlayerController extends EventTarget {
     signal?: AbortSignal,
   ) => Promise<TranscriptResponse>;
   private buildLiveStreamURLFn: (station: string) => string;
-  private setIntervalFn: ((fn: () => void, ms: number) => ReturnType<typeof setInterval>) | null;
-  private clearIntervalFn: ((id: ReturnType<typeof setInterval>) => void) | null;
+  private setIntervalFn?: (fn: () => void, ms: number) => ReturnType<typeof setInterval>;
+  private clearIntervalFn?: (id: ReturnType<typeof setInterval>) => void;
+  private documentDep?: VisibilityPollerDocument | null;
+  private windowDep?: VisibilityPollerWindow | null;
 
   private _stations: StationView[] = [];
   private _timezone = 'UTC';
@@ -119,7 +130,7 @@ export class PlayerController extends EventTarget {
   private timelineAC: AbortController | null = null;
   private transcriptAC: AbortController | null = null;
   private pendingLocateOnTranscriptLoad = false;
-  private liveStatusTimer: ReturnType<typeof setInterval> | null = null;
+  private liveStatusPollAC: AbortController | null = null;
   private keysBound = false;
   private keysSuspended = false;
 
@@ -132,12 +143,10 @@ export class PlayerController extends EventTarget {
     this.fetchTimelineFn = deps.fetchTimeline ?? fetchTimeline;
     this.fetchTranscriptFn = deps.fetchTranscript ?? fetchTranscript;
     this.buildLiveStreamURLFn = deps.buildLiveStreamURL ?? buildLiveStreamURL;
-    this.setIntervalFn =
-      deps.setInterval ??
-      (typeof setInterval !== 'undefined' ? (fn, ms) => setInterval(fn, ms) : null);
-    this.clearIntervalFn =
-      deps.clearInterval ??
-      (typeof clearInterval !== 'undefined' ? (id) => clearInterval(id) : null);
+    this.setIntervalFn = deps.setInterval;
+    this.clearIntervalFn = deps.clearInterval;
+    this.documentDep = deps.document;
+    this.windowDep = deps.window;
 
     this.engine.addEventListener('change', (e) => {
       const snap = (e as CustomEvent<PlaybackSnapshot>).detail;
@@ -331,10 +340,11 @@ export class PlayerController extends EventTarget {
     this.engine.destroy();
   }
 
-  public async refreshStations(force = false): Promise<void> {
+  public async refreshStations(force = false, signal?: AbortSignal): Promise<void> {
     const st = force
-      ? await this.cache.refetch(queryKeys.status, this.fetchStatusFn)
-      : await this.cache.fetch(queryKeys.status, this.fetchStatusFn);
+      ? await this.cache.refetch(queryKeys.status, this.fetchStatusFn, { signal })
+      : await this.cache.fetch(queryKeys.status, this.fetchStatusFn, { signal });
+    if (signal?.aborted) return;
     this._stations = st.Stations || [];
     if (st.Timezone) this._timezone = st.Timezone;
     this.syncMediaSession();
@@ -343,21 +353,30 @@ export class PlayerController extends EventTarget {
 
   private startLiveStatusPolling(): void {
     this.stopLiveStatusPolling();
-    if (!this.setIntervalFn) return;
-    this.liveStatusTimer = this.setIntervalFn(() => {
-      if (this.mode !== 'live') {
-        this.stopLiveStatusPolling();
-        return;
-      }
-      void this.refreshStations(true).catch(() => {});
-    }, 60_000);
+    const ac = new AbortController();
+    this.liveStatusPollAC = ac;
+    createVisibilityPoller(
+      () => {
+        if (this.mode !== 'live') {
+          this.stopLiveStatusPolling();
+          return;
+        }
+        return this.refreshStations(true, ac.signal).catch(() => {});
+      },
+      60_000,
+      ac.signal,
+      {
+        setInterval: this.setIntervalFn,
+        clearInterval: this.clearIntervalFn,
+        document: this.documentDep,
+        window: this.windowDep,
+      },
+    );
   }
 
   private stopLiveStatusPolling(): void {
-    if (this.liveStatusTimer !== null) {
-      this.clearIntervalFn?.(this.liveStatusTimer);
-      this.liveStatusTimer = null;
-    }
+    this.liveStatusPollAC?.abort();
+    this.liveStatusPollAC = null;
   }
 
   /** Re-syncs lock-screen / CarPlay Media Session metadata (e.g., after inline speaker edits). */

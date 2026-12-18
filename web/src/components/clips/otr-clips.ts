@@ -364,7 +364,10 @@ export class OtrClips extends OtrElement {
     this.errEl.textContent = '';
     this.renderClips();
     try {
-      const res = await fetchClipById(id, signal);
+      const res = await queryCache.fetch(queryKeys.clipDetail(id), (s) => fetchClipById(id, s), {
+        signal,
+        staleTimeMs: 20_000,
+      });
       if (signal.aborted) return;
       this.timezone = res.timezone || this.timezone;
       this.clips = [res.clip];
@@ -388,14 +391,15 @@ export class OtrClips extends OtrElement {
     this.errEl.textContent = '';
     this.renderClips();
     try {
-      const res = await fetchClips(
-        {
-          q: this.qInput.value.trim() || undefined,
-          station: this.stationSelect.value || undefined,
-          tag: this.activeTag || undefined,
-        },
+      const params = {
+        q: this.qInput.value.trim() || undefined,
+        station: this.stationSelect.value || undefined,
+        tag: this.activeTag || undefined,
+      };
+      const res = await queryCache.fetch(queryKeys.clips(params), (s) => fetchClips(params, s), {
         signal,
-      );
+        staleTimeMs: 20_000,
+      });
       if (signal.aborted) return;
       this.timezone = res.timezone || this.timezone;
       this.clips = res.clips || [];
@@ -739,6 +743,7 @@ export class OtrClips extends OtrElement {
 
     try {
       const res = await updateClip(id, { title, notes, tags, transcript_excerpt: excerpt });
+      queryCache.invalidate(queryKeys.clipsRoot);
       this.clips = this.clips.map((c) => (c.id === id ? res.clip : c));
       this.editingId = null;
       this.renderClips();
@@ -754,6 +759,7 @@ export class OtrClips extends OtrElement {
   private async confirmDelete(id: string): Promise<void> {
     try {
       await deleteClip(id);
+      queryCache.invalidate(queryKeys.clipsRoot);
       if (this.playingClipId === id) {
         this.stopInlineAudio();
       }

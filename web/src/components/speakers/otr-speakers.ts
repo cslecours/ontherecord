@@ -84,11 +84,10 @@ export class OtrSpeakers extends OtrElement {
   private focusId = '';
   private pendingScrollFocusId = '';
   private searchTimer: number | null = null;
-  private statsPollTimer: number | null = null;
+  private stopStatsPoll: (() => void) | null = null;
 
   private modalEl!: HTMLDialogElement;
   private bodyEl!: HTMLElement;
-  private detailCache = new Map<string, SpeakerDetail>();
   private loadingDetailIds = new Set<string>();
   private expandedIds = new Set<string>();
   private selectedIds = new Set<string>();
@@ -235,21 +234,25 @@ export class OtrSpeakers extends OtrElement {
 
     try {
       const offset = (this.page - 1) * PAGE_SIZE;
+      const listParams = {
+        q: this.query.trim() || undefined,
+        named: this.namedFilter,
+        station: this.stationFilter || undefined,
+        show: this.showFilter || undefined,
+        min_speech_sec: this.minSpeechSec > 0 ? this.minSpeechSec : undefined,
+        sort: this.sortMode,
+        limit: PAGE_SIZE,
+        offset,
+      };
       const [listRes, statsRes] = await Promise.all([
-        fetchSpeakers(
-          {
-            q: this.query.trim() || undefined,
-            named: this.namedFilter,
-            station: this.stationFilter || undefined,
-            show: this.showFilter || undefined,
-            min_speech_sec: this.minSpeechSec > 0 ? this.minSpeechSec : undefined,
-            sort: this.sortMode,
-            limit: PAGE_SIZE,
-            offset,
-          },
+        queryCache.fetch(queryKeys.speakersList(listParams), (s) => fetchSpeakers(listParams, s), {
           signal,
-        ),
-        fetchSpeakerStats(signal),
+          staleTimeMs: 15_000,
+        }),
+        queryCache.fetch(queryKeys.speakerStats, fetchSpeakerStats, {
+          signal,
+          staleTimeMs: 15_000,
+        }),
       ]);
       if (signal.aborted) return;
       this.speakers = listRes.speakers || [];
@@ -278,6 +281,7 @@ export class OtrSpeakers extends OtrElement {
       for (const id of [...this.selectedIds]) {
         if (!visibleIds.has(id)) this.selectedIds.delete(id);
       }
+      this.refreshExpandedDetails();
 
       if (this.stats.pending_chunks > 0) {
         this.startStatsPolling();
@@ -308,7 +312,12 @@ export class OtrSpeakers extends OtrElement {
 
   private async refreshDuplicateCount(): Promise<void> {
     try {
-      const res = await fetchSpeakerDuplicates({ min_similarity: 0.65, limit: 25 });
+      const dupParams = { min_similarity: 0.65, limit: 25 };
+      const res = await queryCache.fetch(
+        queryKeys.speakerDuplicates(dupParams),
+        (s) => fetchSpeakerDuplicates(dupParams, s),
+        { signal: this.signal, staleTimeMs: 30_000 },
+      );
       if (this.signal.aborted) return;
       this.duplicateCount = res.count;
       this.renderSpeakers();
@@ -318,22 +327,20 @@ export class OtrSpeakers extends OtrElement {
   }
 
   private startStatsPolling(): void {
-    if (this.statsPollTimer != null) return;
-    this.statsPollTimer = window.setInterval(() => {
-      void this.pollStats();
-    }, 5000);
+    if (this.stopStatsPoll) return;
+    this.stopStatsPoll = this.startPolling(() => this.pollStats(), 5_000);
   }
 
   private stopStatsPolling(): void {
-    if (this.statsPollTimer != null) {
-      window.clearInterval(this.statsPollTimer);
-      this.statsPollTimer = null;
-    }
+    this.stopStatsPoll?.();
+    this.stopStatsPoll = null;
   }
 
   private async pollStats(): Promise<void> {
     try {
-      const res = await fetchSpeakerStats();
+      const res = await queryCache.refetch(queryKeys.speakerStats, fetchSpeakerStats, {
+        signal: this.signal,
+      });
       if (this.signal.aborted) return;
       const prevDiarized = this.stats?.diarized_chunks ?? 0;
       this.stats = res.stats;
@@ -341,6 +348,7 @@ export class OtrSpeakers extends OtrElement {
       if (res.stats.pending_chunks === 0) {
         this.stopStatsPolling();
         if (res.stats.diarized_chunks !== prevDiarized) {
+          queryCache.invalidate(queryKeys.speakers);
           await this.loadAll();
           return;
         }
@@ -358,6 +366,8 @@ export class OtrSpeakers extends OtrElement {
     this.renderSpeakers();
     try {
       const res = await triggerSpeakerBackfill(this.stationFilter);
+      queryCache.invalidate(queryKeys.speakers);
+      queryCache.invalidate(queryKeys.jobs);
       this.infoMsg =
         res.queued > 0
           ? `Queued ${res.queued.toLocaleString()} chunk${res.queued === 1 ? '' : 's'} for speaker diarization.`
@@ -371,26 +381,40 @@ export class OtrSpeakers extends OtrElement {
     }
   }
 
+  private getCachedDetail(speakerId: string): SpeakerDetail | undefined {
+    return queryCache.get<SpeakerDetail>(queryKeys.speakerDetail(speakerId));
+  }
+
+  private refreshExpandedDetails(): void {
+    for (const id of this.expandedIds) {
+      if (!this.getCachedDetail(id) && !this.loadingDetailIds.has(id)) {
+        this.loadingDetailIds.add(id);
+        void this.ensureSpeakerDetail(id).finally(() => {
+          this.loadingDetailIds.delete(id);
+          this.renderSpeakers();
+        });
+      }
+    }
+  }
+
   private async ensureSpeakerDetail(
     speakerId: string,
     force = false,
   ): Promise<SpeakerDetail | null> {
     if (!speakerId) return null;
-    if (!force) {
-      const cached = this.detailCache.get(speakerId);
-      if (cached) return cached;
-    }
     try {
-      const detail = await fetchSpeakerDetail(speakerId);
-      this.detailCache.set(speakerId, detail);
-      return detail;
+      const key = queryKeys.speakerDetail(speakerId);
+      const queryFn = (signal: AbortSignal) => fetchSpeakerDetail(speakerId, signal);
+      return force
+        ? await queryCache.refetch(key, queryFn, { signal: this.signal, staleTimeMs: 30_000 })
+        : await queryCache.fetch(key, queryFn, { signal: this.signal, staleTimeMs: 30_000 });
     } catch {
       return null;
     }
   }
 
   private orderedSamplesFor(speakerId: string): TranscriptSegment[] {
-    const detail = this.detailCache.get(speakerId);
+    const detail = this.getCachedDetail(speakerId);
     if (!detail) return [];
     return pickOrderedSamples(detail.recent_segments);
   }
@@ -531,7 +555,7 @@ export class OtrSpeakers extends OtrElement {
         notes: sp.notes || '',
         verified: nextName !== '',
       });
-      this.detailCache.delete(sp.id);
+      queryCache.invalidate(queryKeys.speakers);
       this.speakers = this.speakers.map((item) =>
         item.id === sp.id
           ? {
@@ -546,9 +570,7 @@ export class OtrSpeakers extends OtrElement {
       this.editingNameDraft = '';
       playerController.syncSpeakerRename(updated.id, updated.label);
       this.infoMsg = nextName ? `Renamed to ${updated.label}.` : `Cleared name (${updated.label}).`;
-      if (this.expandedIds.has(sp.id)) {
-        void this.ensureSpeakerDetail(sp.id).then(() => this.renderSpeakers());
-      }
+      this.refreshExpandedDetails();
       void this.pollStats();
     } catch (err) {
       this.errMsg = err instanceof Error ? err.message : 'Rename failed';
@@ -568,13 +590,11 @@ export class OtrSpeakers extends OtrElement {
         notes: notes.trim(),
         verified: sp.verified,
       });
+      queryCache.invalidate(queryKeys.speakers);
       this.speakers = this.speakers.map((item) =>
         item.id === sp.id ? { ...item, notes: updated.notes } : item,
       );
-      const cached = this.detailCache.get(sp.id);
-      if (cached) {
-        cached.speaker.notes = updated.notes;
-      }
+      this.refreshExpandedDetails();
       this.infoMsg = `Saved notes for ${sp.label}.`;
     } catch (err) {
       this.errMsg = err instanceof Error ? err.message : 'Failed to save notes';
@@ -595,11 +615,12 @@ export class OtrSpeakers extends OtrElement {
         verified: sp.verified,
         linked_entity_norm: rawEntity.trim(),
       });
+      queryCache.invalidate(queryKeys.speakers);
       this.speakers = this.speakers.map((item) =>
         item.id === sp.id ? { ...item, linked_entity_norm: updated.linked_entity_norm } : item,
       );
-      this.detailCache.delete(sp.id);
       await this.ensureSpeakerDetail(sp.id);
+      this.refreshExpandedDetails();
       this.infoMsg =
         updated.linked_entity_norm === ENTITY_LINK_DISABLED
           ? `Disabled mention auto-matching for ${sp.label}.`
@@ -647,16 +668,14 @@ export class OtrSpeakers extends OtrElement {
       return;
     }
     this.expandedIds.add(sp.id);
-    if (!this.detailCache.has(sp.id)) {
+    if (!this.getCachedDetail(sp.id)) {
       this.loadingDetailIds.add(sp.id);
-      this.renderSpeakers();
-      void this.ensureSpeakerDetail(sp.id).finally(() => {
-        this.loadingDetailIds.delete(sp.id);
-        this.renderSpeakers();
-      });
-    } else {
-      this.renderSpeakers();
     }
+    this.renderSpeakers();
+    void this.ensureSpeakerDetail(sp.id).finally(() => {
+      this.loadingDetailIds.delete(sp.id);
+      this.renderSpeakers();
+    });
   }
 
   private closeModal(): void {
@@ -700,7 +719,7 @@ export class OtrSpeakers extends OtrElement {
   }
 
   private async openMergeModal(sp: Speaker, preselectedOther?: Speaker): Promise<void> {
-    let detail: SpeakerDetail | null = this.detailCache.get(sp.id) ?? null;
+    let detail: SpeakerDetail | null = this.getCachedDetail(sp.id) ?? null;
     let modalErr = '';
     let selectedOther: Speaker | null = preselectedOther ?? null;
     let keepMainForManual = selectedOther
@@ -727,11 +746,16 @@ export class OtrSpeakers extends OtrElement {
       pickerLoading = true;
       renderModal();
       try {
-        const res = await fetchSpeakers({
+        const searchParams = {
           q: q.trim() || undefined,
-          sort: q.trim() ? 'name' : 'speech',
+          sort: (q.trim() ? 'name' : 'speech') as 'name' | 'speech',
           limit: 20,
-        });
+        };
+        const res = await queryCache.fetch(
+          queryKeys.speakersList(searchParams),
+          (s) => fetchSpeakers(searchParams, s),
+          { signal: this.signal, staleTimeMs: 15_000 },
+        );
         pickerResults = (res.speakers || []).filter((o) => o.id !== sp.id);
       } catch {
         pickerResults = [];
@@ -749,8 +773,7 @@ export class OtrSpeakers extends OtrElement {
       try {
         await mergeSpeaker(sourceId, targetId);
         playerController.syncSpeakerMerge(sourceId, targetId, keptLabel);
-        this.detailCache.delete(sourceId);
-        this.detailCache.delete(targetId);
+        queryCache.invalidate(queryKeys.speakers);
         this.selectedIds.delete(sourceId);
         this.expandedIds.delete(sourceId);
         if (this.focusId === sourceId) {
@@ -903,7 +926,7 @@ export class OtrSpeakers extends OtrElement {
                                 selectedOther = cand;
                                 keepMainForManual = Boolean(sp.display_name) || !cand.display_name;
                                 renderModal();
-                                if (!this.detailCache.has(cand.id)) {
+                                if (!this.getCachedDetail(cand.id)) {
                                   void this.ensureSpeakerDetail(cand.id).then(() => {
                                     this.rerenderModal?.();
                                   });
@@ -1007,7 +1030,7 @@ export class OtrSpeakers extends OtrElement {
     renderModal();
     void searchCandidates('');
 
-    if (selectedOther && !this.detailCache.has(selectedOther.id)) {
+    if (selectedOther && !this.getCachedDetail(selectedOther.id)) {
       void this.ensureSpeakerDetail(selectedOther.id).then(() => this.rerenderModal?.());
     }
     if (detail && detail.similar.length > 0) {
@@ -1028,23 +1051,32 @@ export class OtrSpeakers extends OtrElement {
 
     const pairKey = (p: SpeakerDuplicatePair) => `${p.speaker_a.id}:${p.speaker_b.id}`;
 
+    const preloadPairDetails = () => {
+      const preloadIds = new Set<string>();
+      for (const p of pairs.slice(0, 6)) {
+        preloadIds.add(p.speaker_a.id);
+        preloadIds.add(p.speaker_b.id);
+      }
+      void Promise.all([...preloadIds].map((id) => this.ensureSpeakerDetail(id))).then(() =>
+        this.rerenderModal?.(),
+      );
+    };
+
     const loadPairs = async () => {
       loading = true;
       modalErr = '';
       renderModal();
       try {
-        const res = await fetchSpeakerDuplicates({ min_similarity: minSimilarity, limit: 25 });
+        const dupParams = { min_similarity: minSimilarity, limit: 25 };
+        const res = await queryCache.fetch(
+          queryKeys.speakerDuplicates(dupParams),
+          (s) => fetchSpeakerDuplicates(dupParams, s),
+          { signal: this.signal, staleTimeMs: 30_000 },
+        );
         pairs = res.pairs || [];
         this.duplicateCount = pairs.length;
         // Preload details for first 6 pairs so quotes render quickly.
-        const preloadIds = new Set<string>();
-        for (const p of pairs.slice(0, 6)) {
-          preloadIds.add(p.speaker_a.id);
-          preloadIds.add(p.speaker_b.id);
-        }
-        void Promise.all([...preloadIds].map((id) => this.ensureSpeakerDetail(id))).then(() =>
-          this.rerenderModal?.(),
-        );
+        preloadPairDetails();
       } catch (err) {
         modalErr = err instanceof Error ? err.message : 'Failed to load duplicate speakers';
       } finally {
@@ -1060,8 +1092,7 @@ export class OtrSpeakers extends OtrElement {
       try {
         await mergeSpeaker(source.id, target.id);
         playerController.syncSpeakerMerge(source.id, target.id, target.label);
-        this.detailCache.delete(source.id);
-        this.detailCache.delete(target.id);
+        queryCache.invalidate(queryKeys.speakers);
         if (this.focusId === source.id) {
           this.clearFocus();
           this.pushFilterURL();
@@ -1072,6 +1103,7 @@ export class OtrSpeakers extends OtrElement {
         this.duplicateCount = pairs.length;
         changed = true;
         this.infoMsg = `Merged ${source.label} into ${target.label}.`;
+        preloadPairDetails();
       } catch (err) {
         modalErr = err instanceof Error ? err.message : 'Merge failed';
       } finally {
@@ -1251,13 +1283,12 @@ export class OtrSpeakers extends OtrElement {
           for (const src of sources) {
             await mergeSpeaker(src.id, target.id);
             playerController.syncSpeakerMerge(src.id, target.id, target.label);
-            this.detailCache.delete(src.id);
             if (this.focusId === src.id) {
               this.clearFocus();
               this.pushFilterURL();
             }
           }
-          this.detailCache.delete(target.id);
+          queryCache.invalidate(queryKeys.speakers);
           this.selectedIds.clear();
           this.closeModal();
           this.infoMsg = `Merged ${sources.length} speaker${sources.length === 1 ? '' : 's'} into ${target.label}.`;
@@ -1343,8 +1374,8 @@ export class OtrSpeakers extends OtrElement {
           if (isBulk) {
             const ids = targets.map((t) => t.id);
             const res = await bulkDeleteSpeakers(ids);
+            queryCache.invalidate(queryKeys.speakers);
             for (const id of ids) {
-              this.detailCache.delete(id);
               this.selectedIds.delete(id);
               this.expandedIds.delete(id);
               if (this.focusId === id) {
@@ -1355,7 +1386,7 @@ export class OtrSpeakers extends OtrElement {
             this.infoMsg = `Deleted ${res.deleted} speaker${res.deleted === 1 ? '' : 's'}.`;
           } else {
             await deleteSpeaker(targets[0].id);
-            this.detailCache.delete(targets[0].id);
+            queryCache.invalidate(queryKeys.speakers);
             this.selectedIds.delete(targets[0].id);
             this.expandedIds.delete(targets[0].id);
             if (this.focusId === targets[0].id) {
@@ -1413,7 +1444,7 @@ export class OtrSpeakers extends OtrElement {
 
   private renderExpandedDetail(sp: Speaker) {
     const isLoading = this.loadingDetailIds.has(sp.id);
-    const detail = this.detailCache.get(sp.id);
+    const detail = this.getCachedDetail(sp.id);
     if (isLoading && !detail) {
       return html`<div class="spk-detail"><span class="meta">Loading speaker profile…</span></div>`;
     }

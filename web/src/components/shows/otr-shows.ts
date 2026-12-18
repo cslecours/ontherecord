@@ -23,6 +23,7 @@ import {
 import { OtrElement } from '../../lib/element';
 import { formatBytes, formatClock, formatDateLong, formatHumanDuration } from '../../lib/format';
 import { isAbortError } from '../../lib/http';
+import { queryCache, queryKeys } from '../../lib/query';
 import { playerController } from '../../player-controller';
 import { createSheet, sharedStyles } from '../../shared-styles';
 import showsCSS from './otr-shows.css?inline';
@@ -195,11 +196,20 @@ export class OtrShows extends OtrElement {
 
   private async loadCatalog(): Promise<void> {
     const signal = this.nextRequestSignal('catalog');
+    const key = queryKeys.showsCatalog();
+    const cached = queryCache.get<ShowsCatalogResponse>(key);
+    if (cached) {
+      this.catalog = cached;
+      this.playingEpisodeKey = this.computePlayingEpisodeKey();
+    }
     this.catalogLoading = !this.catalog;
     this.catalogError = '';
     this.renderContent();
     try {
-      const data = await fetchShowsCatalog({}, signal);
+      const data = await queryCache.fetch(key, (s) => fetchShowsCatalog({}, s), {
+        signal,
+        staleTimeMs: 30_000,
+      });
       if (signal.aborted) return;
       this.catalog = data;
       this.playingEpisodeKey = this.computePlayingEpisodeKey();
@@ -216,12 +226,19 @@ export class OtrShows extends OtrElement {
 
   private async loadDetail(stationId: string, showKey: string): Promise<void> {
     const signal = this.nextRequestSignal('detail');
-    this.detail = null;
-    this.detailLoading = true;
+    const params = { limit: 250 };
+    const key = queryKeys.showDetail(stationId, showKey, params);
+    const cached = queryCache.get<ShowDetailResponse>(key);
+    this.detail = cached ?? null;
+    this.detailLoading = !cached;
     this.detailError = '';
     this.renderContent();
     try {
-      const data = await fetchShowDetail(stationId, showKey, { limit: 250 }, signal);
+      const data = await queryCache.fetch(
+        key,
+        (s) => fetchShowDetail(stationId, showKey, params, s),
+        { signal, staleTimeMs: 30_000 },
+      );
       if (signal.aborted) return;
       this.detail = data;
       this.playingEpisodeKey = this.computePlayingEpisodeKey();

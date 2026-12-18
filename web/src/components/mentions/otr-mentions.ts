@@ -384,7 +384,7 @@ export class OtrMentions extends OtrElement {
     const signal = this.nextRequestSignal('stations');
     const [statusResult, settingsResult] = await Promise.allSettled([
       queryCache.fetch(queryKeys.status, fetchStatus, { signal }),
-      fetchSettings(signal),
+      queryCache.fetch(queryKeys.settings, fetchSettings, { signal, staleTimeMs: 30_000 }),
     ]);
     if (signal.aborted) return;
     if (statusResult.status === 'fulfilled') {
@@ -426,15 +426,17 @@ export class OtrMentions extends OtrElement {
     }
 
     try {
-      const res = await fetchMentions(
-        {
-          date: this.date || undefined,
-          days: this.days,
-          station: this.stationFilter || undefined,
-          type: this.typeFilter || undefined,
-          limit: 60,
-        },
-        signal,
+      const params = {
+        date: this.date || undefined,
+        days: this.days,
+        station: this.stationFilter || undefined,
+        type: this.typeFilter || undefined,
+        limit: 60,
+      };
+      const res = await queryCache.fetch(
+        queryKeys.mentions(params),
+        (s) => fetchMentions(params, s),
+        { signal, staleTimeMs: 20_000 },
       );
       if (signal.aborted) return;
       this.data = res;
@@ -474,15 +476,17 @@ export class OtrMentions extends OtrElement {
     this.renderHits();
 
     try {
-      const res = await fetchWatchlistHits(
-        {
-          date: this.date || this.data?.date || undefined,
-          days: this.days,
-          station: this.stationFilter || undefined,
-          kind: this.hitKindFilter,
-          limit: 100,
-        },
-        signal,
+      const params = {
+        date: this.date || this.data?.date || undefined,
+        days: this.days,
+        station: this.stationFilter || undefined,
+        kind: this.hitKindFilter,
+        limit: 100,
+      };
+      const res = await queryCache.fetch(
+        queryKeys.watchlistHits(params),
+        (s) => fetchWatchlistHits(params, s),
+        { signal, staleTimeMs: 20_000 },
       );
       if (signal.aborted) return;
       this.filteredHits = res.hits || [];
@@ -506,15 +510,17 @@ export class OtrMentions extends OtrElement {
 
     const minStations = this.stationFilter ? 1 : this.storyMinStations;
     try {
-      const res = await fetchStories(
-        {
-          date: this.date || undefined,
-          days: Math.min(this.days, 7),
-          station: this.stationFilter || undefined,
-          min_stations: minStations,
-          limit: 12,
-        },
-        signal,
+      const params = {
+        date: this.date || undefined,
+        days: Math.min(this.days, 7),
+        station: this.stationFilter || undefined,
+        min_stations: minStations,
+        limit: 12,
+      };
+      const res = await queryCache.fetch(
+        queryKeys.stories(params),
+        (s) => fetchStories(params, s),
+        { signal, staleTimeMs: 30_000 },
       );
       if (signal.aborted) return;
       this.storiesData = res;
@@ -542,16 +548,18 @@ export class OtrMentions extends OtrElement {
     this.renderEntities();
 
     try {
-      const res = await fetchMentionOccurrences(
-        {
-          entity: entityNorm,
-          type: entityType,
-          date: this.date || undefined,
-          days: this.days,
-          station: this.stationFilter || undefined,
-          limit: 50,
-        },
-        signal,
+      const params = {
+        entity: entityNorm,
+        type: entityType,
+        date: this.date || undefined,
+        days: this.days,
+        station: this.stationFilter || undefined,
+        limit: 50,
+      };
+      const res = await queryCache.fetch(
+        queryKeys.mentionOccurrences(params),
+        (s) => fetchMentionOccurrences(params, s),
+        { signal, staleTimeMs: 20_000 },
       );
       if (signal.aborted) return;
       this.occurrences.set(key, res.occurrences || []);
@@ -573,6 +581,7 @@ export class OtrMentions extends OtrElement {
     this.setFeedback(`Re-indexing entities across the last ${Math.max(this.days, 7)} days…`);
     try {
       const res = await reindexMentions(Math.max(this.days, 7));
+      queryCache.invalidate(queryKeys.mentionsRoot);
       this.setFeedback(
         `Re-indexed ${res.chunks_processed} chunk${res.chunks_processed === 1 ? '' : 's'} (${res.entities_extracted} entity mentions extracted).`,
       );

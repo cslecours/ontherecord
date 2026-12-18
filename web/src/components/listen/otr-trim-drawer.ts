@@ -5,6 +5,7 @@ import { iconBookmark, iconDownload, iconFileText, iconPlay } from '../../icons'
 import { parseTagsInput } from '../../lib/editorial';
 import { OtrElement } from '../../lib/element';
 import { formatClock, formatDuration, formatTimeHover } from '../../lib/format';
+import { queryCache, queryKeys } from '../../lib/query';
 import { playerController } from '../../player-controller';
 import { createSheet, sharedStyles } from '../../shared-styles';
 import trimDrawerCSS from './otr-trim-drawer.css?inline';
@@ -231,6 +232,7 @@ export class OtrTrimDrawer extends OtrElement {
         tags: parseTagsInput(this.tagsInput.value),
         transcript_excerpt: this.excerptInput.value.trim(),
       });
+      queryCache.invalidate(queryKeys.clipsRoot);
       this.toggleSavePanel(false);
       playerController.setNotice(`Saved clip "${res.clip.title}" — opening Clips`);
       navigateTo(this, `/clips/${encodeURIComponent(res.clip.id)}`);

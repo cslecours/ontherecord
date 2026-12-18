@@ -21,6 +21,7 @@ import {
 } from '../../icons';
 import { OtrElement } from '../../lib/element';
 import { formatClock, formatHumanDuration } from '../../lib/format';
+import { queryCache, queryKeys } from '../../lib/query';
 import { playerController } from '../../player-controller';
 import { createSheet, sharedStyles } from '../../shared-styles';
 import {
@@ -981,7 +982,12 @@ export class OtrTranscript extends OtrElement {
     if (!blk.speakerId) return;
     this.editingTurn = blk;
     try {
-      const res = await fetchSpeakers({ limit: 200, sort: 'name' });
+      const spkParams = { limit: 200, sort: 'name' as const };
+      const res = await queryCache.fetch(
+        queryKeys.speakersList(spkParams),
+        (s) => fetchSpeakers(spkParams, s),
+        { signal: this.signal, staleTimeMs: 30_000 },
+      );
       this.speakerOptions = res.speakers;
     } catch {
       this.speakerOptions = [];
@@ -1011,6 +1017,7 @@ export class OtrTranscript extends OtrElement {
           notes: currentSpk?.notes || '',
           verified: name !== '',
         });
+        queryCache.invalidate(queryKeys.speakers);
         for (const item of playerController.segments) {
           if (item.seg.speaker_id === spkId) {
             item.seg.speaker_name = updated.label;
@@ -1034,6 +1041,7 @@ export class OtrTranscript extends OtrElement {
       const segIds = blk.segments.map((s) => s.item.seg.id);
       try {
         await reassignSegmentsSpeaker(segIds, targetId);
+        queryCache.invalidate(queryKeys.speakers);
         const targetSpk = this.speakerOptions.find((s) => s.id === targetId);
         const segIdSet = new Set(segIds);
         for (const item of playerController.segments) {

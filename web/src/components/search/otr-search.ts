@@ -311,7 +311,11 @@ export class OtrSearch extends OtrElement {
     }
     if (!this.speakers.some((sp) => sp.id === speakerId)) {
       try {
-        const detail = await fetchSpeakerDetail(speakerId, signal);
+        const detail = await queryCache.fetch(
+          queryKeys.speakerDetail(speakerId),
+          (s) => fetchSpeakerDetail(speakerId, s),
+          { signal, staleTimeMs: 30_000 },
+        );
         if (signal?.aborted) return;
         if (detail?.speaker && !this.speakers.some((sp) => sp.id === detail.speaker.id)) {
           this.speakers = [detail.speaker, ...this.speakers];
@@ -385,7 +389,12 @@ export class OtrSearch extends OtrElement {
 
     const pendingSpeaker = this.speakerSelect.dataset.pending || '';
     try {
-      const spkRes = await fetchSpeakers({ limit: 200, sort: 'name' }, signal);
+      const spkParams = { limit: 200, sort: 'name' as const };
+      const spkRes = await queryCache.fetch(
+        queryKeys.speakersList(spkParams),
+        (s) => fetchSpeakers(spkParams, s),
+        { signal, staleTimeMs: 30_000 },
+      );
       if (!signal.aborted) {
         this.speakers = spkRes.speakers || [];
         this.speakerNames.clear();

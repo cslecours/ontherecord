@@ -184,6 +184,8 @@ function createControllerHarness(
       date?: string,
       signal?: AbortSignal,
     ) => Promise<TranscriptResponse>;
+    document?: { hidden: boolean; addEventListener: EventTarget['addEventListener'] } | null;
+    window?: EventTarget | null;
   } = {},
 ) {
   const audio = createAudioEngineTestHarness();
@@ -232,6 +234,8 @@ function createControllerHarness(
     clearInterval: audio.clock.clearInterval as unknown as (
       id: ReturnType<typeof setInterval>,
     ) => void,
+    document: opts.document,
+    window: opts.window,
   });
 
   return {
@@ -683,6 +687,52 @@ describe('PlayerController timeline hit marker generation', () => {
     // Clearing searchHighlightQuery returns empty markers again.
     h.controller.setSearchHighlightQuery('');
     assert.deepEqual(h.controller.getTimelineMarkers(), []);
+
+    h.controller.destroy();
+  });
+});
+
+describe('PlayerController live status polling', () => {
+  it('pauses live status polling while document is hidden, refreshes immediately on focus, and stops cleanly on stopLive()', async () => {
+    class FakeDocument extends EventTarget {
+      public hidden = false;
+    }
+    const doc = new FakeDocument();
+    const win = new EventTarget();
+    const h = createControllerHarness({ document: doc, window: win });
+
+    await h.controller.ensureInitialized();
+    assert.equal(h.statusCalls.length, 1);
+
+    // Entering live mode triggers an immediate refresh and starts the 60s visibility poller.
+    h.controller.startLive('ici');
+    await flushMicrotasks();
+    assert.equal(h.statusCalls.length, 2);
+
+    // Advancing 60s while visible triggers a status refresh.
+    h.audio.clock.advance(60_000);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(h.statusCalls.length, 3);
+
+    // Hiding the tab pauses periodic polling.
+    doc.hidden = true;
+    h.audio.clock.advance(180_000);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(h.statusCalls.length, 3);
+
+    // Returning to the tab triggers an immediate refresh (visibilitychange + focus coalesced).
+    doc.hidden = false;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    win.dispatchEvent(new Event('focus'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(h.statusCalls.length, 4);
+
+    // Exiting live mode stops polling and removes listeners.
+    h.controller.stopLive();
+    h.audio.clock.advance(120_000);
+    win.dispatchEvent(new Event('focus'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(h.statusCalls.length, 4);
 
     h.controller.destroy();
   });

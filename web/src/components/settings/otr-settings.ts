@@ -225,7 +225,11 @@ export class OtrSettings extends OtrElement {
       try {
         const text = await file.text();
         const res = await importSettingsYAML(text);
+        queryCache.invalidate(queryKeys.settings);
         queryCache.invalidate(queryKeys.status);
+        queryCache.invalidate(queryKeys.shows);
+        queryCache.invalidate(queryKeys.mentionsRoot);
+        queryCache.invalidate(queryKeys.speakers);
         this.setFeedback(
           '#global-feedback',
           `Imported ${res.stations} station(s), ${res.glossary} glossary term(s), ${res.aliases ?? 0} alias rule(s), and ${res.watchlist ?? 0} watchlist rule(s). Recorders reloaded.`,
@@ -250,6 +254,7 @@ export class OtrSettings extends OtrElement {
         .filter(Boolean);
       try {
         const res = await saveGlossary(terms);
+        queryCache.invalidate(queryKeys.settings);
         this.glossary = res.glossary || terms;
         this.glossaryDirty = false;
         this.renderGlossary();
@@ -270,6 +275,8 @@ export class OtrSettings extends OtrElement {
     this.saveAliasesBtn.addEventListener('click', async () => {
       try {
         const res = await saveAliases(this.aliases);
+        queryCache.invalidate(queryKeys.settings);
+        queryCache.invalidate(queryKeys.mentionsRoot);
         this.aliases = res.aliases || [];
         this.aliasesDirty = false;
         this.renderAliases();
@@ -331,6 +338,8 @@ export class OtrSettings extends OtrElement {
       }
       try {
         const res = await saveWatchlist(this.watchlist);
+        queryCache.invalidate(queryKeys.settings);
+        queryCache.invalidate(queryKeys.mentionsRoot);
         this.watchlist = res.watchlist || [];
         this.watchlistDirty = false;
         this.renderWatchlist();
@@ -397,7 +406,11 @@ export class OtrSettings extends OtrElement {
       const payload = this.normalizeStationsForSave();
       try {
         const res = await saveStations(payload);
+        queryCache.invalidate(queryKeys.settings);
         queryCache.invalidate(queryKeys.status);
+        queryCache.invalidate(queryKeys.shows);
+        queryCache.invalidate(queryKeys.mentionsRoot);
+        queryCache.invalidate(queryKeys.speakers);
         this.stationsDirty = false;
         this.syncDirtyUI();
         this.setFeedback(
@@ -776,9 +789,15 @@ export class OtrSettings extends OtrElement {
   private async load(): Promise<boolean> {
     const signal = this.nextRequestSignal('load');
     try {
+      const spkParams = { named: 'named' as const, sort: 'name' as const, limit: 500 };
       const [data, spkRes] = await Promise.all([
-        fetchSettings(signal),
-        fetchSpeakers({ named: 'named', sort: 'name', limit: 500 }, signal).catch(() => null),
+        queryCache.fetch(queryKeys.settings, fetchSettings, { signal, staleTimeMs: 30_000 }),
+        queryCache
+          .fetch(queryKeys.speakersList(spkParams), (s) => fetchSpeakers(spkParams, s), {
+            signal,
+            staleTimeMs: 30_000,
+          })
+          .catch(() => null),
       ]);
       if (signal.aborted) return false;
       this.namedSpeakers = spkRes?.speakers || [];
@@ -792,7 +811,12 @@ export class OtrSettings extends OtrElement {
       }
       if (missingSpeakerIDs.size > 0) {
         const lookups = await Promise.allSettled(
-          Array.from(missingSpeakerIDs).map((id) => fetchSpeakerDetail(id, signal)),
+          Array.from(missingSpeakerIDs).map((id) =>
+            queryCache.fetch(queryKeys.speakerDetail(id), (s) => fetchSpeakerDetail(id, s), {
+              signal,
+              staleTimeMs: 30_000,
+            }),
+          ),
         );
         if (signal.aborted) return false;
         for (const res of lookups) {

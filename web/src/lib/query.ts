@@ -255,13 +255,7 @@ export const queryKeys = {
 
   clipsRoot: ['clips'] as const,
   clips: (
-    params: {
-      q?: string;
-      station?: string;
-      tag?: string;
-      limit?: number;
-      offset?: number;
-    } = {},
+    params: { q?: string; station?: string; tag?: string; limit?: number; offset?: number } = {},
   ) => ['clips', 'list', params] as const,
   clipDetail: (id: string) => ['clips', 'detail', id] as const,
 };
@@ -307,11 +301,7 @@ export function createVisibilityPoller(
   const combinedSignal = signal ? AbortSignal.any([stopAC.signal, signal]) : stopAC.signal;
 
   const doc =
-    opts.document !== undefined
-      ? opts.document
-      : typeof document !== 'undefined'
-        ? document
-        : null;
+    opts.document !== undefined ? opts.document : typeof document !== 'undefined' ? document : null;
   const win =
     opts.window !== undefined ? opts.window : typeof window !== 'undefined' ? window : null;
   const setIntervalFn =

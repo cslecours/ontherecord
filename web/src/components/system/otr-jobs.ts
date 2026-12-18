@@ -299,6 +299,7 @@ export class OtrJobs extends OtrElement {
       this.feedback = `Requeued chunk ${id} for speaker diarization.`;
       this.feedbackErr = false;
       queryCache.invalidate(queryKeys.jobs);
+      queryCache.invalidate(queryKeys.speakers);
       await this.refresh(true);
     } catch (err) {
       this.feedback = `Speaker retry failed: ${(err as Error).message}`;
@@ -316,6 +317,7 @@ export class OtrJobs extends OtrElement {
           : 'No additional undiarized chunks to queue.';
       this.feedbackErr = false;
       queryCache.invalidate(queryKeys.jobs);
+      queryCache.invalidate(queryKeys.speakers);
       await this.refresh(true);
     } catch (err) {
       this.feedback = err instanceof Error ? err.message : 'Backfill failed';
