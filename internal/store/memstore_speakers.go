@@ -735,6 +735,20 @@ func (m *MemStore) MergeSpeakers(_ context.Context, sourceID, targetID string) (
 	if strings.TrimSpace(dst.speaker.LinkedEntityNorm) == "" && strings.TrimSpace(src.speaker.LinkedEntityNorm) != "" {
 		dst.speaker.LinkedEntityNorm = src.speaker.LinkedEntityNorm
 	}
+	dstLabel := FormatSpeakerLabel(dst.speaker.DisplayName, dst.speaker.SeqNum)
+	for i := range m.watchlistRules {
+		if nextIDs, changed := rewriteSpeakerIDsOnMerge(m.watchlistRules[i].SpeakerIDs, sourceID, targetID); changed {
+			m.watchlistRules[i].SpeakerIDs = nextIDs
+		}
+	}
+	for i := range m.watchlistHits {
+		if m.watchlistHits[i].SpeakerID == sourceID {
+			m.watchlistHits[i].SpeakerID = targetID
+			if m.watchlistHits[i].MatchKind == "speaker" && dstLabel != "" {
+				m.watchlistHits[i].MatchedTerm = dstLabel
+			}
+		}
+	}
 	delete(m.speakers, sourceID)
 	m.recomputeSpeakerCentroidLocked(targetID)
 	return m.hydrateSpeakerLocked(dst), nil
@@ -781,6 +795,17 @@ func (m *MemStore) deleteSpeakerLocked(id string) {
 			m.segments[i].SpeakerConfidence = 0
 		}
 	}
+	drop := map[string]struct{}{id: {}}
+	for i := range m.watchlistRules {
+		if nextIDs, changed := removeSpeakerIDs(m.watchlistRules[i].SpeakerIDs, drop); changed {
+			m.watchlistRules[i].SpeakerIDs = nextIDs
+		}
+	}
+	for i := range m.watchlistHits {
+		if m.watchlistHits[i].SpeakerID == id {
+			m.watchlistHits[i].SpeakerID = ""
+		}
+	}
 }
 
 func (m *MemStore) ListSpeakerDuplicates(_ context.Context, minSimilarity float64, limit int) ([]SpeakerDuplicatePair, error) {
@@ -824,19 +849,21 @@ func (m *MemStore) ListSpeakerDuplicates(_ context.Context, minSimilarity float6
 	return pairs, nil
 }
 
-func (m *MemStore) ReassignSegmentsSpeaker(_ context.Context, segmentIDs []int64, speakerID string) error {
+func (m *MemStore) ReassignSegmentsSpeaker(_ context.Context, segmentIDs []int64, speakerID string) ([]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	speakerID = strings.TrimSpace(speakerID)
 	if speakerID != "" {
 		if _, ok := m.speakers[speakerID]; !ok {
-			return ErrNotFound
+			return nil, ErrNotFound
 		}
 	}
 	idSet := make(map[int64]struct{}, len(segmentIDs))
 	for _, id := range segmentIDs {
 		idSet[id] = struct{}{}
 	}
+	seenChunks := make(map[string]struct{})
+	var affectedChunks []string
 	for i := range m.segments {
 		if _, ok := idSet[m.segments[i].ID]; ok {
 			m.segments[i].SpeakerID = speakerID
@@ -846,9 +873,15 @@ func (m *MemStore) ReassignSegmentsSpeaker(_ context.Context, segmentIDs []int64
 			} else {
 				m.segments[i].SpeakerConfidence = 1.0
 			}
+			if cid := m.segments[i].ChunkID; cid != "" {
+				if _, dup := seenChunks[cid]; !dup {
+					seenChunks[cid] = struct{}{}
+					affectedChunks = append(affectedChunks, cid)
+				}
+			}
 		}
 	}
-	return nil
+	return affectedChunks, nil
 }
 
 func (m *MemStore) SpeakerStats(_ context.Context) (SpeakerStats, error) {

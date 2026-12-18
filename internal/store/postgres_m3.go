@@ -606,7 +606,9 @@ func (p *PostgresStore) replaceChunkWatchlistHitsInternal(ctx context.Context, c
 				rule_id, rule_name, match_kind, match_score, speaker_id, matched_term, chunk_id, segment_id,
 				station_id, show_id, show_name, started_at_utc, ended_at_utc,
 				snippet, notified, created_at_utc
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NOW())
+			)
+			SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NOW()
+			WHERE EXISTS (SELECT 1 FROM watchlist_rules WHERE id = $1)
 		`,
 			h.RuleID, h.RuleName, kind, h.MatchScore, strings.TrimSpace(h.SpeakerID), h.MatchedTerm, chunkID, h.SegmentID,
 			h.StationID, h.ShowID, h.ShowName, h.StartedAtUTC.UTC(), h.EndedAtUTC.UTC(),

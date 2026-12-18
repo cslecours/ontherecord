@@ -54,13 +54,16 @@ type SeedSearchAlias struct {
 }
 
 type SeedWatchlistRule struct {
-	ID              string   `yaml:"id,omitempty"`
-	Name            string   `yaml:"name"`
-	Terms           []string `yaml:"terms"`
-	StationIDs      []string `yaml:"station_ids,omitempty"`
-	Enabled         *bool    `yaml:"enabled,omitempty"`
-	EmailEnabled    *bool    `yaml:"email_enabled,omitempty"`
-	CooldownMinutes int      `yaml:"cooldown_minutes,omitempty"`
+	ID                string   `yaml:"id,omitempty"`
+	Name              string   `yaml:"name"`
+	Terms             []string `yaml:"terms,omitempty"`
+	SpeakerIDs        []string `yaml:"speaker_ids,omitempty"`
+	SemanticQuery     string   `yaml:"semantic_query,omitempty"`
+	SemanticThreshold float64  `yaml:"semantic_threshold,omitempty"`
+	StationIDs        []string `yaml:"station_ids,omitempty"`
+	Enabled           *bool    `yaml:"enabled,omitempty"`
+	EmailEnabled      *bool    `yaml:"email_enabled,omitempty"`
+	CooldownMinutes   int      `yaml:"cooldown_minutes,omitempty"`
 }
 
 type StorageConfig struct {

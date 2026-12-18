@@ -671,7 +671,7 @@ type Store interface {
 	MergeSpeakers(ctx context.Context, sourceID, targetID string) (Speaker, error)
 	DeleteSpeaker(ctx context.Context, id string) error
 	DeleteSpeakers(ctx context.Context, ids []string) (int64, error)
-	ReassignSegmentsSpeaker(ctx context.Context, segmentIDs []int64, speakerID string) error
+	ReassignSegmentsSpeaker(ctx context.Context, segmentIDs []int64, speakerID string) ([]string, error)
 	SpeakerStats(ctx context.Context) (SpeakerStats, error)
 }
 

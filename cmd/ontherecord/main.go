@@ -174,13 +174,16 @@ func runServe(args []string) int {
 				em = *r.EmailEnabled
 			}
 			seedRules = append(seedRules, store.WatchlistRule{
-				ID:              r.ID,
-				Name:            r.Name,
-				Terms:           r.Terms,
-				StationIDs:      r.StationIDs,
-				Enabled:         en,
-				EmailEnabled:    em,
-				CooldownMinutes: r.CooldownMinutes,
+				ID:                r.ID,
+				Name:              r.Name,
+				Terms:             r.Terms,
+				SpeakerIDs:        r.SpeakerIDs,
+				SemanticQuery:     r.SemanticQuery,
+				SemanticThreshold: r.SemanticThreshold,
+				StationIDs:        r.StationIDs,
+				Enabled:           en,
+				EmailEnabled:      em,
+				CooldownMinutes:   r.CooldownMinutes,
 			})
 		}
 		if err := st.ReplaceWatchlistRules(initCtx, seedRules); err != nil {

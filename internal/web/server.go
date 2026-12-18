@@ -25,26 +25,29 @@ import (
 //go:embed all:dist
 var distEmbedFS embed.FS
 
+const defaultWatchlistAlertMaxAge = 24 * time.Hour
+
 // Server serves the JSON REST API, HTTP Byte-Range audio streaming, ffmpeg clip
 // exporter, worker queue API, transcript search, DB settings, /healthz, and the embedded SPA.
 type Server struct {
-	cfg              *config.Config
-	store            store.Store
-	backend          storage.Backend
-	log              *slog.Logger
-	mux              *http.ServeMux
-	clipSem          chan struct{}
-	renderClip       clipRenderFunc
-	liveHub          *LiveHub
-	distFS           fs.FS
-	fileServer       http.Handler
-	handler          http.Handler
-	onStationsReload func([]config.Station)
-	alertMgr         *alerts.Manager
-	embedder         *otrembed.Worker
-	storiesCache     *storiesCache
-	readOnlyStorage  bool
-	buildInfo        BuildInfo
+	cfg                  *config.Config
+	store                store.Store
+	backend              storage.Backend
+	log                  *slog.Logger
+	mux                  *http.ServeMux
+	clipSem              chan struct{}
+	renderClip           clipRenderFunc
+	liveHub              *LiveHub
+	distFS               fs.FS
+	fileServer           http.Handler
+	handler              http.Handler
+	onStationsReload     func([]config.Station)
+	alertMgr             *alerts.Manager
+	watchlistAlertMaxAge time.Duration
+	embedder             *otrembed.Worker
+	storiesCache         *storiesCache
+	readOnlyStorage      bool
+	buildInfo            BuildInfo
 }
 
 func NewServer(cfg *config.Config, st store.Store, backend storage.Backend, log *slog.Logger) (*Server, error) {
@@ -64,8 +67,9 @@ func NewServer(cfg *config.Config, st store.Store, backend storage.Backend, log 
 		log:        log,
 		mux:        http.NewServeMux(),
 		clipSem:    make(chan struct{}, maxConcurrentClipJobs),
-		liveHub:      newLiveHub(cfg, log),
-		embedder:     otrembed.NewWorker(cfg.Embeddings, st, log),
+		liveHub:              newLiveHub(cfg, log),
+		watchlistAlertMaxAge: defaultWatchlistAlertMaxAge,
+		embedder:             otrembed.NewWorker(cfg.Embeddings, st, log),
 		storiesCache: newStoriesCache(),
 		distFS:       sub,
 		fileServer: http.FileServer(http.FS(sub)),
@@ -93,6 +97,13 @@ func (s *Server) SetStationsReloadCallback(fn func([]config.Station)) {
 // SetAlertManager attaches an alerts.Manager for watchlist SMTPS notifications.
 func (s *Server) SetAlertManager(mgr *alerts.Manager) {
 	s.alertMgr = mgr
+}
+
+// SetWatchlistAlertMaxAge sets the maximum age of a chunk eligible to send real-time
+// watchlist SMTPS alerts (default 24h; <= 0 disables age gating). Older chunks still
+// persist watchlist_hits without firing emails or consuming cooldowns.
+func (s *Server) SetWatchlistAlertMaxAge(d time.Duration) {
+	s.watchlistAlertMaxAge = d
 }
 
 // EmbedWorker returns the background embedding worker (may be disabled if embeddings.enabled is false).

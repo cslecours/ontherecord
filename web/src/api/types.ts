@@ -492,6 +492,12 @@ export interface OccurrencesResponse {
   occurrences: TranscriptEntity[];
 }
 
+export interface WatchlistHitsResponse {
+  timezone: string;
+  count: number;
+  hits: WatchlistHit[];
+}
+
 export interface StorySpan {
   station_id: string;
   show_id?: string;

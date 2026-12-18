@@ -22,7 +22,7 @@ func (s *Server) handleAPIListSpeakers(w http.ResponseWriter, r *http.Request) {
 		Limit:     50,
 	}
 	if raw := strings.TrimSpace(q.Get("limit")); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 200 {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 500 {
 			filter.Limit = n
 		}
 	}
@@ -232,7 +232,7 @@ func (s *Server) handleAPIReassignSegmentsSpeaker(w http.ResponseWriter, r *http
 		http.Error(w, "segment_ids is required", http.StatusBadRequest)
 		return
 	}
-	err := s.store.ReassignSegmentsSpeaker(r.Context(), req.SegmentIDs, req.SpeakerID)
+	chunkIDs, err := s.store.ReassignSegmentsSpeaker(r.Context(), req.SegmentIDs, req.SpeakerID)
 	if errors.Is(err, store.ErrNotFound) {
 		http.Error(w, "speaker not found", http.StatusNotFound)
 		return
@@ -241,10 +241,15 @@ func (s *Server) handleAPIReassignSegmentsSpeaker(w http.ResponseWriter, r *http
 		http.Error(w, "reassign segments failed: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	watchlistHits := 0
+	for _, cid := range chunkIDs {
+		watchlistHits += s.processChunkSpeakerWatchlist(r.Context(), cid)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"updated":    len(req.SegmentIDs),
-		"speaker_id": strings.TrimSpace(req.SpeakerID),
+		"updated":        len(req.SegmentIDs),
+		"speaker_id":     strings.TrimSpace(req.SpeakerID),
+		"watchlist_hits": watchlistHits,
 	})
 }
 

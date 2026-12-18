@@ -1325,9 +1325,9 @@ func (m *MemStore) ListWatchlistRules(_ context.Context) ([]WatchlistRule, error
 	out := make([]WatchlistRule, len(m.watchlistRules))
 	for i, r := range m.watchlistRules {
 		cp := r
-		cp.Terms = append([]string(nil), r.Terms...)
-		cp.SpeakerIDs = append([]string(nil), r.SpeakerIDs...)
-		cp.StationIDs = append([]string(nil), r.StationIDs...)
+		cp.Terms = append([]string{}, r.Terms...)
+		cp.SpeakerIDs = append([]string{}, r.SpeakerIDs...)
+		cp.StationIDs = append([]string{}, r.StationIDs...)
 		if len(r.SemanticEmbedding) > 0 {
 			cp.SemanticEmbedding = append([]float32(nil), r.SemanticEmbedding...)
 		}

@@ -73,6 +73,16 @@ func (s *Server) parseMentionWindow(r *http.Request) (dateStr string, days int, 
 	return dateStr, days, fromUTC, toUTC, nil
 }
 
+func parseMatchKindFilter(raw string) (string, bool) {
+	k := strings.ToLower(strings.TrimSpace(raw))
+	switch k {
+	case "", "term", "speaker", "semantic":
+		return k, true
+	default:
+		return "", false
+	}
+}
+
 func (s *Server) handleAPIMentions(w http.ResponseWriter, r *http.Request) {
 	dateStr, days, fromUTC, toUTC, err := s.parseMentionWindow(r)
 	if err != nil {
@@ -85,6 +95,11 @@ func (s *Server) handleAPIMentions(w http.ResponseWriter, r *http.Request) {
 	entityType := strings.ToUpper(strings.TrimSpace(q.Get("type")))
 	if entityType != "" && entityType != "PERSON" && entityType != "ORG" {
 		http.Error(w, "invalid type (expected PERSON or ORG)", http.StatusBadRequest)
+		return
+	}
+	matchKind, ok := parseMatchKindFilter(q.Get("kind"))
+	if !ok {
+		http.Error(w, "invalid kind (expected term, speaker, or semantic)", http.StatusBadRequest)
 		return
 	}
 
@@ -112,6 +127,7 @@ func (s *Server) handleAPIMentions(w http.ResponseWriter, r *http.Request) {
 
 	hits, err := s.store.ListWatchlistHits(r.Context(), store.WatchlistHitFilter{
 		StationID: stationID,
+		MatchKind: matchKind,
 		FromUTC:   &fromUTC,
 		ToUTC:     &toUTC,
 		Limit:     50,
@@ -201,11 +217,10 @@ func (s *Server) handleAPIMentionOccurrences(w http.ResponseWriter, r *http.Requ
 
 func (s *Server) handleAPIWatchlistHits(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	days := 7
-	if raw := strings.TrimSpace(q.Get("days")); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n >= 1 && n <= 90 {
-			days = n
-		}
+	matchKind, ok := parseMatchKindFilter(q.Get("kind"))
+	if !ok {
+		http.Error(w, "invalid kind (expected term, speaker, or semantic)", http.StatusBadRequest)
+		return
 	}
 	limit := 50
 	if raw := strings.TrimSpace(q.Get("limit")); raw != "" {
@@ -213,12 +228,34 @@ func (s *Server) handleAPIWatchlistHits(w http.ResponseWriter, r *http.Request) 
 			limit = n
 		}
 	}
-	fromUTC := time.Now().UTC().AddDate(0, 0, -days)
+
+	var fromUTC time.Time
+	var toUTC *time.Time
+	if strings.TrimSpace(q.Get("date")) != "" {
+		var endUTC time.Time
+		var err error
+		_, _, fromUTC, endUTC, err = s.parseMentionWindow(r)
+		if err != nil {
+			http.Error(w, "invalid date (expected YYYY-MM-DD)", http.StatusBadRequest)
+			return
+		}
+		toUTC = &endUTC
+	} else {
+		days := 7
+		if raw := strings.TrimSpace(q.Get("days")); raw != "" {
+			if n, err := strconv.Atoi(raw); err == nil && n >= 1 && n <= 90 {
+				days = n
+			}
+		}
+		fromUTC = time.Now().UTC().AddDate(0, 0, -days)
+	}
+
 	hits, err := s.store.ListWatchlistHits(r.Context(), store.WatchlistHitFilter{
 		RuleID:    strings.TrimSpace(q.Get("rule_id")),
 		StationID: strings.TrimSpace(q.Get("station")),
-		MatchKind: strings.TrimSpace(q.Get("kind")),
+		MatchKind: matchKind,
 		FromUTC:   &fromUTC,
+		ToUTC:     toUTC,
 		Limit:     limit,
 	})
 	if err != nil {
@@ -378,11 +415,25 @@ func (s *Server) dispatchAndSaveWatchlistMatches(
 		return 0
 	}
 
+	chunkRefTime := chunk.EndedAtUTC
+	if chunkRefTime.IsZero() {
+		chunkRefTime = chunk.StartedAtUTC
+	}
+	alertEligible := s.alertMgr != nil &&
+		(s.watchlistAlertMaxAge <= 0 || chunkRefTime.IsZero() || time.Since(chunkRefTime) <= s.watchlistAlertMaxAge)
+	if !alertEligible && s.alertMgr != nil && !chunkRefTime.IsZero() {
+		s.log.Debug("intel: skipping real-time watchlist alert for historical chunk",
+			"chunk_id", chunk.ID,
+			"kind", matchKind,
+			"ended_at_utc", chunkRefTime.UTC().Format(time.RFC3339),
+		)
+	}
+
 	stationName := s.resolveStationName(ctx, chunk.StationID)
 	var allHits []store.WatchlistHit
 	for _, rm := range ruleMatches {
 		notified := false
-		if s.alertMgr != nil {
+		if alertEligible {
 			notified = s.alertMgr.NotifyWatchlistHits(
 				ctx,
 				rm.Rule,
@@ -409,7 +460,7 @@ func (s *Server) dispatchAndSaveWatchlistMatches(
 // diarization assigns speakers to a chunk's segments.
 func (s *Server) processChunkSpeakerWatchlist(ctx context.Context, chunkID string) int {
 	rules, err := s.store.ListWatchlistRules(ctx)
-	if err != nil || len(rules) == 0 {
+	if err != nil {
 		return 0
 	}
 	hasSpeakerRule := false
@@ -420,6 +471,9 @@ func (s *Server) processChunkSpeakerWatchlist(ctx context.Context, chunkID strin
 		}
 	}
 	if !hasSpeakerRule {
+		if err := s.store.ReplaceChunkWatchlistHitsByKind(ctx, chunkID, "speaker", nil); err != nil {
+			s.log.Warn("intel: failed to clear stale speaker watchlist hits", "chunk_id", chunkID, "err", err)
+		}
 		return 0
 	}
 
@@ -448,7 +502,7 @@ func (s *Server) processChunkSemanticWatchlist(ctx context.Context, chunk store.
 		return
 	}
 	rules, err := s.store.ListWatchlistRules(ctx)
-	if err != nil || len(rules) == 0 {
+	if err != nil {
 		return
 	}
 
@@ -467,10 +521,15 @@ func (s *Server) processChunkSemanticWatchlist(ctx context.Context, chunk store.
 			}
 			rules[i].SemanticEmbedding = vec
 			rules[i].SemanticModel = activeModel
-			_ = s.store.UpdateWatchlistRuleEmbedding(ctx, rules[i].ID, activeModel, vec)
+			if updErr := s.store.UpdateWatchlistRuleEmbedding(ctx, rules[i].ID, activeModel, vec); updErr != nil {
+				s.log.Warn("intel: failed to persist lazy semantic watchlist embedding", "rule_id", rules[i].ID, "err", updErr)
+			}
 		}
 	}
 	if !hasSemanticRule {
+		if err := s.store.ReplaceChunkWatchlistHitsByKind(ctx, chunk.ID, "semantic", nil); err != nil {
+			s.log.Warn("intel: failed to clear stale semantic watchlist hits", "chunk_id", chunk.ID, "err", err)
+		}
 		return
 	}
 

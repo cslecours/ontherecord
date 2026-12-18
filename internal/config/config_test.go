@@ -101,3 +101,38 @@ func TestParseConfigValidationErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestParseSeedWatchlistV2Fields(t *testing.T) {
+	raw := `
+database:
+  host: "127.0.0.1"
+watchlist:
+  - id: "housing-mayor"
+    name: "Housing & Mayor"
+    terms: ["zoning"]
+    speaker_ids: ["spk_aaa", "spk_bbb"]
+    semantic_query: "housing affordability and rent control"
+    semantic_threshold: 0.70
+    station_ids: ["radio-1"]
+    enabled: true
+    email_enabled: false
+    cooldown_minutes: 45
+`
+	cfg, err := Parse([]byte(raw))
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	if len(cfg.Watchlist) != 1 {
+		t.Fatalf("expected 1 watchlist seed rule, got %d", len(cfg.Watchlist))
+	}
+	r := cfg.Watchlist[0]
+	if r.ID != "housing-mayor" || len(r.SpeakerIDs) != 2 || r.SpeakerIDs[0] != "spk_aaa" || r.SpeakerIDs[1] != "spk_bbb" {
+		t.Fatalf("unexpected speaker_ids: %+v", r)
+	}
+	if r.SemanticQuery != "housing affordability and rent control" || r.SemanticThreshold != 0.70 {
+		t.Fatalf("unexpected semantic fields: %+v", r)
+	}
+	if r.EmailEnabled == nil || *r.EmailEnabled {
+		t.Fatalf("expected email_enabled=false, got %+v", r.EmailEnabled)
+	}
+}

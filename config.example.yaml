@@ -92,11 +92,15 @@ glossary:
 #     entity_type: "ORG"
 #     aliases: ["EA", "Example"]
 
-# Optional initial seed watchlist alert rules (tracked names/orgs/phrases).
+# Optional initial seed watchlist alert rules (keywords, speaker voiceprints, or semantic concepts).
 # watchlist:
 #   - id: "authority-watch"
 #     name: "Example Authority"
 #     terms: ["Example Authority"]
+#     # speaker_ids: ["spk_0123456789abcdef"]
+#     # semantic_query: "housing affordability and rent control debate"
+#     # semantic_threshold: 0.62
+#     # station_ids: ["station-alpha"]
 #     enabled: true
 #     email_enabled: true
 #     cooldown_minutes: 30

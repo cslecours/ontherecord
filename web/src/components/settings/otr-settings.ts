@@ -2,6 +2,7 @@ import { html } from 'lit-html';
 import { live } from 'lit-html/directives/live.js';
 import {
   fetchSettings,
+  fetchSpeakerDetail,
   fetchSpeakers,
   importSettingsYAML,
   type SearchAlias,
@@ -41,6 +42,7 @@ export class OtrSettings extends OtrElement {
   private aliases: SearchAlias[] = [];
   private watchlist: WatchlistRule[] = [];
   private namedSpeakers: Speaker[] = [];
+  private extraSpeakerLabels = new Map<string, string>();
   private semanticAvailable = false;
   private speakersEnabled = true;
   private stationsDirty = false;
@@ -755,10 +757,29 @@ export class OtrSettings extends OtrElement {
     try {
       const [data, spkRes] = await Promise.all([
         fetchSettings(signal),
-        fetchSpeakers({ named: 'named', sort: 'name', limit: 200 }, signal).catch(() => null),
+        fetchSpeakers({ named: 'named', sort: 'name', limit: 500 }, signal).catch(() => null),
       ]);
       if (signal.aborted) return false;
       this.namedSpeakers = spkRes?.speakers || [];
+      this.extraSpeakerLabels.clear();
+      const knownIDs = new Set(this.namedSpeakers.map((s) => s.id));
+      const missingSpeakerIDs = new Set<string>();
+      for (const w of data.watchlist || []) {
+        for (const sid of w.speaker_ids || []) {
+          if (sid && !knownIDs.has(sid)) missingSpeakerIDs.add(sid);
+        }
+      }
+      if (missingSpeakerIDs.size > 0) {
+        const lookups = await Promise.allSettled(
+          Array.from(missingSpeakerIDs).map((id) => fetchSpeakerDetail(id, signal)),
+        );
+        if (signal.aborted) return false;
+        for (const res of lookups) {
+          if (res.status === 'fulfilled' && res.value?.speaker?.id) {
+            this.extraSpeakerLabels.set(res.value.speaker.id, res.value.speaker.label);
+          }
+        }
+      }
       this.semanticAvailable = Boolean(data.semantic_available);
       this.speakersEnabled = data.speakers_enabled !== false;
       this.stations = (data.stations || []).map((s) => ({
@@ -888,7 +909,8 @@ export class OtrSettings extends OtrElement {
 
   private speakerLabelById(id: string): string {
     const found = this.namedSpeakers.find((s) => s.id === id);
-    return found ? found.label : id;
+    if (found) return found.label;
+    return this.extraSpeakerLabels.get(id) || id;
   }
 
   private renderWatchlist(): void {
@@ -1044,8 +1066,8 @@ export class OtrSettings extends OtrElement {
                     />
                     <input
                       type="range"
-                      min="0.45"
-                      max="0.85"
+                      min="0.30"
+                      max="0.95"
                       step="0.01"
                       data-wf="semantic_threshold"
                       .value=${live(String(thr))}

@@ -164,6 +164,8 @@ func (s *Server) prepareWatchlistEmbeddings(r *http.Request, rules []store.Watch
 			clean[i].SemanticEmbedding = prev.SemanticEmbedding
 			continue
 		}
+		clean[i].SemanticModel = ""
+		clean[i].SemanticEmbedding = nil
 		if semAvail {
 			vec, err := s.embedder.EmbedQuery(ctx, q)
 			if err != nil {

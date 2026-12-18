@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -842,14 +843,16 @@ func (p *PostgresStore) MergeSpeakers(ctx context.Context, sourceID, targetID st
 		return Speaker{}, err
 	}
 
-	var dstNotes, dstLinked string
-	err = tx.QueryRow(ctx, `SELECT notes, linked_entity_norm FROM speakers WHERE id = $1`, targetID).Scan(&dstNotes, &dstLinked)
+	var dstDisplayName, dstNotes, dstLinked string
+	var dstSeqNum int64
+	err = tx.QueryRow(ctx, `SELECT display_name, seq_num, notes, linked_entity_norm FROM speakers WHERE id = $1`, targetID).Scan(&dstDisplayName, &dstSeqNum, &dstNotes, &dstLinked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Speaker{}, ErrNotFound
 	}
 	if err != nil {
 		return Speaker{}, err
 	}
+	dstLabel := FormatSpeakerLabel(dstDisplayName, dstSeqNum)
 	mergedNotes := mergeSpeakerNotes(dstNotes, srcNotes)
 	mergedLinked := strings.TrimSpace(dstLinked)
 	if mergedLinked == "" {
@@ -860,6 +863,9 @@ func (p *PostgresStore) MergeSpeakers(ctx context.Context, sourceID, targetID st
 		return Speaker{}, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE speaker_embeddings SET speaker_id = $1 WHERE speaker_id = $2`, targetID, sourceID); err != nil {
+		return Speaker{}, err
+	}
+	if err := rewriteWatchlistOnSpeakerMergeTx(ctx, tx, sourceID, targetID, dstLabel); err != nil {
 		return Speaker{}, err
 	}
 	if _, err := tx.Exec(ctx, `
@@ -900,15 +906,139 @@ func (p *PostgresStore) MergeSpeakers(ctx context.Context, sourceID, targetID st
 	return sp, nil
 }
 
+func rewriteWatchlistOnSpeakerMergeTx(ctx context.Context, tx pgx.Tx, sourceID, targetID, targetLabel string) error {
+	if _, err := tx.Exec(ctx, `
+		UPDATE watchlist_hits
+		SET speaker_id = $1,
+		    matched_term = CASE WHEN match_kind = 'speaker' AND $2 <> '' THEN $2 ELSE matched_term END
+		WHERE speaker_id = $3
+	`, targetID, targetLabel, sourceID); err != nil {
+		return err
+	}
+
+	rows, err := tx.Query(ctx, `SELECT id, speaker_ids_json FROM watchlist_rules WHERE speaker_ids_json <> '[]'::jsonb`)
+	if err != nil {
+		return err
+	}
+	type ruleUpdate struct {
+		id  string
+		raw string
+	}
+	var updates []ruleUpdate
+	for rows.Next() {
+		var ruleID string
+		var rawJSON []byte
+		if err := rows.Scan(&ruleID, &rawJSON); err != nil {
+			rows.Close()
+			return err
+		}
+		var ids []string
+		_ = json.Unmarshal(rawJSON, &ids)
+		nextIDs, changed := rewriteSpeakerIDsOnMerge(ids, sourceID, targetID)
+		if !changed {
+			continue
+		}
+		encoded, _ := json.Marshal(nextIDs)
+		if len(encoded) == 0 || string(encoded) == "null" {
+			encoded = []byte("[]")
+		}
+		updates = append(updates, ruleUpdate{id: ruleID, raw: string(encoded)})
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, u := range updates {
+		if _, err := tx.Exec(ctx, `
+			UPDATE watchlist_rules
+			SET speaker_ids_json = $1::jsonb, updated_at_utc = NOW()
+			WHERE id = $2
+		`, u.raw, u.id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func cleanupWatchlistOnSpeakersDeleteTx(ctx context.Context, tx pgx.Tx, deletedIDs []string) error {
+	if len(deletedIDs) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE watchlist_hits
+		SET speaker_id = ''
+		WHERE speaker_id = ANY($1::text[])
+	`, deletedIDs); err != nil {
+		return err
+	}
+
+	drop := make(map[string]struct{}, len(deletedIDs))
+	for _, id := range deletedIDs {
+		drop[id] = struct{}{}
+	}
+	rows, err := tx.Query(ctx, `SELECT id, speaker_ids_json FROM watchlist_rules WHERE speaker_ids_json <> '[]'::jsonb`)
+	if err != nil {
+		return err
+	}
+	type ruleUpdate struct {
+		id  string
+		raw string
+	}
+	var updates []ruleUpdate
+	for rows.Next() {
+		var ruleID string
+		var rawJSON []byte
+		if err := rows.Scan(&ruleID, &rawJSON); err != nil {
+			rows.Close()
+			return err
+		}
+		var ids []string
+		_ = json.Unmarshal(rawJSON, &ids)
+		nextIDs, changed := removeSpeakerIDs(ids, drop)
+		if !changed {
+			continue
+		}
+		encoded, _ := json.Marshal(nextIDs)
+		if len(encoded) == 0 || string(encoded) == "null" {
+			encoded = []byte("[]")
+		}
+		updates = append(updates, ruleUpdate{id: ruleID, raw: string(encoded)})
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, u := range updates {
+		if _, err := tx.Exec(ctx, `
+			UPDATE watchlist_rules
+			SET speaker_ids_json = $1::jsonb, updated_at_utc = NOW()
+			WHERE id = $2
+		`, u.raw, u.id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (p *PostgresStore) DeleteSpeaker(ctx context.Context, id string) error {
-	tag, err := p.pool.Exec(ctx, `DELETE FROM speakers WHERE id = $1`, id)
+	id = strings.TrimSpace(id)
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	tag, err := tx.Exec(ctx, `DELETE FROM speakers WHERE id = $1`, id)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return nil
+	if err := cleanupWatchlistOnSpeakersDeleteTx(ctx, tx, []string{id}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (p *PostgresStore) DeleteSpeakers(ctx context.Context, ids []string) (int64, error) {
@@ -916,8 +1046,22 @@ func (p *PostgresStore) DeleteSpeakers(ctx context.Context, ids []string) (int64
 	if len(cleaned) == 0 {
 		return 0, nil
 	}
-	tag, err := p.pool.Exec(ctx, `DELETE FROM speakers WHERE id = ANY($1::text[])`, cleaned)
+	tx, err := p.pool.Begin(ctx)
 	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	tag, err := tx.Exec(ctx, `DELETE FROM speakers WHERE id = ANY($1::text[])`, cleaned)
+	if err != nil {
+		return 0, err
+	}
+	if tag.RowsAffected() > 0 {
+		if err := cleanupWatchlistOnSpeakersDeleteTx(ctx, tx, cleaned); err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return 0, err
 	}
 	return tag.RowsAffected(), nil
@@ -1128,32 +1272,55 @@ func normalizeDuplicateParams(minSimilarity float64, limit int) (float64, int) {
 	return minSimilarity, limit
 }
 
-func (p *PostgresStore) ReassignSegmentsSpeaker(ctx context.Context, segmentIDs []int64, speakerID string) error {
+func (p *PostgresStore) ReassignSegmentsSpeaker(ctx context.Context, segmentIDs []int64, speakerID string) ([]string, error) {
 	if len(segmentIDs) == 0 {
-		return nil
+		return nil, nil
 	}
 	speakerID = strings.TrimSpace(speakerID)
+	var (
+		rows pgx.Rows
+		err  error
+	)
 	if speakerID == "" {
-		_, err := p.pool.Exec(ctx, `
+		rows, err = p.pool.Query(ctx, `
 			UPDATE transcript_segments
 			SET speaker_id = NULL, speaker_confidence = 0
 			WHERE id = ANY($1::bigint[])
+			RETURNING chunk_id
 		`, segmentIDs)
-		return err
+	} else {
+		var exists bool
+		if err := p.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM speakers WHERE id = $1)`, speakerID).Scan(&exists); err != nil {
+			return nil, err
+		}
+		if !exists {
+			return nil, ErrNotFound
+		}
+		rows, err = p.pool.Query(ctx, `
+			UPDATE transcript_segments
+			SET speaker_id = $1, speaker_confidence = 1.0
+			WHERE id = ANY($2::bigint[])
+			RETURNING chunk_id
+		`, speakerID, segmentIDs)
 	}
-	var exists bool
-	if err := p.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM speakers WHERE id = $1)`, speakerID).Scan(&exists); err != nil {
-		return err
+	if err != nil {
+		return nil, err
 	}
-	if !exists {
-		return ErrNotFound
+	defer rows.Close()
+
+	seen := make(map[string]struct{})
+	var chunkIDs []string
+	for rows.Next() {
+		var cid string
+		if err := rows.Scan(&cid); err != nil {
+			return nil, err
+		}
+		if _, dup := seen[cid]; !dup && cid != "" {
+			seen[cid] = struct{}{}
+			chunkIDs = append(chunkIDs, cid)
+		}
 	}
-	_, err := p.pool.Exec(ctx, `
-		UPDATE transcript_segments
-		SET speaker_id = $1, speaker_confidence = 1.0
-		WHERE id = ANY($2::bigint[])
-	`, speakerID, segmentIDs)
-	return err
+	return chunkIDs, rows.Err()
 }
 
 func (p *PostgresStore) SpeakerStats(ctx context.Context) (SpeakerStats, error) {

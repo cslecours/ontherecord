@@ -277,6 +277,53 @@ func normalizeMatchKind(raw string) string {
 	}
 }
 
+func rewriteSpeakerIDsOnMerge(ids []string, sourceID, targetID string) ([]string, bool) {
+	if len(ids) == 0 {
+		return []string{}, false
+	}
+	changed := false
+	replaced := make([]string, 0, len(ids))
+	for _, id := range ids {
+		trimmed := strings.TrimSpace(id)
+		if trimmed == sourceID {
+			replaced = append(replaced, targetID)
+			changed = true
+		} else if trimmed != "" {
+			replaced = append(replaced, trimmed)
+		}
+	}
+	if !changed {
+		return ids, false
+	}
+	cleaned := cleanSpeakerIDs(replaced)
+	if cleaned == nil {
+		cleaned = []string{}
+	}
+	return cleaned, true
+}
+
+func removeSpeakerIDs(ids []string, drop map[string]struct{}) ([]string, bool) {
+	if len(ids) == 0 || len(drop) == 0 {
+		return ids, false
+	}
+	changed := false
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		trimmed := strings.TrimSpace(id)
+		if _, rm := drop[trimmed]; rm {
+			changed = true
+			continue
+		}
+		if trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	if !changed {
+		return ids, false
+	}
+	return out, true
+}
+
 func slugifyRuleID(raw string) string {
 	s := foldAccentsLower(strings.TrimSpace(raw))
 	var b strings.Builder

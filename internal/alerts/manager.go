@@ -104,7 +104,12 @@ func (m *Manager) NotifyWatchlistHits(
 		cooldown = 30 * time.Minute
 	}
 
-	key := "watchlist:" + rule.ID + ":" + stationID
+	matchKind := strings.ToLower(strings.TrimSpace(hits[0].MatchKind))
+	if matchKind != "speaker" && matchKind != "semantic" {
+		matchKind = "term"
+	}
+
+	key := "watchlist:" + rule.ID + ":" + stationID + ":" + matchKind
 	existing, found, err := m.store.GetAlertState(ctx, key)
 	if err != nil {
 		m.log.Error("failed to read watchlist alert state", "key", key, "err", err)
@@ -120,8 +125,16 @@ func (m *Manager) NotifyWatchlistHits(
 	}
 	subject := fmt.Sprintf("[ontherecord] Watchlist match: %s on %s", rule.Name, stationName)
 
+	unit := "segment(s)"
+	switch matchKind {
+	case "speaker":
+		unit = "appearance(s)"
+	case "semantic":
+		unit = "passage(s)"
+	}
+
 	var body strings.Builder
-	fmt.Fprintf(&body, "Watchlist rule %q matched %d segment(s) on %s (%s).\n\n", rule.Name, len(hits), stationName, stationID)
+	fmt.Fprintf(&body, "Watchlist rule %q matched %d %s on %s (%s).\n\n", rule.Name, len(hits), unit, stationName, stationID)
 	base := strings.TrimRight(strings.TrimSpace(publicURL), "/")
 	for i, h := range hits {
 		if i >= 5 {

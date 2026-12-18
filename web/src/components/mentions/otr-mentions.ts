@@ -8,6 +8,7 @@ import {
   fetchSettings,
   fetchStatus,
   fetchStories,
+  fetchWatchlistHits,
   type MentionsResponse,
   reindexMentions,
   type StationView,
@@ -51,8 +52,10 @@ export class OtrMentions extends OtrElement {
   private hitKindFilter: '' | 'term' | 'speaker' | 'semantic' = '';
   private storyMinStations: 1 | 2 = 2;
   private data: MentionsResponse | null = null;
+  private filteredHits: WatchlistHit[] | null = null;
   private storiesData: StoriesResponse | null = null;
   private loading = false;
+  private loadingHits = false;
   private loadingStories = false;
   private reindexing = false;
   private watchlistRuleCount: number | null = null;
@@ -233,7 +236,14 @@ export class OtrMentions extends OtrElement {
       for (const b of this.root.querySelectorAll<HTMLButtonElement>('[data-hit-kind]')) {
         b.classList.toggle('active', (b.dataset.hitKind || '') === this.hitKindFilter);
       }
-      this.renderHits();
+      if (!this.hitKindFilter) {
+        this.nextRequestSignal('hits');
+        this.filteredHits = null;
+        this.loadingHits = false;
+        this.renderHits();
+      } else {
+        void this.loadFilteredHits();
+      }
     });
 
     this.$('#story-scope-group').addEventListener('click', (e) => {
@@ -400,6 +410,11 @@ export class OtrMentions extends OtrElement {
         this.date = res.date;
         this.dateInput.value = res.date;
       }
+      if (this.hitKindFilter) {
+        void this.loadFilteredHits();
+      } else {
+        this.filteredHits = null;
+      }
       this.setFeedback('');
     } catch (err) {
       if (signal.aborted || isAbortError(err)) return;
@@ -408,6 +423,41 @@ export class OtrMentions extends OtrElement {
       if (!signal.aborted) {
         this.loading = false;
         this.renderAll();
+      }
+    }
+  }
+
+  private async loadFilteredHits(): Promise<void> {
+    if (!this.hitKindFilter) {
+      this.filteredHits = null;
+      this.loadingHits = false;
+      this.renderHits();
+      return;
+    }
+    const signal = this.nextRequestSignal('hits');
+    this.loadingHits = true;
+    this.renderHits();
+
+    try {
+      const res = await fetchWatchlistHits(
+        {
+          date: this.date || this.data?.date || undefined,
+          days: this.days,
+          station: this.stationFilter || undefined,
+          kind: this.hitKindFilter,
+          limit: 100,
+        },
+        signal,
+      );
+      if (signal.aborted) return;
+      this.filteredHits = res.hits || [];
+    } catch (err) {
+      if (signal.aborted || isAbortError(err)) return;
+      this.setFeedback(`Failed to load watchlist hits: ${(err as Error).message}`, true);
+    } finally {
+      if (!signal.aborted) {
+        this.loadingHits = false;
+        this.renderHits();
       }
     }
   }
@@ -633,19 +683,20 @@ export class OtrMentions extends OtrElement {
   private renderHits(): void {
     const allHits: WatchlistHit[] = this.data?.watchlist_hits || [];
     const hits = this.hitKindFilter
-      ? allHits.filter((h) => (h.match_kind || 'term') === this.hitKindFilter)
+      ? (this.filteredHits ??
+        allHits.filter((h) => (h.match_kind || 'term') === this.hitKindFilter))
       : allHits;
     this.hitsCountEl.textContent =
       this.hitKindFilter && hits.length !== allHits.length
         ? `${hits.length} / ${allHits.length}`
         : String(hits.length);
 
-    if (this.loading && !this.data) {
+    if ((this.loading && !this.data) || (this.loadingHits && this.filteredHits === null)) {
       this.renderLit(html`<div class="meta">Loading watchlist hits…</div>`, this.hitsEl);
       return;
     }
 
-    if (allHits.length === 0) {
+    if (!this.hitKindFilter && allHits.length === 0) {
       this.renderLit(
         this.watchlistRuleCount === 0
           ? html`
@@ -669,8 +720,16 @@ export class OtrMentions extends OtrElement {
     }
 
     if (hits.length === 0) {
+      const kindLabel =
+        this.hitKindFilter === 'term'
+          ? 'keyword'
+          : this.hitKindFilter === 'speaker'
+            ? 'voice'
+            : this.hitKindFilter === 'semantic'
+              ? 'semantic'
+              : '';
       this.renderLit(
-        html`<div class="empty-inline"><span>No ${this.hitKindFilter} watchlist hits in this window.</span></div>`,
+        html`<div class="empty-inline"><span>No ${kindLabel} watchlist hits in this window.</span></div>`,
         this.hitsEl,
       );
       return;
@@ -696,7 +755,9 @@ export class OtrMentions extends OtrElement {
               >${iconMic} Voice: ${h.matched_term}${scorePct > 0 ? ` · ${scorePct}%` : ''}</a>`
             : html`<span class="badge voice-pill">${iconMic} Voice: ${h.matched_term}</span>`;
         } else if (kind === 'semantic') {
-          kindBadge = html`<span class="badge green" title=${`Concept: ${h.matched_term}`}>Semantic${scorePct > 0 ? ` ${scorePct}%` : ''}</span>`;
+          const concept = (h.matched_term || '').trim();
+          const conceptShort = concept.length > 42 ? `${concept.slice(0, 41)}…` : concept;
+          kindBadge = html`<span class="badge green" title=${concept ? `Concept: ${concept}` : 'Semantic concept match'}>Semantic${scorePct > 0 ? ` ${scorePct}%` : ''}${conceptShort ? ` · ${conceptShort}` : ''}</span>`;
         }
 
         return html`
