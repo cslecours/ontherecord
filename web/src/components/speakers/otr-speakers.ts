@@ -1,22 +1,15 @@
 import { html } from 'lit-html';
-import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import {
-  bulkDeleteSpeakers,
-  deleteSpeaker,
   fetchSpeakerDetail,
   fetchSpeakerDuplicates,
   fetchSpeakerStats,
   fetchSpeakers,
   fetchStatus,
-  mergeSpeaker,
   type Speaker,
   type SpeakerDetail,
-  type SpeakerDuplicatePair,
   type SpeakerStats,
   type StationShowRef,
   type StationView,
-  type TranscriptEntity,
-  type TranscriptSegment,
   triggerSpeakerBackfill,
   updateSpeaker,
 } from '../../api';
@@ -27,7 +20,6 @@ import {
   iconChevronLeft,
   iconChevronRight,
   iconChevronUp,
-  iconClose,
   iconEdit,
   iconMerge,
   iconMic,
@@ -42,23 +34,22 @@ import { isAbortError } from '../../lib/http';
 import { queryCache, queryKeys } from '../../lib/query';
 import { playerController } from '../../player-controller';
 import { createSheet, sharedStyles } from '../../shared-styles';
-import { highlightText } from '../../transcript-layout';
 import speakersCSS from './otr-speakers.css?inline';
+import { SpeakerAudioController } from './speaker-audio';
+import { ENTITY_LINK_DISABLED, renderSpeakerDetailView } from './speaker-detail-view';
 import {
   buildSpeakersQuery,
   diarizationProgressPct,
   type NamedFilter,
   parseSpeakersQuery,
-  pickOrderedSamples,
   type SortMode,
-  segmentDurationSec,
   speakerAvatarTone,
   speakerInitials,
 } from './speaker-helpers';
+import { SpeakerModalController } from './speaker-modals';
 
 const speakersSheet = createSheet(speakersCSS);
 const PAGE_SIZE = 50;
-const ENTITY_LINK_DISABLED = '-';
 
 export class OtrSpeakers extends OtrElement {
   private stations: StationView[] = [];
@@ -91,7 +82,6 @@ export class OtrSpeakers extends OtrElement {
   private loadingDetailIds = new Set<string>();
   private expandedIds = new Set<string>();
   private selectedIds = new Set<string>();
-  private sampleIndexBySpeaker = new Map<string, number>();
 
   private editingSpeakerId: string | null = null;
   private editingNameDraft = '';
@@ -99,12 +89,23 @@ export class OtrSpeakers extends OtrElement {
   private notesSavingId: string | null = null;
   private linkSavingId: string | null = null;
 
-  private playingSpeakerId: string | null = null;
-  private loadingSampleId: string | null = null;
-  private rerenderModal: (() => void) | null = null;
+  private readonly audio: SpeakerAudioController;
+  private modals!: SpeakerModalController;
 
   constructor() {
     super([sharedStyles, speakersSheet]);
+    this.audio = new SpeakerAudioController({
+      getTimezone: () => this.timezone,
+      getCachedDetail: (id) => this.getCachedDetail(id),
+      ensureSpeakerDetail: (id) => this.ensureSpeakerDetail(id),
+      onChange: () => {
+        this.renderSpeakers();
+        this.modals?.rerender();
+      },
+      onError: (msg) => {
+        this.errMsg = msg;
+      },
+    });
   }
 
   protected renderShell(): void {
@@ -114,6 +115,22 @@ export class OtrSpeakers extends OtrElement {
     `);
     this.bodyEl = this.$('#speakers-body');
     this.modalEl = this.$<HTMLDialogElement>('#spk-modal');
+    this.modals = new SpeakerModalController(this.modalEl, this.audio, {
+      getSignal: () => this.signal,
+      getCachedDetail: (id) => this.getCachedDetail(id),
+      ensureSpeakerDetail: (id) => this.ensureSpeakerDetail(id),
+      onSpeakersRemoved: (ids) => this.handleSpeakersRemoved(ids),
+      onSelectionCleared: () => {
+        this.selectedIds.clear();
+      },
+      onDuplicateCountChange: (count) => {
+        this.duplicateCount = count;
+      },
+      onInfo: (msg) => {
+        this.infoMsg = msg;
+      },
+      onReload: () => this.loadAll(),
+    });
   }
 
   protected bindEvents(): void {
@@ -127,22 +144,10 @@ export class OtrSpeakers extends OtrElement {
         this.searchTimer = null;
       }
       this.stopStatsPolling();
+      this.modals?.dispose();
     });
 
-    playerController.on(
-      'playback',
-      (snap) => {
-        if (!snap.playing && this.playingSpeakerId && !this.loadingSampleId) {
-          this.playingSpeakerId = null;
-          this.renderSpeakers();
-          this.rerenderModal?.();
-        } else if (snap.playing && this.playingSpeakerId) {
-          this.renderSpeakers();
-          this.rerenderModal?.();
-        }
-      },
-      this.signal,
-    );
+    this.audio.connect(this.signal);
     this.applyQueryFromURL();
     void this.init();
   }
@@ -150,6 +155,21 @@ export class OtrSpeakers extends OtrElement {
   public syncRoute(): void {
     this.applyQueryFromURL();
     void this.loadAll();
+  }
+
+  private handleSpeakersRemoved(ids: string[]): void {
+    let focusCleared = false;
+    for (const id of ids) {
+      this.selectedIds.delete(id);
+      this.expandedIds.delete(id);
+      if (this.focusId === id) {
+        this.clearFocus();
+        focusCleared = true;
+      }
+    }
+    if (focusCleared) {
+      this.pushFilterURL();
+    }
   }
 
   private applyQueryFromURL(): void {
@@ -413,113 +433,6 @@ export class OtrSpeakers extends OtrElement {
     }
   }
 
-  private orderedSamplesFor(speakerId: string): TranscriptSegment[] {
-    const detail = this.getCachedDetail(speakerId);
-    if (!detail) return [];
-    return pickOrderedSamples(detail.recent_segments);
-  }
-
-  private activeSampleFor(speakerId: string): {
-    seg: TranscriptSegment | null;
-    index: number;
-    total: number;
-  } {
-    const samples = this.orderedSamplesFor(speakerId);
-    if (samples.length === 0) return { seg: null, index: 0, total: 0 };
-    const idx = (this.sampleIndexBySpeaker.get(speakerId) ?? 0) % samples.length;
-    return { seg: samples[idx], index: idx, total: samples.length };
-  }
-
-  private sampleQuoteFor(speakerId: string): string {
-    const { seg } = this.activeSampleFor(speakerId);
-    if (!seg?.text) return '';
-    const txt = seg.text.trim();
-    return txt.length > 140 ? `${txt.slice(0, 140)}…` : txt;
-  }
-
-  private async toggleSpeakerSample(speakerId: string, stepDelta = 0): Promise<void> {
-    if (!speakerId) return;
-    if (
-      stepDelta === 0 &&
-      this.playingSpeakerId === speakerId &&
-      playerController.getSnapshot().playing
-    ) {
-      playerController.togglePlay();
-      this.playingSpeakerId = null;
-      this.renderSpeakers();
-      this.rerenderModal?.();
-      return;
-    }
-
-    playerController.unlockAudio();
-
-    this.loadingSampleId = speakerId;
-    this.playingSpeakerId = speakerId;
-    this.renderSpeakers();
-    this.rerenderModal?.();
-    try {
-      const detail = await this.ensureSpeakerDetail(speakerId);
-      const samples = detail ? pickOrderedSamples(detail.recent_segments) : [];
-      if (samples.length === 0) {
-        this.playingSpeakerId = null;
-        this.errMsg = 'No audio segment available for this speaker.';
-        return;
-      }
-      const cur = this.sampleIndexBySpeaker.get(speakerId) ?? 0;
-      const nextIdx = (cur + stepDelta + samples.length) % samples.length;
-      this.sampleIndexBySpeaker.set(speakerId, nextIdx);
-      await this.playSegmentInternal(samples[nextIdx]);
-    } catch (err) {
-      this.playingSpeakerId = null;
-      this.errMsg = err instanceof Error ? err.message : 'Could not play voice sample';
-    } finally {
-      this.loadingSampleId = null;
-      this.renderSpeakers();
-      this.rerenderModal?.();
-    }
-  }
-
-  private async playSpecificSegment(speakerId: string, seg: TranscriptSegment): Promise<void> {
-    playerController.unlockAudio();
-    this.loadingSampleId = speakerId;
-    this.playingSpeakerId = speakerId;
-    const samples = this.orderedSamplesFor(speakerId);
-    const idx = samples.findIndex((s) => s.id === seg.id);
-    if (idx >= 0) this.sampleIndexBySpeaker.set(speakerId, idx);
-    this.renderSpeakers();
-    try {
-      await this.playSegmentInternal(seg);
-    } catch (err) {
-      this.playingSpeakerId = null;
-      this.errMsg = err instanceof Error ? err.message : 'Could not play voice sample';
-    } finally {
-      this.loadingSampleId = null;
-      this.renderSpeakers();
-    }
-  }
-
-  private async playSegmentInternal(sample: TranscriptSegment): Promise<void> {
-    const startMs = Date.parse(sample.started_at_utc);
-    const dateStr = formatDateISO(startMs, this.timezone);
-    const params = new URLSearchParams({
-      station: sample.station_id,
-      date: dateStr,
-      at: new Date(Math.max(0, startMs - 300)).toISOString(),
-    });
-    await playerController.openFromRouteSearch(params.toString());
-  }
-
-  private listenUrlForSegment(seg: TranscriptSegment): string {
-    const startMs = Date.parse(seg.started_at_utc);
-    const dateStr = formatDateISO(startMs, this.timezone);
-    const params = new URLSearchParams({
-      station: seg.station_id,
-      date: dateStr,
-      at: new Date(Math.max(0, startMs - 300)).toISOString(),
-    });
-    return `/listen?${params.toString()}`;
-  }
-
   private startInlineRename(sp: Speaker): void {
     this.editingSpeakerId = sp.id;
     this.editingNameDraft = sp.display_name || '';
@@ -635,32 +548,6 @@ export class OtrSpeakers extends OtrElement {
     }
   }
 
-  private playMentionOccurrence(occ: TranscriptEntity): void {
-    const startMs = Date.parse(occ.started_at_utc);
-    if (!Number.isFinite(startMs)) return;
-    const jumpMs = Math.max(0, startMs - 3_000);
-    const dateStr = formatDateISO(jumpMs, this.timezone);
-    const params = new URLSearchParams({
-      station: occ.station_id,
-      date: dateStr,
-      at: new Date(jumpMs).toISOString(),
-    });
-    playerController.unlockAudio();
-    void playerController.openFromRouteSearch(params.toString());
-  }
-
-  private listenUrlForMention(occ: TranscriptEntity): string {
-    const startMs = Date.parse(occ.started_at_utc);
-    const jumpMs = Math.max(0, startMs - 3_000);
-    const dateStr = formatDateISO(jumpMs, this.timezone);
-    const params = new URLSearchParams({
-      station: occ.station_id,
-      date: dateStr,
-      at: new Date(jumpMs).toISOString(),
-    });
-    return `/listen?${params.toString()}`;
-  }
-
   private toggleExpand(sp: Speaker): void {
     if (this.expandedIds.has(sp.id)) {
       this.expandedIds.delete(sp.id);
@@ -678,1105 +565,31 @@ export class OtrSpeakers extends OtrElement {
     });
   }
 
-  private closeModal(): void {
-    this.rerenderModal = null;
-    if (this.modalEl.open) this.modalEl.close();
-  }
-
-  private renderSampleControls(speakerId: string, label: string) {
-    const isPlaying = this.playingSpeakerId === speakerId && playerController.getSnapshot().playing;
-    const isLoading = this.loadingSampleId === speakerId;
-    const { index, total } = this.activeSampleFor(speakerId);
-    return html`
-      <div class="group">
-        <button
-          type="button"
-          class=${`btn sm ${isPlaying ? 'primary' : ''}`}
-          ?disabled=${isLoading || !speakerId}
-          title=${isPlaying ? `Pause ${label}` : `Listen to voice sample of ${label}`}
-          @click=${() => void this.toggleSpeakerSample(speakerId, 0)}
-        >
-          ${isPlaying ? iconPause : iconPlay}
-          ${isLoading ? 'Loading…' : isPlaying ? 'Pause' : 'Listen'}
-        </button>
-        ${
-          total > 1
-            ? html`
-                <button
-                  type="button"
-                  class="btn sm"
-                  ?disabled=${isLoading}
-                  title="Play another voice sample"
-                  @click=${() => void this.toggleSpeakerSample(speakerId, 1)}
-                >
-                  Next (${index + 1}/${total})
-                </button>
-              `
-            : null
-        }
-      </div>
-    `;
-  }
-
-  private async openMergeModal(sp: Speaker, preselectedOther?: Speaker): Promise<void> {
-    let detail: SpeakerDetail | null = this.getCachedDetail(sp.id) ?? null;
-    let modalErr = '';
-    let selectedOther: Speaker | null = preselectedOther ?? null;
-    let keepMainForManual = selectedOther
-      ? Boolean(sp.display_name) || !selectedOther.display_name
-      : true;
-    let pickerQuery = '';
-    let pickerResults: Speaker[] = [];
-    let pickerLoading = false;
-    let pickerTimer: number | null = null;
-    let mergeBusy = false;
-
-    if (!detail) {
-      this.renderLit(
-        html`<h3>Merge ${sp.label}</h3><p class="meta">Loading similar voices…</p>`,
-        this.modalEl,
-      );
-      if (!this.modalEl.open) this.modalEl.showModal();
-      detail = await this.ensureSpeakerDetail(sp.id);
-    } else if (!this.modalEl.open) {
-      this.modalEl.showModal();
-    }
-
-    const searchCandidates = async (q: string) => {
-      pickerLoading = true;
-      renderModal();
-      try {
-        const searchParams = {
-          q: q.trim() || undefined,
-          sort: (q.trim() ? 'name' : 'speech') as 'name' | 'speech',
-          limit: 20,
-        };
-        const res = await queryCache.fetch(
-          queryKeys.speakersList(searchParams),
-          (s) => fetchSpeakers(searchParams, s),
-          { signal: this.signal, staleTimeMs: 15_000 },
-        );
-        pickerResults = (res.speakers || []).filter((o) => o.id !== sp.id);
-      } catch {
-        pickerResults = [];
-      } finally {
-        pickerLoading = false;
-        this.rerenderModal?.();
-      }
-    };
-
-    const doMerge = async (sourceId: string, targetId: string, keptLabel: string) => {
-      if (!sourceId || !targetId || sourceId === targetId || mergeBusy) return;
-      mergeBusy = true;
-      modalErr = '';
-      renderModal();
-      try {
-        await mergeSpeaker(sourceId, targetId);
-        playerController.syncSpeakerMerge(sourceId, targetId, keptLabel);
-        queryCache.invalidate(queryKeys.speakers);
-        this.selectedIds.delete(sourceId);
-        this.expandedIds.delete(sourceId);
-        if (this.focusId === sourceId) {
-          this.clearFocus();
-          this.pushFilterURL();
-        }
-        this.closeModal();
-        this.infoMsg = `Merged into ${keptLabel}.`;
-        await this.loadAll();
-      } catch (err) {
-        modalErr = err instanceof Error ? err.message : 'Merge failed';
-        mergeBusy = false;
-        renderModal();
-      }
-    };
-
-    const renderModal = () => {
-      const mainQuote = this.sampleQuoteFor(sp.id);
-      const selectedQuote = selectedOther ? this.sampleQuoteFor(selectedOther.id) : '';
-      const absorbedNotes = selectedOther && (keepMainForManual ? selectedOther.notes : sp.notes);
-
-      const onPickerInput = (e: Event) => {
-        pickerQuery = (e.target as HTMLInputElement).value;
-        if (pickerTimer != null) window.clearTimeout(pickerTimer);
-        pickerTimer = window.setTimeout(() => {
-          pickerTimer = null;
-          void searchCandidates(pickerQuery);
-        }, 200);
-      };
-
-      const onSubmitManual = (e: Event) => {
-        e.preventDefault();
-        if (!selectedOther) return;
-        if (keepMainForManual) {
-          void doMerge(selectedOther.id, sp.id, sp.label);
-        } else {
-          void doMerge(sp.id, selectedOther.id, selectedOther.label);
-        }
-      };
-
-      this.renderLit(
-        html`
-          <div class="spk-modal-head">
-            <h3>Merge speakers</h3>
-            <button type="button" class="spk-icon-btn" aria-label="Close" @click=${() => this.closeModal()}>
-              ${iconClose}
-            </button>
-          </div>
-          <p class="meta">
-            Compare voices and choose <strong>which speaker profile to keep</strong>. Segments,
-            voiceprints, and notes from the absorbed profile are preserved in the kept profile.
-          </p>
-
-          <div class="spk-main-sample">
-            <div class="spk-main-sample-info">
-              <span class="spk-similar-lbl">Selected speaker</span>
-              <strong>${sp.label}</strong>
-              <span class="meta">
-                ${formatHumanDuration(Math.round(sp.total_speech_sec))} airtime ·
-                ${sp.chunk_count || sp.sample_count} chunk${(sp.chunk_count || sp.sample_count) === 1 ? '' : 's'}
-              </span>
-              ${sp.notes ? html`<span class="meta">Notes: ${sp.notes}</span>` : null}
-              ${
-                mainQuote
-                  ? html`<span class="spk-sample-quote"><strong>Listen for:</strong> “${mainQuote}”</span>`
-                  : html`<span class="spk-sample-quote">No transcript sample available</span>`
-              }
-            </div>
-            ${this.renderSampleControls(sp.id, sp.label)}
-          </div>
-
-          ${
-            detail && detail.similar.length > 0
-              ? html`
-                  <div class="spk-similar-list">
-                    <span class="spk-similar-lbl">Closest voice matches</span>
-                    ${detail.similar.map((sim) => {
-                      const candQuote = this.sampleQuoteFor(sim.speaker.id);
-                      const preferKeepMain = Boolean(sp.display_name) || !sim.speaker.display_name;
-                      return html`
-                        <div class="spk-similar-card">
-                          <div class="spk-similar-row">
-                            <div class="spk-similar-meta">
-                              <strong>${sim.speaker.label}</strong>
-                              <span class="meta">
-                                ${Math.round(sim.similarity * 100)}% voice similarity ·
-                                ${formatHumanDuration(Math.round(sim.speaker.total_speech_sec))} airtime
-                              </span>
-                            </div>
-                            ${this.renderSampleControls(sim.speaker.id, sim.speaker.label)}
-                          </div>
-                          ${
-                            candQuote
-                              ? html`<div class="spk-sample-quote"><strong>Listen for:</strong> “${candQuote}”</div>`
-                              : html`<div class="spk-sample-quote">Loading sample text…</div>`
-                          }
-                          <div class="spk-merge-dir-row">
-                            <button
-                              type="button"
-                              class=${`btn sm ${preferKeepMain ? 'primary' : ''}`}
-                              ?disabled=${mergeBusy}
-                              @click=${() => void doMerge(sim.speaker.id, sp.id, sp.label)}
-                              title=${`Absorb ${sim.speaker.label} into ${sp.label}`}
-                            >
-                              Keep ${sp.label}
-                            </button>
-                            <button
-                              type="button"
-                              class=${`btn sm ${!preferKeepMain ? 'primary' : ''}`}
-                              ?disabled=${mergeBusy}
-                              @click=${() => void doMerge(sp.id, sim.speaker.id, sim.speaker.label)}
-                              title=${`Absorb ${sp.label} into ${sim.speaker.label}`}
-                            >
-                              Keep ${sim.speaker.label}
-                            </button>
-                          </div>
-                        </div>
-                      `;
-                    })}
-                  </div>
-                `
-              : null
-          }
-
-          <form @submit=${onSubmitManual}>
-            <div class="spk-field">
-              <label for="merge-search">Or search any speaker in the catalog</label>
-              <input
-                id="merge-search"
-                type="search"
-                placeholder="Search by name or Speaker #…"
-                .value=${pickerQuery}
-                @input=${onPickerInput}
-                autocomplete="off"
-              />
-              <div class="spk-picker-results" role="listbox" aria-label="Speaker search results">
-                ${
-                  pickerLoading
-                    ? html`<span class="meta" style="padding:var(--space-1);">Searching…</span>`
-                    : pickerResults.length === 0
-                      ? html`<span class="meta" style="padding:var(--space-1);">No matching speakers.</span>`
-                      : pickerResults.map(
-                          (cand) => html`
-                            <button
-                              type="button"
-                              role="option"
-                              aria-selected=${selectedOther?.id === cand.id}
-                              class=${`spk-picker-item ${selectedOther?.id === cand.id ? 'selected' : ''}`}
-                              @click=${() => {
-                                selectedOther = cand;
-                                keepMainForManual = Boolean(sp.display_name) || !cand.display_name;
-                                renderModal();
-                                if (!this.getCachedDetail(cand.id)) {
-                                  void this.ensureSpeakerDetail(cand.id).then(() => {
-                                    this.rerenderModal?.();
-                                  });
-                                }
-                              }}
-                            >
-                              <span>
-                                <strong>${cand.label}</strong>
-                                ${cand.notes ? html` <span class="meta">— ${cand.notes}</span>` : null}
-                              </span>
-                              <span class="meta">
-                                ${formatHumanDuration(Math.round(cand.total_speech_sec))}
-                              </span>
-                            </button>
-                          `,
-                        )
-                }
-              </div>
-
-              ${
-                selectedOther
-                  ? html`
-                      <div class="spk-similar-card" style="margin-top:var(--space-2);">
-                        <div class="spk-similar-row">
-                          <div class="spk-similar-meta">
-                            <strong>${selectedOther.label}</strong>
-                            <span class="meta">
-                              ${formatHumanDuration(Math.round(selectedOther.total_speech_sec))} airtime ·
-                              ${selectedOther.chunk_count || selectedOther.sample_count} chunk${(selectedOther.chunk_count || selectedOther.sample_count) === 1 ? '' : 's'}
-                            </span>
-                          </div>
-                          ${this.renderSampleControls(selectedOther.id, selectedOther.label)}
-                        </div>
-                        <div class="spk-sample-quote">
-                          ${
-                            selectedQuote
-                              ? html`<strong>Listen for:</strong> “${selectedQuote}”`
-                              : 'Loading sample text…'
-                          }
-                        </div>
-                        ${
-                          absorbedNotes
-                            ? html`<div class="meta">Notes from the absorbed speaker will be preserved.</div>`
-                            : null
-                        }
-                        <div class="spk-dir-picker" role="group" aria-label="Choose speaker to keep">
-                          <button
-                            type="button"
-                            class=${`preset-btn ${keepMainForManual ? 'active' : ''}`}
-                            @click=${() => {
-                              keepMainForManual = true;
-                              renderModal();
-                            }}
-                          >
-                            Keep ${sp.label}
-                          </button>
-                          <button
-                            type="button"
-                            class=${`preset-btn ${!keepMainForManual ? 'active' : ''}`}
-                            @click=${() => {
-                              keepMainForManual = false;
-                              renderModal();
-                            }}
-                          >
-                            Keep ${selectedOther.label}
-                          </button>
-                        </div>
-                      </div>
-                    `
-                  : null
-              }
-            </div>
-            ${modalErr ? html`<div class="err" role="alert">${modalErr}</div>` : null}
-            <div class="spk-modal-actions">
-              <button type="button" class="btn sm" @click=${() => this.closeModal()}>Cancel</button>
-              <button type="submit" class="btn sm primary" ?disabled=${!selectedOther || mergeBusy}>
-                ${
-                  mergeBusy
-                    ? 'Merging…'
-                    : selectedOther
-                      ? `Merge & keep ${keepMainForManual ? sp.label : selectedOther.label}`
-                      : 'Merge'
-                }
-              </button>
-            </div>
-          </form>
-        `,
-        this.modalEl,
-      );
-    };
-
-    this.rerenderModal = renderModal;
-    this.modalEl.addEventListener(
-      'close',
-      () => {
-        if (pickerTimer != null) window.clearTimeout(pickerTimer);
-        this.rerenderModal = null;
-      },
-      { once: true },
-    );
-    renderModal();
-    void searchCandidates('');
-
-    if (selectedOther && !this.getCachedDetail(selectedOther.id)) {
-      void this.ensureSpeakerDetail(selectedOther.id).then(() => this.rerenderModal?.());
-    }
-    if (detail && detail.similar.length > 0) {
-      void Promise.all(detail.similar.map((s) => this.ensureSpeakerDetail(s.speaker.id))).then(() =>
-        this.rerenderModal?.(),
-      );
-    }
-  }
-
-  private async openDuplicatesModal(): Promise<void> {
-    let minSimilarity = 0.65;
-    let pairs: SpeakerDuplicatePair[] = [];
-    let skippedKeys = new Set<string>();
-    let loading = true;
-    let busyKey = '';
-    let modalErr = '';
-    let changed = false;
-
-    const pairKey = (p: SpeakerDuplicatePair) => `${p.speaker_a.id}:${p.speaker_b.id}`;
-
-    const preloadPairDetails = () => {
-      const preloadIds = new Set<string>();
-      for (const p of pairs.slice(0, 6)) {
-        preloadIds.add(p.speaker_a.id);
-        preloadIds.add(p.speaker_b.id);
-      }
-      void Promise.all([...preloadIds].map((id) => this.ensureSpeakerDetail(id))).then(() =>
-        this.rerenderModal?.(),
-      );
-    };
-
-    const loadPairs = async () => {
-      loading = true;
-      modalErr = '';
-      renderModal();
-      try {
-        const dupParams = { min_similarity: minSimilarity, limit: 25 };
-        const res = await queryCache.fetch(
-          queryKeys.speakerDuplicates(dupParams),
-          (s) => fetchSpeakerDuplicates(dupParams, s),
-          { signal: this.signal, staleTimeMs: 30_000 },
-        );
-        pairs = res.pairs || [];
-        this.duplicateCount = pairs.length;
-        // Preload details for first 6 pairs so quotes render quickly.
-        preloadPairDetails();
-      } catch (err) {
-        modalErr = err instanceof Error ? err.message : 'Failed to load duplicate speakers';
-      } finally {
-        loading = false;
-        this.rerenderModal?.();
-      }
-    };
-
-    const mergePair = async (p: SpeakerDuplicatePair, source: Speaker, target: Speaker) => {
-      busyKey = pairKey(p);
-      modalErr = '';
-      renderModal();
-      try {
-        await mergeSpeaker(source.id, target.id);
-        playerController.syncSpeakerMerge(source.id, target.id, target.label);
-        queryCache.invalidate(queryKeys.speakers);
-        if (this.focusId === source.id) {
-          this.clearFocus();
-          this.pushFilterURL();
-        }
-        pairs = pairs.filter(
-          (item) => item.speaker_a.id !== source.id && item.speaker_b.id !== source.id,
-        );
-        this.duplicateCount = pairs.length;
-        changed = true;
-        this.infoMsg = `Merged ${source.label} into ${target.label}.`;
-        preloadPairDetails();
-      } catch (err) {
-        modalErr = err instanceof Error ? err.message : 'Merge failed';
-      } finally {
-        busyKey = '';
-        this.rerenderModal?.();
-      }
-    };
-
-    const renderModal = () => {
-      const visible = pairs.filter((p) => !skippedKeys.has(pairKey(p)));
-      this.renderLit(
-        html`
-          <div class="spk-modal-head">
-            <h3>Review possible duplicates</h3>
-            <button type="button" class="spk-icon-btn" aria-label="Close" @click=${() => this.closeModal()}>
-              ${iconClose}
-            </button>
-          </div>
-          <p class="meta">
-            Speaker pairs with similar voiceprints. Listen to both voices and keep one profile, or
-            skip pairs that are distinct people.
-          </p>
-
-          <div class="spk-dup-toolbar">
-            <div class="preset-group" role="group" aria-label="Minimum voice similarity">
-              ${([0.65, 0.75, 0.85] as const).map(
-                (thr) => html`
-                  <button
-                    type="button"
-                    class=${`preset-btn ${minSimilarity === thr ? 'active' : ''}`}
-                    @click=${() => {
-                      minSimilarity = thr;
-                      skippedKeys = new Set();
-                      void loadPairs();
-                    }}
-                  >
-                    ${Math.round(thr * 100)}%+
-                  </button>
-                `,
-              )}
-            </div>
-            <span class="meta">${visible.length} pair${visible.length === 1 ? '' : 's'}</span>
-          </div>
-
-          ${modalErr ? html`<div class="err" role="alert">${modalErr}</div>` : null}
-
-          ${
-            loading
-              ? html`<p class="meta">Scanning voiceprints…</p>`
-              : visible.length === 0
-                ? html`<div class="empty-state">No duplicate pairs above ${Math.round(minSimilarity * 100)}% similarity.</div>`
-                : html`
-                    <div class="spk-similar-list">
-                      ${visible.map((p) => {
-                        const key = pairKey(p);
-                        const isBusy = busyKey === key;
-                        const quoteA = this.sampleQuoteFor(p.speaker_a.id);
-                        const quoteB = this.sampleQuoteFor(p.speaker_b.id);
-                        const preferA =
-                          Boolean(p.speaker_a.display_name) ||
-                          (!p.speaker_b.display_name &&
-                            p.speaker_a.total_speech_sec >= p.speaker_b.total_speech_sec);
-                        return html`
-                          <div class="spk-similar-card">
-                            <div class="spk-similar-row">
-                              <span class="badge blue">${Math.round(p.similarity * 100)}% match</span>
-                              <button
-                                type="button"
-                                class="btn sm"
-                                ?disabled=${isBusy}
-                                @click=${() => {
-                                  skippedKeys.add(key);
-                                  renderModal();
-                                }}
-                              >
-                                Skip
-                              </button>
-                            </div>
-                            <div class="spk-dup-pair">
-                              <div class="spk-dup-side">
-                                <strong>${p.speaker_a.label}</strong>
-                                <span class="meta">
-                                  ${formatHumanDuration(Math.round(p.speaker_a.total_speech_sec))} ·
-                                  ${p.speaker_a.chunk_count || p.speaker_a.sample_count} chunks
-                                </span>
-                                ${
-                                  quoteA
-                                    ? html`<span class="spk-sample-quote">“${quoteA}”</span>`
-                                    : null
-                                }
-                                ${this.renderSampleControls(p.speaker_a.id, p.speaker_a.label)}
-                              </div>
-                              <div class="spk-dup-side">
-                                <strong>${p.speaker_b.label}</strong>
-                                <span class="meta">
-                                  ${formatHumanDuration(Math.round(p.speaker_b.total_speech_sec))} ·
-                                  ${p.speaker_b.chunk_count || p.speaker_b.sample_count} chunks
-                                </span>
-                                ${
-                                  quoteB
-                                    ? html`<span class="spk-sample-quote">“${quoteB}”</span>`
-                                    : null
-                                }
-                                ${this.renderSampleControls(p.speaker_b.id, p.speaker_b.label)}
-                              </div>
-                            </div>
-                            <div class="spk-merge-dir-row">
-                              <button
-                                type="button"
-                                class=${`btn sm ${preferA ? 'primary' : ''}`}
-                                ?disabled=${isBusy}
-                                @click=${() => void mergePair(p, p.speaker_b, p.speaker_a)}
-                              >
-                                Keep ${p.speaker_a.label}
-                              </button>
-                              <button
-                                type="button"
-                                class=${`btn sm ${!preferA ? 'primary' : ''}`}
-                                ?disabled=${isBusy}
-                                @click=${() => void mergePair(p, p.speaker_a, p.speaker_b)}
-                              >
-                                Keep ${p.speaker_b.label}
-                              </button>
-                            </div>
-                          </div>
-                        `;
-                      })}
-                    </div>
-                  `
-          }
-
-          <div class="spk-modal-actions">
-            <button type="button" class="btn sm primary" @click=${() => this.closeModal()}>
-              Done
-            </button>
-          </div>
-        `,
-        this.modalEl,
-      );
-    };
-
-    this.rerenderModal = renderModal;
-    this.modalEl.addEventListener(
-      'close',
-      () => {
-        this.rerenderModal = null;
-        if (changed) void this.loadAll();
-      },
-      { once: true },
-    );
-    renderModal();
-    if (!this.modalEl.open) this.modalEl.showModal();
-    void loadPairs();
-  }
-
-  private openBulkMergeModal(): void {
-    const selected = this.speakers.filter((s) => this.selectedIds.has(s.id));
-    if (selected.length < 2) return;
-    // Default to the first named speaker, or the one with the most airtime.
-    const defaultTarget =
-      selected.find((s) => Boolean(s.display_name)) ||
-      [...selected].sort((a, b) => b.total_speech_sec - a.total_speech_sec)[0];
-    let targetId = defaultTarget.id;
-    let busy = false;
-    let modalErr = '';
-
-    const renderModal = () => {
-      const target = selected.find((s) => s.id === targetId) || selected[0];
-      const onSubmit = async (e: Event) => {
-        e.preventDefault();
-        if (busy) return;
-        busy = true;
-        modalErr = '';
-        renderModal();
-        try {
-          const sources = selected.filter((s) => s.id !== target.id);
-          for (const src of sources) {
-            await mergeSpeaker(src.id, target.id);
-            playerController.syncSpeakerMerge(src.id, target.id, target.label);
-            if (this.focusId === src.id) {
-              this.clearFocus();
-              this.pushFilterURL();
-            }
-          }
-          queryCache.invalidate(queryKeys.speakers);
-          this.selectedIds.clear();
-          this.closeModal();
-          this.infoMsg = `Merged ${sources.length} speaker${sources.length === 1 ? '' : 's'} into ${target.label}.`;
-          await this.loadAll();
-        } catch (err) {
-          modalErr = err instanceof Error ? err.message : 'Bulk merge failed';
-          busy = false;
-          renderModal();
-        }
-      };
-
-      this.renderLit(
-        html`
-          <div class="spk-modal-head">
-            <h3>Merge ${selected.length} selected speakers</h3>
-            <button type="button" class="spk-icon-btn" aria-label="Close" @click=${() => this.closeModal()}>
-              ${iconClose}
-            </button>
-          </div>
-          <p class="meta">
-            Choose which speaker profile to keep. All segments, voiceprints, and notes from the
-            other ${selected.length - 1} speaker${selected.length - 1 === 1 ? '' : 's'} will be
-            merged into it.
-          </p>
-          <form @submit=${onSubmit}>
-            <div class="spk-field">
-              <label for="bulk-merge-target">Speaker profile to keep</label>
-              <select
-                id="bulk-merge-target"
-                .value=${targetId}
-                @change=${(e: Event) => {
-                  targetId = (e.target as HTMLSelectElement).value;
-                  renderModal();
-                }}
-              >
-                ${selected.map(
-                  (s) =>
-                    html`<option value=${s.id}>
-                      ${s.label} (${formatHumanDuration(Math.round(s.total_speech_sec))})
-                    </option>`,
-                )}
-              </select>
-            </div>
-            ${modalErr ? html`<div class="err" role="alert">${modalErr}</div>` : null}
-            <div class="spk-modal-actions">
-              <button type="button" class="btn sm" @click=${() => this.closeModal()}>Cancel</button>
-              <button type="submit" class="btn sm primary" ?disabled=${busy}>
-                ${busy ? 'Merging…' : `Merge into ${target.label}`}
-              </button>
-            </div>
-          </form>
-        `,
-        this.modalEl,
-      );
-    };
-
-    this.rerenderModal = renderModal;
-    this.modalEl.addEventListener(
-      'close',
-      () => {
-        this.rerenderModal = null;
-      },
-      { once: true },
-    );
-    renderModal();
-    if (!this.modalEl.open) this.modalEl.showModal();
-  }
-
-  private openConfirmDeleteModal(targets: Speaker[]): void {
-    if (targets.length === 0) return;
-    let busy = false;
-    let modalErr = '';
-
-    const renderModal = () => {
-      const isBulk = targets.length > 1;
-      const title = isBulk ? `Delete ${targets.length} speakers?` : `Delete ${targets[0].label}?`;
-      const onConfirm = async () => {
-        if (busy) return;
-        busy = true;
-        modalErr = '';
-        renderModal();
-        try {
-          if (isBulk) {
-            const ids = targets.map((t) => t.id);
-            const res = await bulkDeleteSpeakers(ids);
-            queryCache.invalidate(queryKeys.speakers);
-            for (const id of ids) {
-              this.selectedIds.delete(id);
-              this.expandedIds.delete(id);
-              if (this.focusId === id) {
-                this.clearFocus();
-                this.pushFilterURL();
-              }
-            }
-            this.infoMsg = `Deleted ${res.deleted} speaker${res.deleted === 1 ? '' : 's'}.`;
-          } else {
-            await deleteSpeaker(targets[0].id);
-            queryCache.invalidate(queryKeys.speakers);
-            this.selectedIds.delete(targets[0].id);
-            this.expandedIds.delete(targets[0].id);
-            if (this.focusId === targets[0].id) {
-              this.clearFocus();
-              this.pushFilterURL();
-            }
-            this.infoMsg = `Deleted ${targets[0].label}.`;
-          }
-          this.closeModal();
-          await this.loadAll();
-        } catch (err) {
-          modalErr = err instanceof Error ? err.message : 'Delete failed';
-          busy = false;
-          renderModal();
-        }
-      };
-
-      this.renderLit(
-        html`
-          <div class="spk-modal-head">
-            <h3>${title}</h3>
-            <button type="button" class="spk-icon-btn" aria-label="Close" @click=${() => this.closeModal()}>
-              ${iconClose}
-            </button>
-          </div>
-          <p class="meta">
-            All stored voiceprint embeddings for
-            ${isBulk ? `these ${targets.length} speakers` : `"${targets[0].label}"`} will be
-            removed. Transcript text is kept, but speaker tags for
-            ${isBulk ? 'these voices' : 'this voice'} will be cleared.
-          </p>
-          ${modalErr ? html`<div class="err" role="alert">${modalErr}</div>` : null}
-          <div class="spk-modal-actions">
-            <button type="button" class="btn sm" @click=${() => this.closeModal()}>Cancel</button>
-            <button type="button" class="btn sm danger" ?disabled=${busy} @click=${() => void onConfirm()}>
-              ${iconTrash} ${busy ? 'Deleting…' : isBulk ? `Delete ${targets.length}` : 'Delete'}
-            </button>
-          </div>
-        `,
-        this.modalEl,
-      );
-    };
-
-    this.rerenderModal = renderModal;
-    this.modalEl.addEventListener(
-      'close',
-      () => {
-        this.rerenderModal = null;
-      },
-      { once: true },
-    );
-    renderModal();
-    if (!this.modalEl.open) this.modalEl.showModal();
-  }
-
   private renderExpandedDetail(sp: Speaker) {
-    const isLoading = this.loadingDetailIds.has(sp.id);
-    const detail = this.getCachedDetail(sp.id);
-    if (isLoading && !detail) {
-      return html`<div class="spk-detail"><span class="meta">Loading speaker profile…</span></div>`;
-    }
-    if (!detail) {
-      return html`<div class="spk-detail"><span class="meta">Could not load speaker details.</span></div>`;
-    }
-    const samples = pickOrderedSamples(detail.recent_segments).slice(0, 5);
-    const showBreakdown = detail.show_breakdown || [];
-    const maxShowSec = Math.max(1, ...showBreakdown.map((s) => s.speech_sec || 0));
-    const mentions = detail.mentions;
-    const recentMentions = mentions?.recent_mentions || [];
-    const firstMs = Date.parse(sp.first_seen_at_utc);
-    const firstText = Number.isFinite(firstMs)
-      ? `${formatDateISO(firstMs, this.timezone)} ${formatClock(firstMs, this.timezone, false)}`
-      : '';
-    const notesFormId = `spk-notes-${sp.id}`;
-    const linkFormId = `spk-link-${sp.id}`;
-
-    const onNotesSubmit = (e: Event) => {
-      e.preventDefault();
-      const form = e.target as HTMLFormElement;
-      const ta = form.querySelector<HTMLTextAreaElement>('textarea');
-      void this.saveSpeakerNotes(sp, ta?.value || '');
-    };
-
-    const onLinkSubmit = (e: Event) => {
-      e.preventDefault();
-      const form = e.target as HTMLFormElement;
-      const input = form.querySelector<HTMLInputElement>('input[name="linked_entity"]');
-      void this.saveSpeakerEntityLink(sp, input?.value || '');
-    };
-
-    return html`
-      <div class="spk-detail">
-        <div class="spk-detail-grid">
-          <div class="spk-detail-box">
-            <span class="spk-detail-label">Profile & Notes</span>
-            <div class="spk-meta-row meta">
-              ${firstText ? html`<span>First seen: ${firstText}</span>` : null}
-              <span>${sp.sample_count} voiceprint sample${sp.sample_count === 1 ? '' : 's'}</span>
-              ${sp.embedding_model ? html`<code>${sp.embedding_model}</code>` : null}
-            </div>
-            <form id=${notesFormId} @submit=${onNotesSubmit}>
-              <textarea
-                rows="2"
-                style="width:100%;"
-                placeholder="Role, show, affiliation…"
-                .value=${sp.notes || ''}
-              ></textarea>
-              <div class="group" style="margin-top:var(--space-1-5);justify-content:flex-end;">
-                <button
-                  type="submit"
-                  class="btn sm"
-                  ?disabled=${this.notesSavingId === sp.id}
-                >
-                  ${this.notesSavingId === sp.id ? 'Saving…' : 'Save notes'}
-                </button>
-              </div>
-            </form>
-          </div>
-
-          <div class="spk-detail-box">
-            <span class="spk-detail-label">
-              Closest voice matches (${detail.similar.length})
-            </span>
-            ${
-              detail.similar.length === 0
-                ? html`<span class="meta">No similar voiceprints detected.</span>`
-                : html`
-                    <div class="spk-quote-list">
-                      ${detail.similar.slice(0, 4).map(
-                        (sim) => html`
-                          <div class="spk-quote-row">
-                            <div class="spk-quote-body">
-                              <strong>${sim.speaker.label}</strong>
-                              <span class="spk-quote-meta">
-                                ${Math.round(sim.similarity * 100)}% similarity ·
-                                ${formatHumanDuration(Math.round(sim.speaker.total_speech_sec))}
-                              </span>
-                            </div>
-                            <button
-                              type="button"
-                              class="btn sm"
-                              @click=${() => void this.openMergeModal(sp, sim.speaker)}
-                            >
-                              ${iconMerge} Compare
-                            </button>
-                          </div>
-                        `,
-                      )}
-                    </div>
-                  `
-            }
-          </div>
-        </div>
-
-        ${
-          showBreakdown.length > 0
-            ? html`
-                <div class="spk-detail-box">
-                  <div class="spk-detail-head">
-                    <span class="spk-detail-label">Airtime by show (${showBreakdown.length})</span>
-                    <button
-                      type="button"
-                      class="btn sm"
-                      @click=${() => navigateTo(this, `/search?speaker=${encodeURIComponent(sp.id)}`)}
-                    >
-                      ${iconSearch} Search everything they said
-                    </button>
-                  </div>
-                  <div class="spk-show-bars">
-                    ${showBreakdown.slice(0, 6).map((row) => {
-                      const pct = Math.max(4, Math.round((row.speech_sec / maxShowSec) * 100));
-                      const stName = this.stationNames.get(row.station_id) || row.station_id;
-                      const showLabel = row.show_name || row.show_id || 'Unscheduled';
-                      return html`
-                        <div class="spk-show-row">
-                          <div class="spk-show-row-top">
-                            <span class="spk-show-title">
-                              <strong>${showLabel}</strong>
-                              <span class="meta">· ${stName}</span>
-                            </span>
-                            <span class="meta">
-                              ${formatHumanDuration(Math.round(row.speech_sec))} · ${row.segment_count} seg${row.segment_count === 1 ? '' : 's'}
-                            </span>
-                          </div>
-                          <div class="spk-show-track">
-                            <div class="spk-show-fill" style=${`width:${pct}%`}></div>
-                          </div>
-                        </div>
-                      `;
-                    })}
-                  </div>
-                </div>
-              `
-            : null
-        }
-
-        <div class="spk-detail-box">
-          <div class="spk-detail-head">
-            <span class="spk-detail-label">Voice samples (${samples.length})</span>
-            ${
-              showBreakdown.length === 0
-                ? html`
-                    <button
-                      type="button"
-                      class="btn sm"
-                      @click=${() => navigateTo(this, `/search?speaker=${encodeURIComponent(sp.id)}`)}
-                    >
-                      ${iconSearch} Search everything they said
-                    </button>
-                  `
-                : null
-            }
-          </div>
-          ${
-            samples.length === 0
-              ? html`<span class="meta">No recent transcript segments available.</span>`
-              : html`
-                  <div class="spk-quote-list">
-                    ${samples.map((seg) => {
-                      const ms = Date.parse(seg.started_at_utc);
-                      const ts = Number.isFinite(ms)
-                        ? `${formatDateISO(ms, this.timezone)} ${formatClock(ms, this.timezone, false)}`
-                        : '';
-                      const dur = Math.round(segmentDurationSec(seg));
-                      const stName = this.stationNames.get(seg.station_id) || seg.station_id;
-                      return html`
-                        <div class="spk-quote-row">
-                          <div class="spk-quote-body">
-                            <span class="spk-quote-meta">
-                              ${ts}${stName ? ` · ${stName}` : ''}${seg.show_name ? ` · ${seg.show_name}` : ''}${dur > 0 ? ` · ${dur}s` : ''}
-                            </span>
-                            <span class="spk-quote-text">“${seg.text}”</span>
-                          </div>
-                          <div class="group">
-                            <button
-                              type="button"
-                              class="btn sm"
-                              title="Play this clip in the player dock"
-                              @click=${() => void this.playSpecificSegment(sp.id, seg)}
-                            >
-                              ${iconPlay}
-                            </button>
-                            <button
-                              type="button"
-                              class="btn sm"
-                              title="Open in Listen view"
-                              @click=${() => navigateTo(this, this.listenUrlForSegment(seg))}
-                            >
-                              Listen
-                            </button>
-                          </div>
-                        </div>
-                      `;
-                    })}
-                  </div>
-                `
-          }
-        </div>
-
-        <div class="spk-detail-box">
-          <div class="spk-detail-head">
-            <div class="group">
-              <span class="spk-detail-label">
-                Mentioned on air${mentions ? ` (${mentions.total_mentions.toLocaleString()} total · ${mentions.mentions_30d.toLocaleString()} in 30d)` : ''}
-              </span>
-            </div>
-            ${
-              mentions?.entity_text || mentions?.entity_norm
-                ? html`
-                    <button
-                      type="button"
-                      class="btn sm"
-                      @click=${() =>
-                        navigateTo(
-                          this,
-                          `/search?q=${encodeURIComponent(mentions.entity_text || mentions.entity_norm || sp.display_name)}`,
-                        )}
-                    >
-                      ${iconSearch} Search mentions
-                    </button>
-                  `
-                : null
-            }
-          </div>
-
-          <form id=${linkFormId} class="spk-link-form" @submit=${onLinkSubmit}>
-            <input
-              type="text"
-              name="linked_entity"
-              placeholder=${
-                sp.linked_entity_norm === ENTITY_LINK_DISABLED
-                  ? 'Mention auto-matching disabled (enter an entity to link…)'
-                  : sp.display_name
-                    ? `Auto-matched to “${sp.display_name}” (override entity…)`
-                    : 'Name speaker or enter a mention entity to link…'
-              }
-              .value=${sp.linked_entity_norm && sp.linked_entity_norm !== ENTITY_LINK_DISABLED ? sp.linked_entity_norm : ''}
-            />
-            <button
-              type="submit"
-              class="btn sm"
-              ?disabled=${this.linkSavingId === sp.id}
-            >
-              ${this.linkSavingId === sp.id ? 'Linking…' : 'Link entity'}
-            </button>
-            ${
-              sp.linked_entity_norm
-                ? html`
-                    <button
-                      type="button"
-                      class="btn sm"
-                      title="Reset to automatic name/alias mention matching"
-                      ?disabled=${this.linkSavingId === sp.id}
-                      @click=${() => void this.saveSpeakerEntityLink(sp, '')}
-                    >
-                      Auto
-                    </button>
-                  `
-                : null
-            }
-            ${
-              sp.linked_entity_norm !== ENTITY_LINK_DISABLED &&
-              (sp.display_name || sp.linked_entity_norm)
-                ? html`
-                    <button
-                      type="button"
-                      class="btn sm"
-                      title="Disable automatic mention matching for this speaker"
-                      ?disabled=${this.linkSavingId === sp.id}
-                      @click=${() => void this.saveSpeakerEntityLink(sp, ENTITY_LINK_DISABLED)}
-                    >
-                      Unlink
-                    </button>
-                  `
-                : null
-            }
-          </form>
-
-          ${
-            !mentions
-              ? html`<span class="meta">${
-                  sp.linked_entity_norm === ENTITY_LINK_DISABLED
-                    ? 'Auto-matching is disabled for this speaker. Click Auto or enter an entity above to re-enable mentions.'
-                    : 'Name this speaker (or set an explicit linked entity above) to see when other broadcasts talk about them.'
-                }</span>`
-              : recentMentions.length === 0
-                ? html`<span class="meta">No on-air mentions recorded for “${mentions.entity_text || mentions.entity_norm}” yet.</span>`
-                : html`
-                    <div class="spk-quote-list">
-                      ${recentMentions.slice(0, 6).map((occ) => {
-                        const ms = Date.parse(occ.started_at_utc);
-                        const ts = Number.isFinite(ms)
-                          ? `${formatDateISO(ms, this.timezone)} ${formatClock(ms, this.timezone, false)}`
-                          : '';
-                        const stName = this.stationNames.get(occ.station_id) || occ.station_id;
-                        return html`
-                          <div class="spk-quote-row">
-                            <div class="spk-quote-body">
-                              <span class="spk-quote-meta">
-                                ${ts}${stName ? ` · ${stName}` : ''}${occ.show_name ? ` · ${occ.show_name}` : ''}
-                              </span>
-                              <span class="spk-quote-text">${unsafeHTML(highlightText(occ.snippet, occ.entity_text))}</span>
-                            </div>
-                            <div class="group">
-                              <button
-                                type="button"
-                                class="btn sm"
-                                title="Play mention in the player dock"
-                                @click=${() => this.playMentionOccurrence(occ)}
-                              >
-                                ${iconPlay}
-                              </button>
-                              <button
-                                type="button"
-                                class="btn sm"
-                                title="Open in Listen view"
-                                @click=${() => navigateTo(this, this.listenUrlForMention(occ))}
-                              >
-                                Listen
-                              </button>
-                            </div>
-                          </div>
-                        `;
-                      })}
-                    </div>
-                  `
-          }
-        </div>
-      </div>
-    `;
+    return renderSpeakerDetailView(
+      {
+        speaker: sp,
+        detail: this.getCachedDetail(sp.id),
+        isLoading: this.loadingDetailIds.has(sp.id),
+        timezone: this.timezone,
+        stationNames: this.stationNames,
+        notesSaving: this.notesSavingId === sp.id,
+        linkSaving: this.linkSavingId === sp.id,
+      },
+      {
+        onSaveNotes: (speaker, notes) => void this.saveSpeakerNotes(speaker, notes),
+        onSaveEntityLink: (speaker, rawEntity) =>
+          void this.saveSpeakerEntityLink(speaker, rawEntity),
+        onCompareSpeaker: (speaker, other) => void this.modals.openMergeModal(speaker, other),
+        onPlaySegment: (speakerId, seg) => void this.audio.playSpecificSegment(speakerId, seg),
+        onOpenSegmentListen: (seg) => navigateTo(this, this.audio.listenUrlForSegment(seg)),
+        onPlayMention: (occ) => this.audio.playMentionOccurrence(occ),
+        onOpenMentionListen: (occ) => navigateTo(this, this.audio.listenUrlForMention(occ)),
+        onSearchSpeaker: (speakerId) =>
+          navigateTo(this, `/search?speaker=${encodeURIComponent(speakerId)}`),
+        onSearchMentions: (query) => navigateTo(this, `/search?q=${encodeURIComponent(query)}`),
+      },
+    );
   }
 
   private renderSpeakers(): void {
@@ -1847,7 +660,7 @@ export class OtrSpeakers extends OtrElement {
                       <button
                         type="button"
                         class="btn sm"
-                        @click=${() => void this.openDuplicatesModal()}
+                        @click=${() => void this.modals.openDuplicatesModal()}
                       >
                         ${iconMerge} Review duplicates${
                           this.duplicateCount != null && this.duplicateCount > 0
@@ -2048,7 +861,10 @@ export class OtrSpeakers extends OtrElement {
                                   type="button"
                                   class="btn sm primary"
                                   ?disabled=${this.selectedIds.size < 2}
-                                  @click=${() => this.openBulkMergeModal()}
+                                  @click=${() =>
+                                    this.modals.openBulkMergeModal(
+                                      this.speakers.filter((s) => this.selectedIds.has(s.id)),
+                                    )}
                                 >
                                   ${iconMerge} Merge selected…
                                 </button>
@@ -2056,7 +872,7 @@ export class OtrSpeakers extends OtrElement {
                                   type="button"
                                   class="btn sm danger"
                                   @click=${() =>
-                                    this.openConfirmDeleteModal(
+                                    this.modals.openConfirmDeleteModal(
                                       this.speakers.filter((s) => this.selectedIds.has(s.id)),
                                     )}
                                 >
@@ -2110,10 +926,9 @@ export class OtrSpeakers extends OtrElement {
                         const isFocused = Boolean(this.focusId) && this.focusId === sp.id;
                         const isExpanded = this.expandedIds.has(sp.id);
                         const isEditing = this.editingSpeakerId === sp.id;
-                        const isPlaying =
-                          this.playingSpeakerId === sp.id && playerController.getSnapshot().playing;
-                        const isLoadingSample = this.loadingSampleId === sp.id;
-                        const activeSample = this.activeSampleFor(sp.id);
+                        const isPlaying = this.audio.isPlaying(sp.id);
+                        const isLoadingSample = this.audio.isLoading(sp.id);
+                        const activeSample = this.audio.activeSampleFor(sp.id);
                         const tone = speakerAvatarTone(sp.seq_num);
 
                         return html`
@@ -2243,7 +1058,7 @@ export class OtrSpeakers extends OtrElement {
                                   type="button"
                                   class=${`btn sm ${isPlaying ? 'primary' : ''}`}
                                   ?disabled=${isLoadingSample}
-                                  @click=${() => void this.toggleSpeakerSample(sp.id, 0)}
+                                  @click=${() => void this.audio.toggleSpeakerSample(sp.id, 0)}
                                   title="Play a clear voice sample in the player dock"
                                 >
                                   ${isPlaying ? iconPause : iconPlay}
@@ -2252,7 +1067,7 @@ export class OtrSpeakers extends OtrElement {
                                 <button
                                   type="button"
                                   class="btn sm"
-                                  @click=${() => void this.openMergeModal(sp)}
+                                  @click=${() => void this.modals.openMergeModal(sp)}
                                   title="Compare and merge with another speaker"
                                 >
                                   ${iconMerge} Merge
@@ -2283,7 +1098,7 @@ export class OtrSpeakers extends OtrElement {
                                   class="btn sm danger"
                                   title="Delete speaker and voiceprints"
                                   aria-label=${`Delete ${sp.label}`}
-                                  @click=${() => this.openConfirmDeleteModal([sp])}
+                                  @click=${() => this.modals.openConfirmDeleteModal([sp])}
                                 >
                                   ${iconTrash}
                                 </button>
@@ -2296,7 +1111,7 @@ export class OtrSpeakers extends OtrElement {
                                     <div class="spk-now-playing">
                                       <span class="spk-now-playing-text">
                                         <strong>Sample ${activeSample.index + 1}/${activeSample.total}:</strong>
-                                        “${this.sampleQuoteFor(sp.id)}”
+                                        “${this.audio.sampleQuoteFor(sp.id)}”
                                       </span>
                                       ${
                                         activeSample.total > 1
@@ -2305,7 +1120,8 @@ export class OtrSpeakers extends OtrElement {
                                                 type="button"
                                                 class="btn sm"
                                                 ?disabled=${isLoadingSample}
-                                                @click=${() => void this.toggleSpeakerSample(sp.id, 1)}
+                                                @click=${() =>
+                                                  void this.audio.toggleSpeakerSample(sp.id, 1)}
                                               >
                                                 Next sample
                                               </button>

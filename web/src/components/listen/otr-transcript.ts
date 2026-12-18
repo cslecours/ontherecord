@@ -1,14 +1,6 @@
 import { html, type TemplateResult } from 'lit-html';
 import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
-import {
-  buildTranscriptExportURL,
-  fetchSpeakers,
-  reassignSegmentsSpeaker,
-  type Speaker,
-  updateSpeaker,
-} from '../../api';
 import type { PlaybackSnapshot } from '../../audio-engine';
-import { navigateTo } from '../../dom';
 import {
   iconCheck,
   iconChevronDown,
@@ -21,7 +13,6 @@ import {
 } from '../../icons';
 import { OtrElement } from '../../lib/element';
 import { formatClock, formatHumanDuration } from '../../lib/format';
-import { queryCache, queryKeys } from '../../lib/query';
 import { playerController } from '../../player-controller';
 import { createSheet, sharedStyles } from '../../shared-styles';
 import {
@@ -32,6 +23,14 @@ import {
   type TranscriptBlock,
 } from '../../transcript-layout';
 import transcriptCSS from './otr-transcript.css?inline';
+import type { OtrTranscriptSpeakerDialog } from './otr-transcript-speaker-dialog';
+import {
+  copyTurnQuote,
+  populateExportScopes,
+  type TranscriptExportFormat,
+  triggerExport,
+} from './transcript-export';
+import './otr-transcript-speaker-dialog';
 
 const transcriptSheet = createSheet(transcriptCSS);
 
@@ -72,9 +71,7 @@ export class OtrTranscript extends OtrElement {
   private searchBannerTextEl!: HTMLElement;
   private streamEl!: HTMLElement;
   private countsEl!: HTMLElement;
-  private speakerDialog!: HTMLDialogElement;
-  private editingTurn: Extract<TranscriptBlock, { kind: 'turn' }> | null = null;
-  private speakerOptions: Speaker[] = [];
+  private speakerDialogEl!: OtrTranscriptSpeakerDialog;
 
   constructor() {
     super([sharedStyles, transcriptSheet]);
@@ -153,7 +150,7 @@ export class OtrTranscript extends OtrElement {
           </div>
           <div class="tx-stream" id="tx-stream"></div>
         </div>
-        <dialog class="spk-dialog" id="spk-dialog" aria-label="Edit speaker"></dialog>
+        <otr-transcript-speaker-dialog id="spk-dialog-host"></otr-transcript-speaker-dialog>
       </section>
     `);
 
@@ -177,7 +174,7 @@ export class OtrTranscript extends OtrElement {
     this.searchBannerTextEl = this.$('#tx-search-banner-text');
     this.streamEl = this.$('#tx-stream');
     this.countsEl = this.$('#tx-counts');
-    this.speakerDialog = this.$<HTMLDialogElement>('#spk-dialog');
+    this.speakerDialogEl = this.$<OtrTranscriptSpeakerDialog>('#spk-dialog-host');
   }
 
   protected bindEvents(): void {
@@ -233,7 +230,7 @@ export class OtrTranscript extends OtrElement {
     this.exportBtn.addEventListener('click', () => {
       this.exportMenuOpen = !this.exportMenuOpen;
       if (this.exportMenuOpen) {
-        this.populateExportScopes();
+        populateExportScopes(this.exportScopeSelect);
       }
       this.syncExportMenu();
     });
@@ -241,7 +238,7 @@ export class OtrTranscript extends OtrElement {
     this.exportMenuEl.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-export-fmt]');
       if (!btn) return;
-      this.triggerExport(btn.dataset.exportFmt as 'txt' | 'md' | 'srt' | 'vtt');
+      triggerExport(this.exportScopeSelect, btn.dataset.exportFmt as TranscriptExportFormat);
       this.exportMenuOpen = false;
       this.syncExportMenu();
     });
@@ -252,30 +249,9 @@ export class OtrTranscript extends OtrElement {
       playerController.setSearchHighlightQuery('');
     });
 
-    window.addEventListener(
-      'pointerdown',
-      (e) => {
-        if (!this.exportMenuOpen) return;
-        const path = e.composedPath();
-        if (!path.includes(this.exportBtn) && !path.includes(this.exportMenuEl)) {
-          this.exportMenuOpen = false;
-          this.syncExportMenu();
-        }
-      },
-      { signal: this.signal },
-    );
-
-    window.addEventListener(
-      'keydown',
-      (e) => {
-        if (e.key === 'Escape' && this.exportMenuOpen) {
-          this.exportMenuOpen = false;
-          this.syncExportMenu();
-          this.exportBtn.focus();
-        }
-      },
-      { signal: this.signal },
-    );
+    this.speakerDialogEl.addEventListener('speakers-updated', () => {
+      this.renderTranscript();
+    });
 
     this.streamEl.addEventListener('click', (e) => {
       const target = e.target as HTMLElement | null;
@@ -285,7 +261,7 @@ export class OtrTranscript extends OtrElement {
       if (spkBtn) {
         const blk = this.turnBlocks.get(Number(spkBtn.dataset.turnSpeaker));
         if (blk?.speakerId) {
-          void this.openSpeakerDialog(blk);
+          void this.speakerDialogEl.openSpeakerDialog(blk);
         }
         return;
       }
@@ -294,7 +270,7 @@ export class OtrTranscript extends OtrElement {
       if (quoteBtn) {
         const blk = this.turnBlocks.get(Number(quoteBtn.dataset.turnQuote));
         if (blk) {
-          void this.copyTurnQuote(blk, quoteBtn);
+          void copyTurnQuote(this.root, blk, quoteBtn);
         }
         return;
       }
@@ -332,6 +308,31 @@ export class OtrTranscript extends OtrElement {
   }
 
   protected onConnect(): void {
+    window.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (!this.exportMenuOpen) return;
+        const path = e.composedPath();
+        if (!path.includes(this.exportBtn) && !path.includes(this.exportMenuEl)) {
+          this.exportMenuOpen = false;
+          this.syncExportMenu();
+        }
+      },
+      { signal: this.signal },
+    );
+
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Escape' && this.exportMenuOpen) {
+          this.exportMenuOpen = false;
+          this.syncExportMenu();
+          this.exportBtn.focus();
+        }
+      },
+      { signal: this.signal },
+    );
+
     playerController.on('state', () => this.syncToolbarControls(), this.signal);
     playerController.on('trim', () => this.scheduleTrimHighlights(), this.signal);
     playerController.on('transcript', () => this.renderTranscript(), this.signal);
@@ -450,132 +451,6 @@ export class OtrTranscript extends OtrElement {
     this.exportMenuEl.classList.toggle('open', this.exportMenuOpen);
     this.exportBtn.classList.toggle('active', this.exportMenuOpen);
     this.exportBtn.setAttribute('aria-expanded', String(this.exportMenuOpen));
-  }
-
-  private populateExportScopes(): void {
-    const tl = playerController.timeline;
-    const prevVal = this.exportScopeSelect.value;
-    const opts: { value: string; label: string }[] = [{ value: 'day', label: 'Full day' }];
-
-    if (
-      playerController.trimEnabled &&
-      playerController.trimStartMs != null &&
-      playerController.trimEndMs != null &&
-      tl
-    ) {
-      const s = formatClock(playerController.trimStartMs, tl.timezone, true);
-      const e = formatClock(playerController.trimEndMs, tl.timezone, true);
-      opts.push({ value: 'trim', label: `Trim window (${s}–${e})` });
-    }
-
-    if (tl && tl.show_blocks.length > 0) {
-      tl.show_blocks.forEach((b, idx) => {
-        const s = formatClock(Date.parse(b.started_at_utc), tl.timezone, false);
-        const e = formatClock(Date.parse(b.ended_at_utc), tl.timezone, false);
-        opts.push({ value: `show:${idx}`, label: `Show: ${b.show_name} (${s}–${e})` });
-      });
-    }
-
-    this.renderLit(
-      html`${opts.map((o) => html`<option value=${o.value}>${o.label}</option>`)}`,
-      this.exportScopeSelect,
-    );
-    if (opts.some((o) => o.value === prevVal)) {
-      this.exportScopeSelect.value = prevVal;
-    } else if (playerController.trimEnabled) {
-      this.exportScopeSelect.value = 'trim';
-    }
-  }
-
-  private triggerExport(format: 'txt' | 'md' | 'srt' | 'vtt'): void {
-    const tl = playerController.timeline;
-    if (!tl) return;
-    const scope = this.exportScopeSelect.value || 'day';
-
-    let url: string;
-    if (
-      scope === 'trim' &&
-      playerController.trimStartMs != null &&
-      playerController.trimEndMs != null
-    ) {
-      url = buildTranscriptExportURL({
-        station: tl.station.id,
-        format,
-        startMs: playerController.trimStartMs,
-        endMs: playerController.trimEndMs,
-      });
-    } else if (scope.startsWith('show:')) {
-      const idx = Number(scope.slice(5));
-      const blk = tl.show_blocks[idx];
-      if (!blk) return;
-      url = buildTranscriptExportURL({
-        station: tl.station.id,
-        format,
-        startMs: Date.parse(blk.started_at_utc),
-        endMs: Date.parse(blk.ended_at_utc),
-      });
-    } else {
-      url = buildTranscriptExportURL({
-        station: tl.station.id,
-        format,
-        date: tl.date,
-      });
-    }
-
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = '';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    playerController.setNotice(`Exporting transcript (.${format})…`);
-  }
-
-  private async copyTurnQuote(
-    blk: Extract<TranscriptBlock, { kind: 'turn' }>,
-    btn: HTMLButtonElement,
-  ): Promise<void> {
-    const tl = playerController.timeline;
-    if (!tl) return;
-
-    // Prefer highlighted text inside this turn if the user selected a specific phrase.
-    let quoteText = '';
-    const turnEl = btn.closest('.tx-turn');
-    const shadowSel = (
-      this.root as ShadowRoot & { getSelection?: () => Selection | null }
-    ).getSelection?.();
-    const sel = shadowSel || window.getSelection?.();
-    if (sel && sel.rangeCount > 0 && turnEl) {
-      const raw = sel.toString().trim();
-      if (raw && turnEl.contains(sel.anchorNode) && turnEl.contains(sel.focusNode)) {
-        quoteText = raw;
-      }
-    }
-    if (!quoteText) {
-      quoteText = blk.segments.map((s) => s.displayText).join(' ');
-    }
-
-    const showName = blk.segments.find((s) => s.item.seg.show_name)?.item.seg.show_name || '';
-    const ok = await playerController.copyQuoteText({
-      quote: quoteText,
-      stationId: tl.station.id,
-      stationName: tl.station.name,
-      showName,
-      timestampMs: blk.startMs,
-      timezone: tl.timezone,
-    });
-    if (ok) {
-      const quoteIc = btn.querySelector<HTMLElement>('[data-ic-quote]');
-      const checkIc = btn.querySelector<HTMLElement>('[data-ic-check]');
-      btn.classList.add('copied');
-      if (quoteIc) quoteIc.hidden = true;
-      if (checkIc) checkIc.hidden = false;
-      window.setTimeout(() => {
-        btn.classList.remove('copied');
-        if (quoteIc) quoteIc.hidden = false;
-        if (checkIc) checkIc.hidden = true;
-      }, 1400);
-    }
   }
 
   private stepSearchHit(delta: number): void {
@@ -976,138 +851,6 @@ export class OtrTranscript extends OtrElement {
       }
     }
     this.inTrimSegIds = nextIds;
-  }
-
-  private async openSpeakerDialog(blk: Extract<TranscriptBlock, { kind: 'turn' }>): Promise<void> {
-    if (!blk.speakerId) return;
-    this.editingTurn = blk;
-    try {
-      const spkParams = { limit: 200, sort: 'name' as const };
-      const res = await queryCache.fetch(
-        queryKeys.speakersList(spkParams),
-        (s) => fetchSpeakers(spkParams, s),
-        { signal: this.signal, staleTimeMs: 30_000 },
-      );
-      this.speakerOptions = res.speakers;
-    } catch {
-      this.speakerOptions = [];
-    }
-    this.renderSpeakerDialog('');
-    if (!this.speakerDialog.open) {
-      this.speakerDialog.showModal();
-    }
-  }
-
-  private renderSpeakerDialog(errMsg: string): void {
-    const blk = this.editingTurn;
-    if (!blk?.speakerId) return;
-    const spkId = blk.speakerId;
-    const currentLabel = blk.speakerName || 'Speaker';
-    const currentSpk = this.speakerOptions.find((s) => s.id === spkId);
-    const currentDisplayName =
-      currentSpk?.display_name ?? (currentLabel.startsWith('Speaker #') ? '' : currentLabel);
-
-    const onRename = async (e: Event) => {
-      e.preventDefault();
-      const input = this.speakerDialog.querySelector<HTMLInputElement>('#spk-rename-input');
-      const name = (input?.value || '').trim();
-      try {
-        const updated = await updateSpeaker(spkId, {
-          display_name: name,
-          notes: currentSpk?.notes || '',
-          verified: name !== '',
-        });
-        queryCache.invalidate(queryKeys.speakers);
-        for (const item of playerController.segments) {
-          if (item.seg.speaker_id === spkId) {
-            item.seg.speaker_name = updated.label;
-          }
-        }
-        this.speakerDialog.close();
-        playerController.refreshMediaSession();
-        this.renderTranscript();
-      } catch (err) {
-        this.renderSpeakerDialog(err instanceof Error ? err.message : 'Rename failed');
-      }
-    };
-
-    const onReassign = async () => {
-      const sel = this.speakerDialog.querySelector<HTMLSelectElement>('#spk-reassign-select');
-      const targetId = (sel?.value || '').trim();
-      if (targetId === spkId) {
-        this.speakerDialog.close();
-        return;
-      }
-      const segIds = blk.segments.map((s) => s.item.seg.id);
-      try {
-        await reassignSegmentsSpeaker(segIds, targetId);
-        queryCache.invalidate(queryKeys.speakers);
-        const targetSpk = this.speakerOptions.find((s) => s.id === targetId);
-        const segIdSet = new Set(segIds);
-        for (const item of playerController.segments) {
-          if (segIdSet.has(item.seg.id)) {
-            item.seg.speaker_id = targetId || undefined;
-            item.seg.speaker_name = targetId ? targetSpk?.label || 'Speaker' : undefined;
-          }
-        }
-        this.speakerDialog.close();
-        playerController.refreshMediaSession();
-        this.renderTranscript();
-      } catch (err) {
-        this.renderSpeakerDialog(err instanceof Error ? err.message : 'Reassign failed');
-      }
-    };
-
-    this.renderLit(
-      html`
-        <h3>${currentLabel}</h3>
-        <form @submit=${onRename}>
-          <div class="spk-dialog-field">
-            <label for="spk-rename-input">Speaker name (updates all appearances)</label>
-            <input
-              id="spk-rename-input"
-              type="text"
-              .value=${currentDisplayName}
-              placeholder="e.g. Alex Rivera"
-              autocomplete="off"
-            />
-          </div>
-          <div class="spk-dialog-field">
-            <label for="spk-reassign-select">Or reassign just this turn (${blk.segments.length} segs)</label>
-            <div class="group">
-              <select id="spk-reassign-select" style="flex:1;">
-                <option value="">Unassigned</option>
-                ${this.speakerOptions.map(
-                  (s) =>
-                    html`<option value=${s.id} ?selected=${s.id === spkId}>${s.label}</option>`,
-                )}
-              </select>
-              <button type="button" class="btn sm" @click=${onReassign}>Reassign</button>
-            </div>
-          </div>
-          ${errMsg ? html`<div class="err" role="alert">${errMsg}</div>` : null}
-          <div class="spk-dialog-actions">
-            <button
-              type="button"
-              class="btn sm"
-              @click=${() => {
-                this.speakerDialog.close();
-                navigateTo(this, `/search?speaker=${encodeURIComponent(spkId)}`);
-              }}
-            >
-              View appearances
-            </button>
-            <div class="group">
-              <button type="button" class="btn sm" @click=${() => this.speakerDialog.close()}>
-                Cancel
-              </button>
-              <button type="submit" class="btn sm primary">Save name</button>
-            </div>
-          </div>
-        </form>
-      `,
-      this.speakerDialog,
-    );
   }
 }
 
