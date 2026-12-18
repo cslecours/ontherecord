@@ -26,6 +26,7 @@ import { parseTagsInput } from '../../lib/editorial';
 import { OtrElement } from '../../lib/element';
 import { formatClock, formatDateISO, formatDuration } from '../../lib/format';
 import { isAbortError } from '../../lib/http';
+import { buildListenPath, InlineAudioPlayer, type InlineAudioTrack } from '../../lib/inline-audio';
 import { queryCache, queryKeys } from '../../lib/query';
 import { playerController } from '../../player-controller';
 import { createSheet, sharedStyles } from '../../shared-styles';
@@ -57,75 +58,23 @@ export class OtrClips extends OtrElement {
   private loading = false;
   private errorMsg = '';
 
-  // Single inline <audio> element shared across clip cards so only one clip plays at a time.
-  private inlineAudio = new Audio();
-  private playingClipId: string | null = null;
-  private inlinePlaying = false;
-  private inlineCurrentSec = 0;
-  private inlineDurationSec = 0;
-  private pausedByExternal = false;
+  private readonly inlinePlayer: InlineAudioPlayer;
 
   constructor() {
     super([sharedStyles, clipsSheet]);
-    this.inlineAudio.preload = 'none';
-  }
-
-  protected bindEvents(): void {
-    this.inlineAudio.addEventListener('play', () => {
-      this.pausedByExternal = false;
-      this.inlinePlaying = true;
-      this.renderView();
-      this.syncInlineMediaSession();
-    });
-    this.inlineAudio.addEventListener('pause', () => {
-      this.inlinePlaying = false;
-      this.renderView();
-      if (this.pausedByExternal) {
-        this.pausedByExternal = false;
-      } else if (this.playingClipId) {
-        this.syncInlineMediaSession();
-      }
-    });
-    this.inlineAudio.addEventListener('ended', () => {
-      this.inlinePlaying = false;
-      this.inlineCurrentSec = 0;
-      this.renderView();
-      playerController.releaseExternalMediaSession();
-    });
-    this.inlineAudio.addEventListener('timeupdate', () => {
-      this.inlineCurrentSec = this.inlineAudio.currentTime || 0;
-      if (Number.isFinite(this.inlineAudio.duration) && this.inlineAudio.duration > 0) {
-        this.inlineDurationSec = this.inlineAudio.duration;
-      }
-      this.renderView();
-      if (this.inlinePlaying) {
-        this.syncInlineMediaSession();
-      }
-    });
-    this.inlineAudio.addEventListener('error', () => {
-      this.inlinePlaying = false;
-      this.renderView();
-      playerController.releaseExternalMediaSession();
-      playerController.setNotice('Clip audio unavailable for inline playback.');
+    this.inlinePlayer = new InlineAudioPlayer({
+      onChange: () => this.renderView(),
+      errorNotice: 'Clip audio unavailable for inline playback.',
     });
   }
 
   protected onConnect(): void {
-    playerController.on(
-      'external-pause',
-      () => {
-        if (this.inlinePlaying) {
-          this.pausedByExternal = true;
-          this.inlineAudio.pause();
-        }
-      },
-      this.signal,
-    );
+    this.inlinePlayer.connect(this.signal);
     void this.init();
   }
 
   protected onDisconnect(): void {
-    this.stopInlineAudio();
+    this.inlinePlayer.stop();
   }
 
   public syncRoute(): void {
@@ -135,7 +84,7 @@ export class OtrClips extends OtrElement {
       this.editingId = null;
       this.editDraft = null;
       this.deletingId = null;
-      this.stopInlineAudio();
+      this.inlinePlayer.stop();
       void this.loadCurrentView();
     }
   }
@@ -254,14 +203,16 @@ export class OtrClips extends OtrElement {
   }
 
   private openInListen(clip: SavedClip): void {
-    this.stopInlineAudio();
+    this.inlinePlayer.stop();
     const startMs = Date.parse(clip.started_at_utc);
-    const params = new URLSearchParams({
-      station: clip.station_id,
-      date: formatDateISO(startMs, this.timezone),
-      at: clip.started_at_utc,
-    });
-    navigateTo(this, `/listen?${params.toString()}`);
+    navigateTo(
+      this,
+      buildListenPath({
+        stationId: clip.station_id,
+        timestampMs: startMs,
+        timezone: this.timezone,
+      }),
+    );
   }
 
   private copyQuote(clip: SavedClip): void {
@@ -431,12 +382,12 @@ export class OtrClips extends OtrElement {
     const draft = isEditing ? this.editDraft! : null;
     const isDeleting = this.deletingId === c.id;
     const audioUnavailable = this.detailClipId === c.id && !this.detailAudioAvailable;
-    const isCurrent = this.playingClipId === c.id;
-    const isPlaying = isCurrent && this.inlinePlaying;
-    const playerDur =
-      isCurrent && this.inlineDurationSec > 0 ? this.inlineDurationSec : c.duration_sec;
-    const playerCur = isCurrent ? this.inlineCurrentSec : 0;
-    const playerPct = playerDur > 0 ? Math.min(100, (playerCur / playerDur) * 100) : 0;
+    const isPlaying = this.inlinePlayer.isPlaying(c.id);
+    const {
+      currentSec: playerCur,
+      durationSec: playerDur,
+      pct: playerPct,
+    } = this.inlinePlayer.progressFor(c.id, c.duration_sec);
 
     return html`
       <article
@@ -679,96 +630,32 @@ export class OtrClips extends OtrElement {
     `;
   }
 
+  private trackForClip(clip: SavedClip): InlineAudioTrack {
+    const stationName =
+      clip.station_name || this.stationNames.get(clip.station_id) || clip.station_id;
+    const artist = clip.show_name ? `${stationName} · ${clip.show_name}` : stationName;
+    return {
+      id: clip.id,
+      src: buildSavedClipAudioURL(clip.id, 'ogg', false),
+      durationSec: clip.duration_sec,
+      mediaSession: {
+        title: clip.title || 'Saved Clip',
+        artist,
+        album: 'ontherecord · Saved Clip',
+      },
+    };
+  }
+
   private toggleInlinePlay(id: string): void {
     const clip = this.clips.find((c) => c.id === id);
     if (!clip) return;
-
-    if (this.playingClipId === id && this.inlinePlaying) {
-      this.inlineAudio.pause();
-      return;
-    }
-
-    playerController.pauseForExternalPlayback();
-    if (this.playingClipId !== id) {
-      this.playingClipId = id;
-      this.inlineCurrentSec = 0;
-      this.inlineDurationSec = clip.duration_sec;
-      this.inlineAudio.src = buildSavedClipAudioURL(id, 'ogg', false);
-      this.inlineAudio.load();
-    }
-    void this.inlineAudio.play().catch(() => {});
-    this.renderView();
+    this.inlinePlayer.toggle(this.trackForClip(clip));
   }
 
   private seekInlineClip(id: string, ratio: number): void {
     const clip = this.clips.find((c) => c.id === id);
     if (!clip) return;
-    if (this.playingClipId !== id) {
-      this.toggleInlinePlay(id);
-    }
-    const dur =
-      Number.isFinite(this.inlineAudio.duration) && this.inlineAudio.duration > 0
-        ? this.inlineAudio.duration
-        : clip.duration_sec;
-    if (dur > 0) {
-      try {
-        const nextTime = ratio * dur;
-        this.inlineAudio.currentTime = nextTime;
-        this.inlineCurrentSec = nextTime;
-        this.renderView();
-      } catch {
-        // ignore if metadata not ready yet
-      }
-    }
-  }
-
-  private syncInlineMediaSession(): void {
-    if (!this.playingClipId) return;
-    const clip = this.clips.find((c) => c.id === this.playingClipId);
-    if (!clip) return;
-    const stationName =
-      clip.station_name || this.stationNames.get(clip.station_id) || clip.station_id;
-    const artist = clip.show_name ? `${stationName} · ${clip.show_name}` : stationName;
-    const dur =
-      Number.isFinite(this.inlineAudio.duration) && this.inlineAudio.duration > 0
-        ? this.inlineAudio.duration
-        : this.inlineDurationSec || clip.duration_sec;
-    playerController.syncExternalMediaSession({
-      title: clip.title || 'Saved Clip',
-      artist,
-      album: 'ontherecord · Saved Clip',
-      playing: this.inlinePlaying,
-      durationSec: dur,
-      positionSec: this.inlineCurrentSec,
-      onPlay: () => {
-        playerController.pauseForExternalPlayback();
-        void this.inlineAudio.play().catch(() => {});
-      },
-      onPause: () => {
-        this.inlineAudio.pause();
-      },
-      onSeekTo: (seekSec) => {
-        if (dur > 0) {
-          try {
-            this.inlineAudio.currentTime = Math.max(0, Math.min(dur, seekSec));
-          } catch {
-            // ignore if metadata not ready
-          }
-        }
-      },
-    });
-  }
-
-  private stopInlineAudio(): void {
-    this.pausedByExternal = true;
-    this.inlineAudio.pause();
-    this.inlineAudio.removeAttribute('src');
-    this.inlineAudio.load();
-    this.playingClipId = null;
-    this.inlinePlaying = false;
-    this.inlineCurrentSec = 0;
-    this.inlineDurationSec = 0;
-    playerController.releaseExternalMediaSession();
+    this.inlinePlayer.seek(this.trackForClip(clip), ratio);
   }
 
   private async submitEdit(id: string): Promise<void> {
@@ -801,8 +688,8 @@ export class OtrClips extends OtrElement {
     try {
       await deleteClip(id);
       queryCache.invalidate(queryKeys.clipsRoot);
-      if (this.playingClipId === id) {
-        this.stopInlineAudio();
+      if (this.inlinePlayer.activeId === id) {
+        this.inlinePlayer.stop();
       }
       this.deletingId = null;
       this.errorMsg = '';

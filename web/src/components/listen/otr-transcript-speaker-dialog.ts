@@ -1,6 +1,7 @@
 import { html } from 'lit-html';
 import { fetchSpeakers, reassignSegmentsSpeaker, type Speaker, updateSpeaker } from '../../api';
 import { emit, navigateTo } from '../../dom';
+import { ModalDialog } from '../../lib/dialog';
 import { OtrElement } from '../../lib/element';
 import { queryCache, queryKeys } from '../../lib/query';
 import { playerController } from '../../player-controller';
@@ -14,9 +15,9 @@ export type TranscriptTurnBlock = Extract<TranscriptBlock, { kind: 'turn' }>;
 
 export class OtrTranscriptSpeakerDialog extends OtrElement {
   private dialogEl!: HTMLDialogElement;
+  private modal!: ModalDialog;
   private editingTurn: TranscriptTurnBlock | null = null;
   private speakerOptions: Speaker[] = [];
-  private keysSuspended = false;
 
   constructor() {
     super([sharedStyles, transcriptDialogSheet]);
@@ -30,26 +31,11 @@ export class OtrTranscriptSpeakerDialog extends OtrElement {
   }
 
   protected bindEvents(): void {
-    this.dialogEl.addEventListener('close', () => {
-      this.releaseGlobalKeys();
-    });
-    this.dialogEl.addEventListener('click', (e) => {
-      if (e.target === this.dialogEl) this.dialogEl.close();
-    });
+    this.modal = new ModalDialog(this.dialogEl);
   }
 
   protected onDisconnect(): void {
-    if (this.dialogEl?.open) {
-      this.dialogEl.close();
-    }
-    this.releaseGlobalKeys();
-  }
-
-  private releaseGlobalKeys(): void {
-    if (this.keysSuspended) {
-      this.keysSuspended = false;
-      playerController.setGlobalKeysSuspended(false);
-    }
+    this.modal?.close();
   }
 
   public async openSpeakerDialog(blk: TranscriptTurnBlock): Promise<void> {
@@ -67,13 +53,7 @@ export class OtrTranscriptSpeakerDialog extends OtrElement {
       this.speakerOptions = [];
     }
     this.renderSpeakerDialog('');
-    if (!this.dialogEl.open) {
-      this.dialogEl.showModal();
-    }
-    if (!this.keysSuspended) {
-      this.keysSuspended = true;
-      playerController.setGlobalKeysSuspended(true);
-    }
+    this.modal.open();
   }
 
   private renderSpeakerDialog(errMsg: string): void {
@@ -101,7 +81,7 @@ export class OtrTranscriptSpeakerDialog extends OtrElement {
             item.seg.speaker_name = updated.label;
           }
         }
-        this.dialogEl.close();
+        this.modal.close();
         playerController.refreshMediaSession();
         emit(this, 'speakers-updated', { kind: 'rename', speakerId: spkId });
       } catch (err) {
@@ -113,7 +93,7 @@ export class OtrTranscriptSpeakerDialog extends OtrElement {
       const sel = this.dialogEl.querySelector<HTMLSelectElement>('#spk-reassign-select');
       const targetId = (sel?.value || '').trim();
       if (targetId === spkId) {
-        this.dialogEl.close();
+        this.modal.close();
         return;
       }
       const segIds = blk.segments.map((s) => s.item.seg.id);
@@ -128,7 +108,7 @@ export class OtrTranscriptSpeakerDialog extends OtrElement {
             item.seg.speaker_name = targetId ? targetSpk?.label || 'Speaker' : undefined;
           }
         }
-        this.dialogEl.close();
+        this.modal.close();
         playerController.refreshMediaSession();
         emit(this, 'speakers-updated', { kind: 'reassign', speakerId: targetId });
       } catch (err) {
@@ -171,14 +151,14 @@ export class OtrTranscriptSpeakerDialog extends OtrElement {
               type="button"
               class="btn sm"
               @click=${() => {
-                this.dialogEl.close();
+                this.modal.close();
                 navigateTo(this, `/search?speaker=${encodeURIComponent(spkId)}`);
               }}
             >
               View appearances
             </button>
             <div class="group">
-              <button type="button" class="btn sm" @click=${() => this.dialogEl.close()}>
+              <button type="button" class="btn sm" @click=${() => this.modal.close()}>
                 Cancel
               </button>
               <button type="submit" class="btn sm primary">Save name</button>

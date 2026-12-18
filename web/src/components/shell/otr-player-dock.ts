@@ -1,6 +1,6 @@
 import { html } from 'lit-html';
 import type { PlaybackSnapshot } from '../../audio-engine';
-import { navigateTo } from '../../dom';
+import { navigateTo, onOtrEvent } from '../../dom';
 import { iconLink, iconMore, iconPause, iconPlay, iconRadio, iconScissors } from '../../icons';
 import { OtrElement } from '../../lib/element';
 import { formatClock, formatTimeHover } from '../../lib/format';
@@ -202,12 +202,10 @@ export class OtrPlayerDock extends OtrElement {
   }
 
   protected bindEvents(): void {
-    this.timelineEl.addEventListener('seek', (e: Event) => {
-      const ms = (e as CustomEvent<{ ms: number }>).detail.ms;
+    onOtrEvent(this.timelineEl, 'seek', ({ ms }) => {
       playerController.seek(ms, playerController.getSnapshot().playing);
     });
-    this.timelineEl.addEventListener('trim-change', (e: Event) => {
-      const { startMs, endMs } = (e as CustomEvent<{ startMs: number; endMs: number }>).detail;
+    onOtrEvent(this.timelineEl, 'trim-change', ({ startMs, endMs }) => {
       playerController.setTrimRange(startMs, endMs);
     });
 

@@ -1,6 +1,7 @@
 import { html } from 'lit-html';
 import { emit, navigateTo } from '../../dom';
 import { iconBook, iconClose, iconHelp } from '../../icons';
+import { ModalDialog } from '../../lib/dialog';
 import { POWER_TIPS, renderShortcutRows, SHORTCUT_SCOPES } from '../../lib/docs';
 import { OtrElement } from '../../lib/element';
 import { createSheet, sharedStyles } from '../../shared-styles';
@@ -10,25 +11,22 @@ const helpDialogSheet = createSheet(helpDialogCSS);
 
 export class OtrHelpDialog extends OtrElement {
   private dialogEl!: HTMLDialogElement;
+  private modal!: ModalDialog;
 
   constructor() {
     super([sharedStyles, helpDialogSheet]);
   }
 
   public get isOpen(): boolean {
-    return Boolean(this.dialogEl?.open);
+    return this.modal?.isOpen ?? false;
   }
 
   public open(): void {
-    if (!this.dialogEl.open) {
-      this.dialogEl.showModal();
-    }
+    this.modal.open();
   }
 
   public close(): void {
-    if (this.dialogEl?.open) {
-      this.dialogEl.close();
-    }
+    this.modal?.close();
   }
 
   protected renderShell(): void {
@@ -84,10 +82,10 @@ export class OtrHelpDialog extends OtrElement {
   }
 
   protected bindEvents(): void {
-    this.$('#btn-help-close').addEventListener('click', () => this.dialogEl.close());
-    this.dialogEl.addEventListener('click', (e) => {
-      if (e.target === this.dialogEl) this.dialogEl.close();
+    this.modal = new ModalDialog(this.dialogEl, {
+      onClose: () => emit(this, 'dialog-close', { kind: 'help' }),
     });
+    this.$('#btn-help-close').addEventListener('click', () => this.modal.close());
     this.$('#help-guide-link').addEventListener('click', (e) => {
       const me = e as MouseEvent;
       if (
@@ -101,12 +99,13 @@ export class OtrHelpDialog extends OtrElement {
         return;
       }
       e.preventDefault();
-      this.dialogEl.close();
+      this.modal.close();
       navigateTo(this, '/help');
     });
-    this.dialogEl.addEventListener('close', () => {
-      emit(this, 'dialog-close', { kind: 'help' });
-    });
+  }
+
+  protected onDisconnect(): void {
+    this.modal?.close();
   }
 }
 

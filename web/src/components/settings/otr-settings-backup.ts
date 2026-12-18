@@ -51,7 +51,7 @@ export class OtrSettingsBackup extends OtrElement {
         msg: `Imported ${res.stations} station(s), ${res.glossary} glossary term(s), ${res.aliases ?? 0} alias rule(s), and ${res.watchlist ?? 0} watchlist rule(s). Recorders reloaded.`,
         isErr: false,
       };
-      emit(this, 'settings-imported', {});
+      emit(this, 'settings-imported');
     } catch (err) {
       this.feedback = {
         msg: `Import failed: ${(err as Error).message}`,

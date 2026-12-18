@@ -318,6 +318,8 @@
   font-weight: var(--font-weight-bold);
   text-transform: uppercase;
   letter-spacing: var(--font-letter-spacing-wider);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 32px;
 }
 .tx-show-divider:first-child {
   margin-top: var(--space-0-5);
@@ -342,6 +344,8 @@
   color: var(--color-text-muted-dim);
   font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 24px;
 }
 .tx-break-divider::before,
 .tx-break-divider::after {
@@ -371,6 +375,7 @@
   margin-top: var(--space-0-5);
   padding-top: var(--space-1-5);
   padding-bottom: var(--space-2);
+  contain-intrinsic-size: auto 72px;
 }
 .tx-turn:first-child {
   margin-top: 0;

@@ -298,7 +298,7 @@ export class OtrSettingsStations extends OtrElement {
                       <button
                         type="button"
                         class="btn sm"
-                        @click=${() => emit(this, 'request-import-yaml', {})}
+                        @click=${() => emit(this, 'request-import-yaml')}
                       >
                         ${iconUpload} Import YAML
                       </button>

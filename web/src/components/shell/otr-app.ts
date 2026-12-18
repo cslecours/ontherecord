@@ -1,4 +1,5 @@
 import { html, type TemplateResult } from 'lit-html';
+import { onOtrEvent } from '../../dom';
 import {
   iconActivity,
   iconBook,
@@ -231,18 +232,10 @@ export class OtrApp extends OtrElement {
     this.helpTopBtn.addEventListener('click', openHelp);
     this.helpSideBtn.addEventListener('click', openHelp);
 
-    this.root.addEventListener('theme-change', (e: Event) => {
-      const next = (e as CustomEvent<{ theme: ThemePreference }>).detail?.theme;
-      if (!next) return;
-      this.themePref = next;
+    onOtrEvent(this.root, 'theme-change', ({ theme }) => {
+      if (!theme) return;
+      this.themePref = theme;
       this.renderThemeButtons();
-    });
-
-    // Restore global player shortcuts (Space / arrows) once all modal dialogs are closed.
-    this.root.addEventListener('dialog-close', () => {
-      if (!this.helpDialogEl?.isOpen && !this.themeDialogEl?.isOpen) {
-        playerController.setGlobalKeysSuspended(false);
-      }
     });
 
     this.sidebarCollapseBtn.addEventListener('click', () => {
@@ -283,13 +276,12 @@ export class OtrApp extends OtrElement {
     this.root.addEventListener('pointerover', onPrefetch);
     this.root.addEventListener('focusin', onPrefetch);
 
-    this.root.addEventListener('navigate', (e: Event) => {
-      const path = (e as CustomEvent<{ path: string }>).detail.path;
+    onOtrEvent(this.root, 'navigate', ({ path }) => {
       this.navigate(path);
     });
 
-    this.root.addEventListener('player-deck-visibility', (e: Event) => {
-      this.playerDeckVisible = Boolean((e as CustomEvent<{ visible: boolean }>).detail?.visible);
+    onOtrEvent(this.root, 'player-deck-visibility', ({ visible }) => {
+      this.playerDeckVisible = Boolean(visible);
       this.syncDockVisibility();
     });
   }
@@ -422,7 +414,6 @@ export class OtrApp extends OtrElement {
     }
     if (seq !== this.dialogSeq || !this.isConnected || dialog.isOpen) return;
     this.themeDialogEl?.close();
-    playerController.setGlobalKeysSuspended(true);
     dialog.open();
   }
 
@@ -440,7 +431,6 @@ export class OtrApp extends OtrElement {
     }
     if (seq !== this.dialogSeq || !this.isConnected || dialog.isOpen) return;
     this.helpDialogEl?.close();
-    playerController.setGlobalKeysSuspended(true);
     dialog.open(this.themePref);
   }
 

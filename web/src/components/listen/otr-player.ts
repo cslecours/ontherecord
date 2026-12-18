@@ -2,7 +2,7 @@ import { html } from 'lit-html';
 import { live } from 'lit-html/directives/live.js';
 import type { StationView, TimelineResponse } from '../../api';
 import type { PlaybackSnapshot } from '../../audio-engine';
-import { emit } from '../../dom';
+import { emit, onOtrEvent } from '../../dom';
 import {
   iconChevronDown,
   iconChevronUp,
@@ -221,12 +221,10 @@ export class OtrPlayer extends OtrElement {
   }
 
   protected bindEvents(): void {
-    this.timelineEl.addEventListener('seek', (e: Event) => {
-      const ms = (e as CustomEvent<{ ms: number }>).detail.ms;
+    onOtrEvent(this.timelineEl, 'seek', ({ ms }) => {
       playerController.seek(ms, playerController.getSnapshot().playing);
     });
-    this.timelineEl.addEventListener('trim-change', (e: Event) => {
-      const { startMs, endMs } = (e as CustomEvent<{ startMs: number; endMs: number }>).detail;
+    onOtrEvent(this.timelineEl, 'trim-change', ({ startMs, endMs }) => {
       playerController.setTrimRange(startMs, endMs);
     });
 

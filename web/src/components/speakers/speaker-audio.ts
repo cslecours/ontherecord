@@ -1,8 +1,7 @@
 import { html, type TemplateResult } from 'lit-html';
 import type { SpeakerDetail, TranscriptEntity, TranscriptSegment } from '../../api';
 import { iconPause, iconPlay } from '../../icons';
-import { formatDateISO } from '../../lib/format';
-import { playerController } from '../../player-controller';
+import { buildListenPath, InlineDvrPlayer, type ListenTarget } from '../../lib/inline-audio';
 import { pickOrderedSamples } from './speaker-helpers';
 
 export interface SpeakerAudioHost {
@@ -25,35 +24,27 @@ export interface ActiveSpeakerSample {
  */
 export class SpeakerAudioController {
   private readonly host: SpeakerAudioHost;
+  private readonly dvr: InlineDvrPlayer;
   private sampleIndexBySpeaker = new Map<string, number>();
-  private playingSpeakerId: string | null = null;
-  private loadingSampleId: string | null = null;
 
   constructor(host: SpeakerAudioHost) {
     this.host = host;
+    this.dvr = new InlineDvrPlayer({
+      onChange: () => this.host.onChange(),
+      onError: (msg) => this.host.onError(msg),
+    });
   }
 
   public connect(signal: AbortSignal): void {
-    playerController.on(
-      'playback',
-      (snap) => {
-        if (!snap.playing && this.playingSpeakerId && !this.loadingSampleId) {
-          this.playingSpeakerId = null;
-          this.host.onChange();
-        } else if (snap.playing && this.playingSpeakerId) {
-          this.host.onChange();
-        }
-      },
-      signal,
-    );
+    this.dvr.connect(signal);
   }
 
   public isPlaying(speakerId: string): boolean {
-    return this.playingSpeakerId === speakerId && playerController.getSnapshot().playing;
+    return this.dvr.isPlaying(speakerId);
   }
 
   public isLoading(speakerId: string): boolean {
-    return this.loadingSampleId === speakerId;
+    return this.dvr.isLoading(speakerId);
   }
 
   public orderedSamplesFor(speakerId: string): TranscriptSegment[] {
@@ -78,108 +69,73 @@ export class SpeakerAudioController {
 
   public async toggleSpeakerSample(speakerId: string, stepDelta = 0): Promise<void> {
     if (!speakerId) return;
-    if (stepDelta === 0 && this.isPlaying(speakerId)) {
-      playerController.togglePlay();
-      this.playingSpeakerId = null;
-      this.host.onChange();
+    if (stepDelta === 0 && this.dvr.pauseIfPlaying(speakerId)) {
       return;
     }
 
-    playerController.unlockAudio();
-
-    this.loadingSampleId = speakerId;
-    this.playingSpeakerId = speakerId;
-    this.host.onChange();
-    try {
-      const detail = await this.host.ensureSpeakerDetail(speakerId);
-      const samples = detail ? pickOrderedSamples(detail.recent_segments) : [];
-      if (samples.length === 0) {
-        this.playingSpeakerId = null;
-        this.host.onError('No audio segment available for this speaker.');
-        return;
-      }
-      const cur = this.sampleIndexBySpeaker.get(speakerId) ?? 0;
-      const nextIdx = (cur + stepDelta + samples.length) % samples.length;
-      this.sampleIndexBySpeaker.set(speakerId, nextIdx);
-      await this.playSegmentInternal(samples[nextIdx]);
-    } catch (err) {
-      this.playingSpeakerId = null;
-      this.host.onError(err instanceof Error ? err.message : 'Could not play voice sample');
-    } finally {
-      this.loadingSampleId = null;
-      this.host.onChange();
-    }
+    await this.dvr.play(
+      speakerId,
+      async () => {
+        const detail = await this.host.ensureSpeakerDetail(speakerId);
+        const samples = detail ? pickOrderedSamples(detail.recent_segments) : [];
+        if (samples.length === 0) {
+          this.host.onError('No audio segment available for this speaker.');
+          return null;
+        }
+        const cur = this.sampleIndexBySpeaker.get(speakerId) ?? 0;
+        const nextIdx = (cur + stepDelta + samples.length) % samples.length;
+        this.sampleIndexBySpeaker.set(speakerId, nextIdx);
+        return this.targetForSegment(samples[nextIdx]);
+      },
+      'Could not play voice sample',
+    );
   }
 
   public async playSpecificSegment(speakerId: string, seg: TranscriptSegment): Promise<void> {
-    playerController.unlockAudio();
-    this.loadingSampleId = speakerId;
-    this.playingSpeakerId = speakerId;
     const samples = this.orderedSamplesFor(speakerId);
     const idx = samples.findIndex((s) => s.id === seg.id);
     if (idx >= 0) this.sampleIndexBySpeaker.set(speakerId, idx);
-    this.host.onChange();
-    try {
-      await this.playSegmentInternal(seg);
-    } catch (err) {
-      this.playingSpeakerId = null;
-      this.host.onError(err instanceof Error ? err.message : 'Could not play voice sample');
-    } finally {
-      this.loadingSampleId = null;
-      this.host.onChange();
-    }
+    await this.dvr.play(speakerId, () => this.targetForSegment(seg), 'Could not play voice sample');
   }
 
   public playMentionOccurrence(occ: TranscriptEntity): void {
-    const startMs = Date.parse(occ.started_at_utc);
-    if (!Number.isFinite(startMs)) return;
-    const jumpMs = Math.max(0, startMs - 3_000);
-    const dateStr = formatDateISO(jumpMs, this.host.getTimezone());
-    const params = new URLSearchParams({
-      station: occ.station_id,
-      date: dateStr,
-      at: new Date(jumpMs).toISOString(),
-    });
-    if (this.playingSpeakerId) {
-      this.playingSpeakerId = null;
-      this.host.onChange();
-    }
-    playerController.unlockAudio();
-    void playerController.openFromRouteSearch(params.toString());
+    const target = this.targetForMention(occ);
+    if (!target) return;
+    this.dvr.playDetached(target);
   }
 
   public listenUrlForSegment(seg: TranscriptSegment): string {
-    const startMs = Date.parse(seg.started_at_utc);
-    const dateStr = formatDateISO(startMs, this.host.getTimezone());
-    const params = new URLSearchParams({
-      station: seg.station_id,
-      date: dateStr,
-      at: new Date(Math.max(0, startMs - 300)).toISOString(),
-    });
-    return `/listen?${params.toString()}`;
+    return buildListenPath(this.targetForSegment(seg));
   }
 
   public listenUrlForMention(occ: TranscriptEntity): string {
     const startMs = Date.parse(occ.started_at_utc);
-    const jumpMs = Math.max(0, startMs - 3_000);
-    const dateStr = formatDateISO(jumpMs, this.host.getTimezone());
-    const params = new URLSearchParams({
-      station: occ.station_id,
-      date: dateStr,
-      at: new Date(jumpMs).toISOString(),
+    return buildListenPath({
+      stationId: occ.station_id,
+      timestampMs: startMs,
+      timezone: this.host.getTimezone(),
+      leadInMs: 3_000,
     });
-    return `/listen?${params.toString()}`;
   }
 
-  private async playSegmentInternal(sample: TranscriptSegment): Promise<void> {
-    const startMs = Date.parse(sample.started_at_utc);
-    const dateStr = formatDateISO(startMs, this.host.getTimezone());
-    const params = new URLSearchParams({
-      station: sample.station_id,
-      date: dateStr,
-      at: new Date(Math.max(0, startMs - 300)).toISOString(),
-    });
-    await playerController.openFromRouteSearch(params.toString());
+  private targetForSegment(seg: TranscriptSegment): ListenTarget {
+    return {
+      stationId: seg.station_id,
+      timestampMs: Date.parse(seg.started_at_utc),
+      timezone: this.host.getTimezone(),
+      leadInMs: 300,
+    };
+  }
+
+  private targetForMention(occ: TranscriptEntity): ListenTarget | null {
+    const startMs = Date.parse(occ.started_at_utc);
+    if (!Number.isFinite(startMs)) return null;
+    return {
+      stationId: occ.station_id,
+      timestampMs: startMs,
+      timezone: this.host.getTimezone(),
+      leadInMs: 3_000,
+    };
   }
 }
 

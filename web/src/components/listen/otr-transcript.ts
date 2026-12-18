@@ -1,5 +1,6 @@
 import { html, type TemplateResult } from 'lit-html';
 import type { PlaybackSnapshot } from '../../audio-engine';
+import { onOtrEvent } from '../../dom';
 import {
   iconCheck,
   iconChevronDown,
@@ -49,6 +50,8 @@ export class OtrTranscript extends OtrElement {
   private trimRafId: number | null = null;
   private exportMenuOpen = false;
   private expanded = false;
+  private streamDirty = true;
+  private streamRendered = false;
   private lastAutoExpandedQuery = '';
 
   private headEl!: HTMLElement;
@@ -248,7 +251,7 @@ export class OtrTranscript extends OtrElement {
       playerController.setSearchHighlightQuery('');
     });
 
-    this.speakerDialogEl.addEventListener('speakers-updated', () => {
+    onOtrEvent(this.speakerDialogEl, 'speakers-updated', () => {
       this.renderTranscript();
     });
 
@@ -362,7 +365,8 @@ export class OtrTranscript extends OtrElement {
     if (q && q !== this.lastAutoExpandedQuery) {
       this.lastAutoExpandedQuery = q;
       if (!this.expanded) {
-        this.setExpanded(true, false);
+        this.expanded = true;
+        this.syncExpandedUI();
       }
     } else if (!q) {
       this.lastAutoExpandedQuery = '';
@@ -373,6 +377,9 @@ export class OtrTranscript extends OtrElement {
     this.expanded = open;
     this.syncExpandedUI();
     if (open) {
+      if (this.streamDirty) {
+        this.renderTranscript();
+      }
       this.scheduleTrimHighlights();
       if (locate && playerController.activeSegmentId != null) {
         window.requestAnimationFrame(() => {
@@ -537,6 +544,48 @@ export class OtrTranscript extends OtrElement {
     this.maxSegDurationMs = 0;
     this.turnBlocks.clear();
     this.highlightedSegId = null;
+
+    // Defer building thousands of transcript DOM nodes while the panel is collapsed.
+    if (!this.expanded) {
+      this.streamDirty = true;
+      if (this.streamRendered) {
+        this.renderLit(html``, this.streamEl);
+        this.streamRendered = false;
+      }
+      this.searchBannerEl.classList.add('hidden');
+      if (
+        playerController.transcriptStatus === 'loading' ||
+        playerController.transcriptStatus === 'idle' ||
+        playerController.transcriptStatus === 'error'
+      ) {
+        this.countsEl.textContent = '';
+      } else {
+        const allSegments = playerController.segments;
+        if (allSegments.length === 0) {
+          this.countsEl.textContent = '0 segments';
+        } else {
+          const filterNorm = foldAccentLower(playerController.transcriptFilter.trim());
+          if (filterNorm) {
+            let matchCount = 0;
+            for (const s of allSegments) {
+              if (s.normText.includes(filterNorm)) matchCount++;
+            }
+            this.countsEl.textContent =
+              matchCount === 0
+                ? `0 / ${allSegments.length} segments`
+                : `${matchCount} of ${allSegments.length} matching`;
+          } else {
+            this.countsEl.textContent = `${allSegments.length} segments`;
+          }
+        }
+      }
+      this.syncActiveClipPill();
+      this.syncPreview();
+      return;
+    }
+
+    this.streamDirty = false;
+    this.streamRendered = true;
 
     if (
       playerController.transcriptStatus === 'loading' ||
@@ -799,6 +848,7 @@ export class OtrTranscript extends OtrElement {
   }
 
   private syncTrimHighlights(): void {
+    if (this.streamDirty) return;
     const trimActive =
       playerController.trimEnabled &&
       playerController.trimStartMs != null &&

@@ -1,5 +1,6 @@
 import { html, type TemplateResult } from 'lit-html';
 import { fetchSettings, fetchSpeakerDetail, fetchSpeakers } from '../../api';
+import type { OtrCustomEvent, SettingsDirtyTab } from '../../dom';
 import { iconBell, iconDownload, iconFileText, iconRadio } from '../../icons';
 import { OtrElement } from '../../lib/element';
 import { isAbortError } from '../../lib/http';
@@ -16,11 +17,7 @@ import './otr-settings-intel';
 import './otr-settings-glossary';
 import './otr-settings-backup';
 
-interface DirtyTabs {
-  stations: boolean;
-  intel: boolean;
-  glossary: boolean;
-}
+type DirtyTabs = Record<SettingsDirtyTab, boolean>;
 
 export class OtrSettings extends OtrElement {
   private activeTab: SettingsTab = 'stations';
@@ -92,8 +89,8 @@ export class OtrSettings extends OtrElement {
     }
   }
 
-  private onDirtyChange(e: Event): void {
-    const detail = (e as CustomEvent<{ tab: keyof DirtyTabs; dirty: boolean }>).detail;
+  private onDirtyChange(e: OtrCustomEvent<'dirty-change'>): void {
+    const detail = e.detail;
     if (!detail) return;
     if (this.dirtyTabs[detail.tab] !== detail.dirty) {
       this.dirtyTabs = { ...this.dirtyTabs, [detail.tab]: detail.dirty };
@@ -219,7 +216,7 @@ export class OtrSettings extends OtrElement {
 
         <div class=${`tab-panel ${this.activeTab === 'stations' ? '' : 'hidden'}`}>
           <otr-settings-stations
-            @dirty-change=${(e: Event) => this.onDirtyChange(e)}
+            @dirty-change=${(e: OtrCustomEvent<'dirty-change'>) => this.onDirtyChange(e)}
             @settings-saved=${() => void this.load()}
             @request-import-yaml=${() => {
               this.setActiveTab('backup', true);
@@ -230,13 +227,13 @@ export class OtrSettings extends OtrElement {
 
         <div class=${`tab-panel ${this.activeTab === 'intel' ? '' : 'hidden'}`}>
           <otr-settings-intel
-            @dirty-change=${(e: Event) => this.onDirtyChange(e)}
+            @dirty-change=${(e: OtrCustomEvent<'dirty-change'>) => this.onDirtyChange(e)}
           ></otr-settings-intel>
         </div>
 
         <div class=${`tab-panel ${this.activeTab === 'glossary' ? '' : 'hidden'}`}>
           <otr-settings-glossary
-            @dirty-change=${(e: Event) => this.onDirtyChange(e)}
+            @dirty-change=${(e: OtrCustomEvent<'dirty-change'>) => this.onDirtyChange(e)}
           ></otr-settings-glossary>
         </div>
 

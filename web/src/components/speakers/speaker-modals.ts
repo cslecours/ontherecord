@@ -10,6 +10,7 @@ import {
   type SpeakerDuplicatePair,
 } from '../../api';
 import { iconClose, iconTrash } from '../../icons';
+import { ModalDialog } from '../../lib/dialog';
 import { formatHumanDuration } from '../../lib/format';
 import { queryCache, queryKeys } from '../../lib/query';
 import { playerController } from '../../player-controller';
@@ -32,23 +33,24 @@ export interface SpeakerModalHost {
  */
 export class SpeakerModalController {
   private readonly modalEl: HTMLDialogElement;
+  private readonly modal: ModalDialog;
   private readonly audio: SpeakerAudioController;
   private readonly host: SpeakerModalHost;
   private rerenderFn: (() => void) | null = null;
   private onCloseCleanup: (() => void) | null = null;
-  private keysSuspended = false;
 
   constructor(modalEl: HTMLDialogElement, audio: SpeakerAudioController, host: SpeakerModalHost) {
     this.modalEl = modalEl;
     this.audio = audio;
     this.host = host;
 
-    this.modalEl.addEventListener('close', () => {
-      this.releaseGlobalKeys();
-      this.rerenderFn = null;
-      const cleanup = this.onCloseCleanup;
-      this.onCloseCleanup = null;
-      cleanup?.();
+    this.modal = new ModalDialog(modalEl, {
+      onClose: () => {
+        this.rerenderFn = null;
+        const cleanup = this.onCloseCleanup;
+        this.onCloseCleanup = null;
+        cleanup?.();
+      },
     });
   }
 
@@ -58,10 +60,10 @@ export class SpeakerModalController {
 
   public close(): void {
     this.rerenderFn = null;
-    if (this.modalEl.open) {
-      this.modalEl.close();
+    if (this.modal.isOpen) {
+      this.modal.close();
     } else {
-      this.releaseGlobalKeys();
+      this.modal.close();
       const cleanup = this.onCloseCleanup;
       this.onCloseCleanup = null;
       cleanup?.();
@@ -71,27 +73,11 @@ export class SpeakerModalController {
   public dispose(): void {
     this.onCloseCleanup = null;
     this.rerenderFn = null;
-    if (this.modalEl.open) {
-      this.modalEl.close();
-    }
-    this.releaseGlobalKeys();
+    this.modal.close();
   }
 
   private showDialog(): void {
-    if (!this.modalEl.open) {
-      this.modalEl.showModal();
-    }
-    if (!this.keysSuspended) {
-      this.keysSuspended = true;
-      playerController.setGlobalKeysSuspended(true);
-    }
-  }
-
-  private releaseGlobalKeys(): void {
-    if (this.keysSuspended) {
-      this.keysSuspended = false;
-      playerController.setGlobalKeysSuspended(false);
-    }
+    this.modal.open();
   }
 
   public async openMergeModal(sp: Speaker, preselectedOther?: Speaker): Promise<void> {

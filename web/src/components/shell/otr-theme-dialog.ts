@@ -1,6 +1,7 @@
 import { html, type TemplateResult } from 'lit-html';
 import { emit } from '../../dom';
 import { iconCheck, iconClose, iconPalette, iconSparkles } from '../../icons';
+import { ModalDialog } from '../../lib/dialog';
 import { OtrElement } from '../../lib/element';
 import {
   normalizeThemePreference,
@@ -19,6 +20,7 @@ const themeDialogSheet = createSheet(themeDialogCSS);
 
 export class OtrThemeDialog extends OtrElement {
   private dialogEl!: HTMLDialogElement;
+  private modal!: ModalDialog;
   private themeCardBtns: HTMLButtonElement[] = [];
   private themePref: ThemePreference = 'system';
 
@@ -27,21 +29,17 @@ export class OtrThemeDialog extends OtrElement {
   }
 
   public get isOpen(): boolean {
-    return Boolean(this.dialogEl?.open);
+    return this.modal?.isOpen ?? false;
   }
 
   public open(currentPref: ThemePreference): void {
     this.themePref = currentPref;
     this.syncActiveCard();
-    if (!this.dialogEl.open) {
-      this.dialogEl.showModal();
-    }
+    this.modal.open();
   }
 
   public close(): void {
-    if (this.dialogEl?.open) {
-      this.dialogEl.close();
-    }
+    this.modal?.close();
   }
 
   public setTheme(pref: ThemePreference): void {
@@ -125,14 +123,11 @@ export class OtrThemeDialog extends OtrElement {
   }
 
   protected bindEvents(): void {
-    this.$('#btn-theme-close').addEventListener('click', () => this.dialogEl.close());
-    this.$('#btn-theme-done').addEventListener('click', () => this.dialogEl.close());
-    this.dialogEl.addEventListener('click', (e) => {
-      if (e.target === this.dialogEl) this.dialogEl.close();
+    this.modal = new ModalDialog(this.dialogEl, {
+      onClose: () => emit(this, 'dialog-close', { kind: 'theme' }),
     });
-    this.dialogEl.addEventListener('close', () => {
-      emit(this, 'dialog-close', { kind: 'theme' });
-    });
+    this.$('#btn-theme-close').addEventListener('click', () => this.modal.close());
+    this.$('#btn-theme-done').addEventListener('click', () => this.modal.close());
 
     for (const btn of this.themeCardBtns) {
       btn.addEventListener('click', () => {
@@ -144,6 +139,10 @@ export class OtrThemeDialog extends OtrElement {
       const next = pickRandomFunTheme(this.themePref);
       this.applyChoice(next);
     });
+  }
+
+  protected onDisconnect(): void {
+    this.modal?.close();
   }
 
   private applyChoice(choice: ThemePreference): void {

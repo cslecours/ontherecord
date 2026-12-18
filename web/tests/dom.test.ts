@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { type MarkedPart, renderHeadline } from '../src/dom';
+import { emit, type MarkedPart, navigateTo, onOtrEvent, renderHeadline } from '../src/dom';
 
 function inspectMarked(parts: MarkedPart[]): Array<string | { mark: string }> {
   return parts.map((p) => {
@@ -46,5 +46,52 @@ describe('renderHeadline', () => {
   it('handles empty strings and plain text with no marks', () => {
     assert.deepEqual(inspectMarked(renderHeadline('')), []);
     assert.deepEqual(inspectMarked(renderHeadline('plain text')), ['plain text']);
+  });
+});
+
+describe('typed DOM events (emit / onOtrEvent / navigateTo)', () => {
+  it('dispatches bubbling, composed typed CustomEvents and delivers details to onOtrEvent', () => {
+    const target = new EventTarget();
+    const received: Array<{ ms: number; bubbles: boolean; composed: boolean }> = [];
+
+    const off = onOtrEvent(target, 'seek', (detail, event) => {
+      received.push({ ms: detail.ms, bubbles: event.bubbles, composed: event.composed });
+    });
+
+    emit(target, 'seek', { ms: 42_000 });
+    assert.deepEqual(received, [{ ms: 42_000, bubbles: true, composed: true }]);
+
+    off();
+    emit(target, 'seek', { ms: 99_000 });
+    assert.equal(received.length, 1);
+  });
+
+  it('supports void-detail events, AbortSignal cleanup, and navigateTo', () => {
+    const target = new EventTarget();
+    const ac = new AbortController();
+    const paths: string[] = [];
+    let imports = 0;
+
+    onOtrEvent(target, 'navigate', ({ path }) => paths.push(path), ac.signal);
+    onOtrEvent(
+      target,
+      'settings-imported',
+      (detail) => {
+        assert.equal(detail, null);
+        imports += 1;
+      },
+      ac.signal,
+    );
+
+    navigateTo(target, '/clips/abc');
+    emit(target, 'settings-imported');
+    assert.deepEqual(paths, ['/clips/abc']);
+    assert.equal(imports, 1);
+
+    ac.abort();
+    navigateTo(target, '/speakers');
+    emit(target, 'settings-imported');
+    assert.deepEqual(paths, ['/clips/abc']);
+    assert.equal(imports, 1);
   });
 });
