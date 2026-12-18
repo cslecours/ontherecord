@@ -1,39 +1,42 @@
-// Small zero-dependency DOM & safety helpers for native Web Components.
+// Small DOM, navigation & safe highlight helpers for native Web Components.
+import { html, type TemplateResult } from 'lit-html';
 
-const ESC_MAP: Record<string, string> = {
-  '&': '&amp;',
-  '<': '&lt;',
-  '>': '&gt;',
-  '"': '&quot;',
-  "'": '&#39;',
-};
-
-/** Escapes untrusted text before interpolating into HTML template strings. */
-export function esc(value: unknown): string {
-  return String(value ?? '').replace(/[&<>"']/g, (ch) => ESC_MAP[ch]);
-}
+export type MarkedPart = string | TemplateResult;
 
 /**
- * Sanitizes a search headline snippet so only balanced literal <mark>...</mark>
- * tags remain HTML; all other tags and characters are escaped.
+ * Parses a search headline snippet so only balanced literal <mark>...</mark>
+ * tags become <mark> templates; all other tags and characters stay plain text.
  */
-export function sanitizeHeadline(raw: string): string {
+export function renderHeadline(raw: string): MarkedPart[] {
   const parts = raw.split(/(<\/?mark>)/gi);
+  const out: MarkedPart[] = [];
   let open = false;
-  let out = '';
+  let buf = '';
+  const flushPlain = () => {
+    if (buf) {
+      out.push(buf);
+      buf = '';
+    }
+  };
   for (const part of parts) {
+    if (!part) continue;
     const lower = part.toLowerCase();
     if (lower === '<mark>' && !open) {
-      out += '<mark>';
+      flushPlain();
       open = true;
     } else if (lower === '</mark>' && open) {
-      out += '</mark>';
+      out.push(html`<mark>${buf}</mark>`);
+      buf = '';
       open = false;
     } else {
-      out += esc(part);
+      buf += part;
     }
   }
-  if (open) out += '</mark>';
+  if (open) {
+    out.push(html`<mark>${buf}</mark>`);
+  } else {
+    flushPlain();
+  }
   return out;
 }
 

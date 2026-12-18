@@ -1,5 +1,4 @@
 import { html, type TemplateResult } from 'lit-html';
-import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import type { Speaker, SpeakerDetail, TranscriptEntity, TranscriptSegment } from '../../api';
 import { iconMerge, iconPlay, iconSearch } from '../../icons';
 import { formatClock, formatDateISO, formatHumanDuration } from '../../lib/format';
@@ -331,7 +330,7 @@ export function renderSpeakerDetailView(
                             <span class="spk-quote-meta">
                               ${ts}${stName ? ` · ${stName}` : ''}${occ.show_name ? ` · ${occ.show_name}` : ''}
                             </span>
-                            <span class="spk-quote-text">${unsafeHTML(highlightText(occ.snippet, occ.entity_text))}</span>
+                            <span class="spk-quote-text">${highlightText(occ.snippet, occ.entity_text)}</span>
                           </div>
                           <div class="group">
                             <button

@@ -1,5 +1,4 @@
 import { html, type TemplateResult } from 'lit-html';
-import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import type { WatchlistHit } from '../../api';
 import { iconBell, iconHelp, iconMic, iconPlay } from '../../icons';
 import { formatClock, formatDateISO } from '../../lib/format';
@@ -224,7 +223,7 @@ function renderHitCard(
         </button>
       </div>
       <div class="hit-text">
-        ${kind === 'term' ? unsafeHTML(highlightText(h.snippet, h.matched_term)) : h.snippet}
+        ${kind === 'term' ? highlightText(h.snippet, h.matched_term) : h.snippet}
       </div>
     </article>
   `;

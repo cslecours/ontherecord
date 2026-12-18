@@ -1,45 +1,50 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { esc, sanitizeHeadline } from '../src/dom';
+import { type MarkedPart, renderHeadline } from '../src/dom';
 
-describe('esc', () => {
-  it('escapes HTML special characters', () => {
-    assert.equal(
-      esc(`<script>alert("x" & 'y')</script>`),
-      '&lt;script&gt;alert(&quot;x&quot; &amp; &#39;y&#39;)&lt;/script&gt;',
+function inspectMarked(parts: MarkedPart[]): Array<string | { mark: string }> {
+  return parts.map((p) => {
+    if (typeof p === 'string') return p;
+    assert.deepEqual([...p.strings], ['<mark>', '</mark>']);
+    assert.equal(p.values.length, 1);
+    assert.equal(typeof p.values[0], 'string');
+    return { mark: p.values[0] as string };
+  });
+}
+
+describe('renderHeadline', () => {
+  it('converts balanced <mark> tags to templates while keeping other HTML as plain text', () => {
+    assert.deepEqual(
+      inspectMarked(renderHeadline('Hello <mark>Café</mark> & <script>evil()</script>')),
+      ['Hello ', { mark: 'Café' }, ' & <script>evil()</script>'],
     );
   });
 
-  it('handles nullish and primitive values safely', () => {
-    assert.equal(esc(null), '');
-    assert.equal(esc(undefined), '');
-    assert.equal(esc(42), '42');
-  });
-});
-
-describe('sanitizeHeadline', () => {
-  it('preserves balanced <mark> tags while escaping other HTML', () => {
-    assert.equal(
-      sanitizeHeadline('Hello <mark>Café</mark> & <script>evil()</script>'),
-      'Hello <mark>Café</mark> &amp; &lt;script&gt;evil()&lt;/script&gt;',
+  it('keeps <mark> tags with attributes as plain text and closes unclosed <mark>', () => {
+    assert.deepEqual(
+      inspectMarked(renderHeadline('<mark onclick="x()">bad</mark> and <mark>unclosed')),
+      ['<mark onclick="x()">bad</mark> and ', { mark: 'unclosed' }],
     );
   });
 
-  it('escapes <mark> tags with attributes and closes unclosed <mark>', () => {
-    assert.equal(
-      sanitizeHeadline('<mark onclick="x()">bad</mark> and <mark>unclosed'),
-      '&lt;mark onclick=&quot;x()&quot;&gt;bad&lt;/mark&gt; and <mark>unclosed</mark>',
-    );
-  });
-
-  it('escapes stray closing tags and nested <mark> tags', () => {
-    assert.equal(
-      sanitizeHeadline('</mark>hello <mark>a <mark>b</mark></mark>'),
-      '&lt;/mark&gt;hello <mark>a &lt;mark&gt;b</mark>&lt;/mark&gt;',
-    );
+  it('keeps stray closing tags and nested <mark> tags as plain text', () => {
+    assert.deepEqual(inspectMarked(renderHeadline('</mark>hello <mark>a <mark>b</mark></mark>')), [
+      '</mark>hello ',
+      { mark: 'a <mark>b' },
+      '</mark>',
+    ]);
   });
 
   it('normalizes uppercase <MARK> tags', () => {
-    assert.equal(sanitizeHeadline('test <MARK>word</MARK>!'), 'test <mark>word</mark>!');
+    assert.deepEqual(inspectMarked(renderHeadline('test <MARK>word</MARK>!')), [
+      'test ',
+      { mark: 'word' },
+      '!',
+    ]);
+  });
+
+  it('handles empty strings and plain text with no marks', () => {
+    assert.deepEqual(inspectMarked(renderHeadline('')), []);
+    assert.deepEqual(inspectMarked(renderHeadline('plain text')), ['plain text']);
   });
 });

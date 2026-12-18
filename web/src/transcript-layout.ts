@@ -1,5 +1,6 @@
+import { html } from 'lit-html';
 import type { TranscriptSegment } from './api';
-import { esc } from './dom';
+import type { MarkedPart } from './dom';
 
 export interface IndexedSegment {
   seg: TranscriptSegment;
@@ -238,10 +239,10 @@ export function findSegmentAtMs(
   return null;
 }
 
-/** Accent-insensitive substring highlight returning safe escaped HTML with <mark>. */
-export function highlightText(text: string, rawFilter: string): string {
+/** Accent-insensitive substring highlight returning safe lit-html fragments with <mark>. */
+export function highlightText(text: string, rawFilter: string): MarkedPart[] {
   const query = foldAccentLower(rawFilter.trim());
-  if (!query) return esc(text);
+  if (!query) return [text];
 
   // Build mapping from folded string index -> original code unit ranges.
   const foldedChars: string[] = [];
@@ -264,7 +265,7 @@ export function highlightText(text: string, rawFilter: string): string {
   const foldedAll = foldedChars.join('');
   let pos = 0;
   let cursorOrig = 0;
-  let out = '';
+  const out: MarkedPart[] = [];
 
   while (pos < foldedAll.length) {
     const found = foldedAll.indexOf(query, pos);
@@ -272,15 +273,15 @@ export function highlightText(text: string, rawFilter: string): string {
     const matchOrigStart = origStarts[found];
     const matchOrigEnd = origEnds[found + query.length - 1];
     if (matchOrigStart > cursorOrig) {
-      out += esc(text.slice(cursorOrig, matchOrigStart));
+      out.push(text.slice(cursorOrig, matchOrigStart));
     }
-    out += `<mark>${esc(text.slice(matchOrigStart, matchOrigEnd))}</mark>`;
+    out.push(html`<mark>${text.slice(matchOrigStart, matchOrigEnd)}</mark>`);
     cursorOrig = matchOrigEnd;
     pos = found + query.length;
   }
 
   if (cursorOrig < text.length) {
-    out += esc(text.slice(cursorOrig));
+    out.push(text.slice(cursorOrig));
   }
   return out;
 }

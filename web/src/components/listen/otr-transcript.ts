@@ -1,5 +1,4 @@
 import { html, type TemplateResult } from 'lit-html';
-import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import type { PlaybackSnapshot } from '../../audio-engine';
 import {
   iconCheck,
@@ -679,7 +678,7 @@ export class OtrTranscript extends OtrElement {
             ? html`<span class="tx-dash" aria-hidden="true">—</span>`
             : null;
         const body = highlightQuery
-          ? unsafeHTML(highlightText(seg.displayText, highlightQuery))
+          ? highlightText(seg.displayText, highlightQuery)
           : seg.displayText;
         return html`${dashPrefix}<span
               class=${cls}

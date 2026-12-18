@@ -1,5 +1,4 @@
 import { html, type TemplateResult } from 'lit-html';
-import { unsafeHTML } from 'lit-html/directives/unsafe-html.js';
 import type { EntitySummary, TranscriptEntity } from '../../api';
 import { iconHelp, iconMic, iconPlay, iconSearch, iconUsers } from '../../icons';
 import { formatClock, formatDateISO } from '../../lib/format';
@@ -149,7 +148,7 @@ function renderEntityRow(
                         ${iconPlay} Play
                       </button>
                     </div>
-                    <div class="hit-text">${unsafeHTML(highlightText(o.snippet, ent.entity_text))}</div>
+                    <div class="hit-text">${highlightText(o.snippet, ent.entity_text)}</div>
                   </div>
                 `;
               })}

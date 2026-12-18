@@ -1,4 +1,4 @@
-import { html, nothing } from 'lit-html';
+import { html, nothing, type TemplateResult } from 'lit-html';
 import {
   fetchShowDetail,
   fetchShowsCatalog,
@@ -115,8 +115,6 @@ function transcriptBadge(ep: ShowEpisode) {
 }
 
 export class OtrShows extends OtrElement {
-  private bodyEl!: HTMLElement;
-
   // Catalog state
   private catalog: ShowsCatalogResponse | null = null;
   private catalogLoading = false;
@@ -139,15 +137,6 @@ export class OtrShows extends OtrElement {
     super([sharedStyles, showsSheet]);
   }
 
-  protected renderShell(): void {
-    this.renderLit(html`<div class="stack" id="shows-body"></div>`);
-    this.bodyEl = this.$('#shows-body');
-  }
-
-  protected bindEvents(): void {
-    this.renderContent();
-  }
-
   protected onConnect(): void {
     playerController.on(
       'playback',
@@ -155,7 +144,7 @@ export class OtrShows extends OtrElement {
         const nextKey = this.computePlayingEpisodeKey();
         if (nextKey !== this.playingEpisodeKey) {
           this.playingEpisodeKey = nextKey;
-          this.renderContent();
+          this.renderView();
         }
       },
       this.signal,
@@ -173,7 +162,7 @@ export class OtrShows extends OtrElement {
     } else {
       void this.loadCatalog();
     }
-    this.renderContent();
+    this.renderView();
   }
 
   private computePlayingEpisodeKey(): string {
@@ -204,7 +193,7 @@ export class OtrShows extends OtrElement {
     }
     this.catalogLoading = !this.catalog;
     this.catalogError = '';
-    this.renderContent();
+    this.renderView();
     try {
       const data = await queryCache.fetch(key, (s) => fetchShowsCatalog({}, s), {
         signal,
@@ -219,7 +208,7 @@ export class OtrShows extends OtrElement {
     } finally {
       if (!signal.aborted) {
         this.catalogLoading = false;
-        this.renderContent();
+        this.renderView();
       }
     }
   }
@@ -232,7 +221,7 @@ export class OtrShows extends OtrElement {
     this.detail = cached ?? null;
     this.detailLoading = !cached;
     this.detailError = '';
-    this.renderContent();
+    this.renderView();
     try {
       const data = await queryCache.fetch(
         key,
@@ -248,7 +237,7 @@ export class OtrShows extends OtrElement {
     } finally {
       if (!signal.aborted) {
         this.detailLoading = false;
-        this.renderContent();
+        this.renderView();
       }
     }
   }
@@ -295,12 +284,12 @@ export class OtrShows extends OtrElement {
     track.scrollBy({ left: dir * step, behavior: 'smooth' });
   }
 
-  private renderContent(): void {
-    if (this.activeTarget) {
-      this.renderDetailView();
-    } else {
-      this.renderCatalogView();
-    }
+  protected override render(): TemplateResult {
+    return html`
+      <div class="stack">
+        ${this.activeTarget ? this.renderDetailView() : this.renderCatalogView()}
+      </div>
+    `;
   }
 
   // ── Catalog View (Netflix Home) ──
@@ -325,26 +314,18 @@ export class OtrShows extends OtrElement {
     return best;
   }
 
-  private renderCatalogView(): void {
+  private renderCatalogView(): TemplateResult {
     if (this.catalogLoading) {
-      this.renderLit(
-        html`<section class="card empty-box"><p class="meta">Loading shows catalog…</p></section>`,
-        this.bodyEl,
-      );
-      return;
+      return html`<section class="card empty-box"><p class="meta">Loading shows catalog…</p></section>`;
     }
 
     if (this.catalogError) {
-      this.renderLit(
-        html`
-          <section class="card empty-box">
-            <p class="meta">${this.catalogError}</p>
-            <button type="button" class="btn sm primary" @click=${() => void this.loadCatalog()}>Retry</button>
-          </section>
-        `,
-        this.bodyEl,
-      );
-      return;
+      return html`
+        <section class="card empty-box">
+          <p class="meta">${this.catalogError}</p>
+          <button type="button" class="btn sm primary" @click=${() => void this.loadCatalog()}>Retry</button>
+        </section>
+      `;
     }
 
     const catalog = this.catalog;
@@ -377,9 +358,8 @@ export class OtrShows extends OtrElement {
     const featured = !q && !this.stationFilter ? this.pickFeaturedShow(allStations) : null;
     const useGrid = Boolean(q || this.stationFilter || filteredStations.length === 1);
 
-    this.renderLit(
-      html`
-        ${featured ? this.renderHeroBillboard(featured, tz) : nothing}
+    return html`
+      ${featured ? this.renderHeroBillboard(featured, tz) : nothing}
 
         <section class="filter-bar" aria-label="Filter shows">
           <div class="station-pills">
@@ -388,7 +368,7 @@ export class OtrShows extends OtrElement {
               class="station-pill ${this.stationFilter === '' ? 'active' : ''}"
               @click=${() => {
                 this.stationFilter = '';
-                this.renderContent();
+                this.renderView();
               }}
             >
               All Stations
@@ -400,7 +380,7 @@ export class OtrShows extends OtrElement {
                   class="station-pill ${this.stationFilter === st.id ? 'active' : ''}"
                   @click=${() => {
                     this.stationFilter = st.id;
-                    this.renderContent();
+                    this.renderView();
                   }}
                 >
                   ${st.name}
@@ -418,7 +398,7 @@ export class OtrShows extends OtrElement {
               .value=${this.searchQuery}
               @input=${(e: Event) => {
                 this.searchQuery = (e.target as HTMLInputElement).value;
-                this.renderContent();
+                this.renderView();
               }}
             />
           </div>
@@ -443,9 +423,7 @@ export class OtrShows extends OtrElement {
               `
             : filteredStations.map((st) => this.renderStationShelf(st, tz, useGrid))
         }
-      `,
-      this.bodyEl,
-    );
+    `;
   }
 
   private renderHeroBillboard(show: ShowSummary, tz: string) {
@@ -685,38 +663,30 @@ export class OtrShows extends OtrElement {
 
   // ── Show Detail & Episodes View ──
 
-  private renderDetailView(): void {
+  private renderDetailView(): TemplateResult {
     if (this.detailLoading) {
-      this.renderLit(
-        html`
-          <div class="back-row">
-            <button type="button" class="btn sm" @click=${() => navigateTo(this, '/shows')}>
-              ${iconArrowLeft} All Shows
-            </button>
-          </div>
-          <section class="card empty-box"><p class="meta">Loading episodes…</p></section>
-        `,
-        this.bodyEl,
-      );
-      return;
+      return html`
+        <div class="back-row">
+          <button type="button" class="btn sm" @click=${() => navigateTo(this, '/shows')}>
+            ${iconArrowLeft} All Shows
+          </button>
+        </div>
+        <section class="card empty-box"><p class="meta">Loading episodes…</p></section>
+      `;
     }
 
     if (this.detailError || !this.detail) {
-      this.renderLit(
-        html`
-          <div class="back-row">
-            <button type="button" class="btn sm" @click=${() => navigateTo(this, '/shows')}>
-              ${iconArrowLeft} All Shows
-            </button>
-          </div>
-          <section class="card empty-box">
-            <strong>Could not load show</strong>
-            <span class="meta">${this.detailError || 'Show not found.'}</span>
-          </section>
-        `,
-        this.bodyEl,
-      );
-      return;
+      return html`
+        <div class="back-row">
+          <button type="button" class="btn sm" @click=${() => navigateTo(this, '/shows')}>
+            ${iconArrowLeft} All Shows
+          </button>
+        </div>
+        <section class="card empty-box">
+          <strong>Could not load show</strong>
+          <span class="meta">${this.detailError || 'Show not found.'}</span>
+        </section>
+      `;
     }
 
     const { show, timezone: tz, episodes } = this.detail;
@@ -738,9 +708,8 @@ export class OtrShows extends OtrElement {
     const searchShowParams = new URLSearchParams({ station: show.station_id });
     if (show.show_id) searchShowParams.set('show', show.show_id);
 
-    this.renderLit(
-      html`
-        <div class="back-row">
+    return html`
+      <div class="back-row">
           <button type="button" class="btn sm" @click=${() => navigateTo(this, '/shows')}>
             ${iconArrowLeft} All Shows
           </button>
@@ -826,7 +795,7 @@ export class OtrShows extends OtrElement {
                   .value=${this.episodeFilter}
                   @input=${(e: Event) => {
                     this.episodeFilter = (e.target as HTMLInputElement).value;
-                    this.renderContent();
+                    this.renderView();
                   }}
                 />
               </div>
@@ -835,7 +804,7 @@ export class OtrShows extends OtrElement {
                 .value=${this.episodeSort}
                 @change=${(e: Event) => {
                   this.episodeSort = (e.target as HTMLSelectElement).value as 'newest' | 'oldest';
-                  this.renderContent();
+                  this.renderView();
                 }}
               >
                 <option value="newest">Newest first</option>
@@ -865,9 +834,7 @@ export class OtrShows extends OtrElement {
                 `
           }
         </section>
-      `,
-      this.bodyEl,
-    );
+    `;
   }
 
   private renderEpisodeRow(ep: ShowEpisode, tz: string, tone: number) {

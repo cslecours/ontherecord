@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import type { MarkedPart } from '../src/dom';
 import {
   buildTranscriptBlocks,
   findSegmentAtMs,
@@ -7,6 +8,16 @@ import {
   highlightText,
   type IndexedSegment,
 } from '../src/transcript-layout';
+
+function inspectMarked(parts: MarkedPart[]): Array<string | { mark: string }> {
+  return parts.map((p) => {
+    if (typeof p === 'string') return p;
+    assert.deepEqual([...p.strings], ['<mark>', '</mark>']);
+    assert.equal(p.values.length, 1);
+    assert.equal(typeof p.values[0], 'string');
+    return { mark: p.values[0] as string };
+  });
+}
 
 function makeSeg(
   id: number,
@@ -49,15 +60,18 @@ describe('foldAccentLower and highlightText', () => {
     assert.equal(foldAccentLower('Café & Résumé — Naïve!'), 'cafe & resume — naive!');
   });
 
-  it('highlights accent-insensitively while escaping HTML and preserving surrogate pairs', () => {
-    assert.equal(
-      highlightText('🎙️ À Énergie <live> à Énergie!', 'energie'),
-      '🎙️ À <mark>Énergie</mark> &lt;live&gt; à <mark>Énergie</mark>!',
-    );
+  it('highlights accent-insensitively with safe <mark> templates and preserves surrogate pairs', () => {
+    assert.deepEqual(inspectMarked(highlightText('🎙️ À Énergie <live> à Énergie!', 'energie')), [
+      '🎙️ À ',
+      { mark: 'Énergie' },
+      ' <live> à ',
+      { mark: 'Énergie' },
+      '!',
+    ]);
   });
 
-  it('escapes text when filter is blank', () => {
-    assert.equal(highlightText('a < b & c', '   '), 'a &lt; b &amp; c');
+  it('returns plain text without <mark> templates when filter is blank', () => {
+    assert.deepEqual(inspectMarked(highlightText('a < b & c', '   ')), ['a < b & c']);
   });
 });
 

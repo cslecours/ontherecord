@@ -1,4 +1,5 @@
-import { html } from 'lit-html';
+import { html, type TemplateResult } from 'lit-html';
+import { live } from 'lit-html/directives/live.js';
 import {
   fetchSpeakerDetail,
   fetchSpeakerDuplicates,
@@ -78,7 +79,6 @@ export class OtrSpeakers extends OtrElement {
   private stopStatsPoll: (() => void) | null = null;
 
   private modalEl!: HTMLDialogElement;
-  private bodyEl!: HTMLElement;
   private loadingDetailIds = new Set<string>();
   private expandedIds = new Set<string>();
   private selectedIds = new Set<string>();
@@ -99,7 +99,7 @@ export class OtrSpeakers extends OtrElement {
       getCachedDetail: (id) => this.getCachedDetail(id),
       ensureSpeakerDetail: (id) => this.ensureSpeakerDetail(id),
       onChange: () => {
-        this.renderSpeakers();
+        this.renderView();
         this.modals?.rerender();
       },
       onError: (msg) => {
@@ -108,12 +108,7 @@ export class OtrSpeakers extends OtrElement {
     });
   }
 
-  protected renderShell(): void {
-    this.renderLit(html`
-      <div class="stack" id="speakers-body"></div>
-      <dialog class="spk-modal" id="spk-modal" aria-label="Manage speaker"></dialog>
-    `);
-    this.bodyEl = this.$('#speakers-body');
+  protected bindEvents(): void {
     this.modalEl = this.$<HTMLDialogElement>('#spk-modal');
     this.modals = new SpeakerModalController(this.modalEl, this.audio, {
       getSignal: () => this.signal,
@@ -131,10 +126,6 @@ export class OtrSpeakers extends OtrElement {
       },
       onReload: () => this.loadAll(),
     });
-  }
-
-  protected bindEvents(): void {
-    this.renderSpeakers();
   }
 
   protected onConnect(): void {
@@ -195,9 +186,7 @@ export class OtrSpeakers extends OtrElement {
 
   private scrollFocusedCardIntoView(speakerId: string): void {
     window.requestAnimationFrame(() => {
-      const card = this.bodyEl.querySelector<HTMLElement>(
-        `[data-speaker-id="${CSS.escape(speakerId)}"]`,
-      );
+      const card = this.$opt<HTMLElement>(`[data-speaker-id="${CSS.escape(speakerId)}"]`);
       card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
   }
@@ -250,7 +239,7 @@ export class OtrSpeakers extends OtrElement {
     const signal = this.nextRequestSignal('load');
     this.loading = true;
     this.errMsg = '';
-    this.renderSpeakers();
+    this.renderView();
 
     try {
       const offset = (this.page - 1) * PAGE_SIZE;
@@ -320,7 +309,7 @@ export class OtrSpeakers extends OtrElement {
     } finally {
       if (!signal.aborted) {
         this.loading = false;
-        this.renderSpeakers();
+        this.renderView();
         if (this.pendingScrollFocusId) {
           const targetId = this.pendingScrollFocusId;
           this.pendingScrollFocusId = '';
@@ -340,7 +329,7 @@ export class OtrSpeakers extends OtrElement {
       );
       if (this.signal.aborted) return;
       this.duplicateCount = res.count;
-      this.renderSpeakers();
+      this.renderView();
     } catch {
       // Non-fatal badge count.
     }
@@ -373,7 +362,7 @@ export class OtrSpeakers extends OtrElement {
           return;
         }
       }
-      this.renderSpeakers();
+      this.renderView();
     } catch {
       // Ignore transient poll errors.
     }
@@ -383,7 +372,7 @@ export class OtrSpeakers extends OtrElement {
     this.backfillBusy = true;
     this.infoMsg = '';
     this.errMsg = '';
-    this.renderSpeakers();
+    this.renderView();
     try {
       const res = await triggerSpeakerBackfill(this.stationFilter);
       queryCache.invalidate(queryKeys.speakers);
@@ -397,7 +386,7 @@ export class OtrSpeakers extends OtrElement {
       this.errMsg = err instanceof Error ? err.message : 'Backfill failed';
     } finally {
       this.backfillBusy = false;
-      this.renderSpeakers();
+      this.renderView();
     }
   }
 
@@ -411,7 +400,7 @@ export class OtrSpeakers extends OtrElement {
         this.loadingDetailIds.add(id);
         void this.ensureSpeakerDetail(id).finally(() => {
           this.loadingDetailIds.delete(id);
-          this.renderSpeakers();
+          this.renderView();
         });
       }
     }
@@ -437,9 +426,9 @@ export class OtrSpeakers extends OtrElement {
     this.editingSpeakerId = sp.id;
     this.editingNameDraft = sp.display_name || '';
     this.editingBusy = false;
-    this.renderSpeakers();
+    this.renderView();
     queueMicrotask(() => {
-      const input = this.bodyEl.querySelector<HTMLInputElement>('#spk-inline-name-input');
+      const input = this.$opt<HTMLInputElement>('#spk-inline-name-input');
       input?.focus();
       input?.select();
     });
@@ -449,7 +438,7 @@ export class OtrSpeakers extends OtrElement {
     this.editingSpeakerId = null;
     this.editingNameDraft = '';
     this.editingBusy = false;
-    this.renderSpeakers();
+    this.renderView();
   }
 
   private async commitInlineRename(sp: Speaker): Promise<void> {
@@ -461,7 +450,7 @@ export class OtrSpeakers extends OtrElement {
     }
     this.editingBusy = true;
     this.errMsg = '';
-    this.renderSpeakers();
+    this.renderView();
     try {
       const updated = await updateSpeaker(sp.id, {
         display_name: nextName,
@@ -489,14 +478,14 @@ export class OtrSpeakers extends OtrElement {
       this.errMsg = err instanceof Error ? err.message : 'Rename failed';
     } finally {
       this.editingBusy = false;
-      this.renderSpeakers();
+      this.renderView();
     }
   }
 
   private async saveSpeakerNotes(sp: Speaker, notes: string): Promise<void> {
     this.notesSavingId = sp.id;
     this.errMsg = '';
-    this.renderSpeakers();
+    this.renderView();
     try {
       const updated = await updateSpeaker(sp.id, {
         display_name: sp.display_name || '',
@@ -513,14 +502,14 @@ export class OtrSpeakers extends OtrElement {
       this.errMsg = err instanceof Error ? err.message : 'Failed to save notes';
     } finally {
       this.notesSavingId = null;
-      this.renderSpeakers();
+      this.renderView();
     }
   }
 
   private async saveSpeakerEntityLink(sp: Speaker, rawEntity: string): Promise<void> {
     this.linkSavingId = sp.id;
     this.errMsg = '';
-    this.renderSpeakers();
+    this.renderView();
     try {
       const updated = await updateSpeaker(sp.id, {
         display_name: sp.display_name || '',
@@ -544,24 +533,24 @@ export class OtrSpeakers extends OtrElement {
       this.errMsg = err instanceof Error ? err.message : 'Failed to update mention link';
     } finally {
       this.linkSavingId = null;
-      this.renderSpeakers();
+      this.renderView();
     }
   }
 
   private toggleExpand(sp: Speaker): void {
     if (this.expandedIds.has(sp.id)) {
       this.expandedIds.delete(sp.id);
-      this.renderSpeakers();
+      this.renderView();
       return;
     }
     this.expandedIds.add(sp.id);
     if (!this.getCachedDetail(sp.id)) {
       this.loadingDetailIds.add(sp.id);
     }
-    this.renderSpeakers();
+    this.renderView();
     void this.ensureSpeakerDetail(sp.id).finally(() => {
       this.loadingDetailIds.delete(sp.id);
-      this.renderSpeakers();
+      this.renderView();
     });
   }
 
@@ -592,7 +581,7 @@ export class OtrSpeakers extends OtrElement {
     );
   }
 
-  private renderSpeakers(): void {
+  protected override render(): TemplateResult {
     const st = this.stats;
     const shows = this.availableShows();
     const totalPages = Math.max(1, Math.ceil(this.total / PAGE_SIZE));
@@ -621,8 +610,8 @@ export class OtrSpeakers extends OtrElement {
       }, 200);
     };
 
-    this.renderLit(
-      html`
+    return html`
+      <div class="stack">
         <section class="card">
           <div class="spk-head">
             <div>
@@ -756,7 +745,7 @@ export class OtrSpeakers extends OtrElement {
             </div>
             <select
               title="Filter by station"
-              .value=${this.stationFilter}
+              .value=${live(this.stationFilter)}
               @change=${(e: Event) => {
                 const nextStation = (e.target as HTMLSelectElement).value;
                 updateFilter(() => {
@@ -771,14 +760,19 @@ export class OtrSpeakers extends OtrElement {
               }}
             >
               <option value="">All stations</option>
-              ${this.stations.map((s) => html`<option value=${s.ID}>${s.Name}</option>`)}
+              ${this.stations.map(
+                (s) =>
+                  html`<option value=${s.ID} .selected=${live(s.ID === this.stationFilter)}>
+                    ${s.Name}
+                  </option>`,
+              )}
             </select>
             ${
               shows.length > 0
                 ? html`
                     <select
                       title="Filter by show"
-                      .value=${this.showFilter}
+                      .value=${live(this.showFilter)}
                       @change=${(e: Event) => {
                         const val = (e.target as HTMLSelectElement).value;
                         updateFilter(() => {
@@ -787,14 +781,19 @@ export class OtrSpeakers extends OtrElement {
                       }}
                     >
                       <option value="">All shows</option>
-                      ${shows.map((sh) => html`<option value=${sh.id}>${sh.name}</option>`)}
+                      ${shows.map(
+                        (sh) =>
+                          html`<option value=${sh.id} .selected=${live(sh.id === this.showFilter)}>
+                            ${sh.name}
+                          </option>`,
+                      )}
                     </select>
                   `
                 : null
             }
             <select
               title="Minimum airtime"
-              .value=${String(this.minSpeechSec)}
+              .value=${live(String(this.minSpeechSec))}
               @change=${(e: Event) => {
                 const val = Number((e.target as HTMLSelectElement).value) || 0;
                 updateFilter(() => {
@@ -809,7 +808,7 @@ export class OtrSpeakers extends OtrElement {
             </select>
             <select
               title="Sort speakers"
-              .value=${this.sortMode}
+              .value=${live(this.sortMode)}
               @change=${(e: Event) => {
                 const val = (e.target as HTMLSelectElement).value as SortMode;
                 updateFilter(() => {
@@ -883,7 +882,7 @@ export class OtrSpeakers extends OtrElement {
                                   class="btn sm"
                                   @click=${() => {
                                     this.selectedIds.clear();
-                                    this.renderSpeakers();
+                                    this.renderView();
                                   }}
                                 >
                                   Clear
@@ -906,7 +905,7 @@ export class OtrSpeakers extends OtrElement {
                             } else {
                               for (const s of this.speakers) this.selectedIds.delete(s.id);
                             }
-                            this.renderSpeakers();
+                            this.renderView();
                           }}
                         />
                         <span>
@@ -949,7 +948,7 @@ export class OtrSpeakers extends OtrElement {
                                     } else {
                                       this.selectedIds.delete(sp.id);
                                     }
-                                    this.renderSpeakers();
+                                    this.renderView();
                                   }}
                                 />
                                 <span
@@ -1181,9 +1180,9 @@ export class OtrSpeakers extends OtrElement {
                   `
           }
         </section>
-      `,
-      this.bodyEl,
-    );
+      </div>
+      <dialog class="spk-modal" id="spk-modal" aria-label="Manage speaker"></dialog>
+    `;
   }
 }
 
