@@ -3,7 +3,6 @@ import {
   iconActivity,
   iconBook,
   iconBookmark,
-  iconCheck,
   iconClose,
   iconGitHub,
   iconHelp,
@@ -18,11 +17,9 @@ import {
   iconSearch,
   iconSettings,
   iconShows,
-  iconSparkles,
   iconSun,
   iconUsers,
 } from '../../icons';
-import { POWER_TIPS, renderShortcutRows, SHORTCUT_SCOPES } from '../../lib/docs';
 import { OtrElement } from '../../lib/element';
 import {
   NAV_ITEMS,
@@ -36,21 +33,17 @@ import {
 import {
   applyThemePreference,
   isFunTheme,
-  normalizeThemePreference,
-  pickRandomFunTheme,
   readThemePreference,
-  setThemePreference,
-  THEME_OPTIONS,
   THEME_STORAGE_KEY,
-  type ThemeOption,
   type ThemePreference,
   themeLabel,
 } from '../../lib/theme';
 import { playerController } from '../../player-controller';
 import { createSheet, sharedStyles } from '../../shared-styles';
-import tokensCSS from '../../tokens.generated.css?inline';
 import appCSS from './otr-app.css?inline';
+import type { OtrHelpDialog } from './otr-help-dialog';
 import './otr-player-dock';
+import type { OtrThemeDialog } from './otr-theme-dialog';
 
 const ROUTES: Record<NavSection, { tag: string; load: () => Promise<unknown> }> = {
   listen: { tag: 'otr-player', load: () => import('../listen/otr-player') },
@@ -76,11 +69,11 @@ const SECTION_ICONS: Record<NavSection, TemplateResult> = {
   help: iconBook,
 };
 
-const tokensPreviewSheet = createSheet(tokensCSS);
 const appSheet = createSheet(appCSS);
 
 export class OtrApp extends OtrElement {
   private navSeq = 0;
+  private dialogSeq = 0;
   private currentSection: NavSection | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private wideMql: MediaQueryList | null = null;
@@ -101,13 +94,14 @@ export class OtrApp extends OtrElement {
   private themeSideBtn!: HTMLButtonElement;
   private helpTopBtn!: HTMLButtonElement;
   private helpSideBtn!: HTMLButtonElement;
-  private helpDialog!: HTMLDialogElement;
-  private themeDialog!: HTMLDialogElement;
-  private themeCardBtns: HTMLButtonElement[] = [];
+  private helpDialogEl: OtrHelpDialog | null = null;
+  private themeDialogEl: OtrThemeDialog | null = null;
+  private helpDialogLoading: Promise<OtrHelpDialog> | null = null;
+  private themeDialogLoading: Promise<OtrThemeDialog> | null = null;
   private themePref: ThemePreference = 'system';
 
   constructor() {
-    super([sharedStyles, tokensPreviewSheet, appSheet]);
+    super([sharedStyles, appSheet]);
   }
 
   protected renderShell(): void {
@@ -210,71 +204,6 @@ export class OtrApp extends OtrElement {
       <main>
         <div class="outlet" id="outlet"></div>
       </main>
-      <dialog class="otr-dialog" id="help-dialog" aria-labelledby="help-title">
-        <div class="dialog-head">
-          <h2 id="help-title">${iconHelp} Guide &amp; Shortcuts</h2>
-          <button type="button" class="icon-btn" id="btn-help-close" aria-label="Close shortcuts and tips">${iconClose}</button>
-        </div>
-        <div class="dialog-body help-dialog-body">
-          <section>
-            <h3>Keyboard Shortcuts</h3>
-            ${SHORTCUT_SCOPES.map(
-              (scope) => html`
-                <div class="help-shortcut-group">
-                  <h4>${scope}</h4>
-                  <div class="help-shortcut-list">${renderShortcutRows(scope)}</div>
-                </div>
-              `,
-            )}
-          </section>
-          <section>
-            <h3>Power Tips</h3>
-            <div class="help-tip-groups">
-              ${(['Listen', 'Search', 'Clips', 'Mentions', 'System'] as const).map((area) => {
-                const tips = POWER_TIPS.filter((tip) => tip.area === area);
-                if (tips.length === 0) return null;
-                return html`
-                  <div class="help-tip-group">
-                    <h4>${area}</h4>
-                    ${tips.map(
-                      (tip) => html`
-                        <div class="help-tip-entry">
-                          <strong>${tip.title}</strong>
-                          <span>${tip.detail}</span>
-                        </div>
-                      `,
-                    )}
-                  </div>
-                `;
-              })}
-            </div>
-          </section>
-        </div>
-        <div class="dialog-foot">
-          <span class="meta">Worker setup, deep links, and more live in the full guide.</span>
-          <a class="btn sm" href="/help" data-route="/help" id="help-guide-link">${iconBook} Open Guide</a>
-        </div>
-      </dialog>
-      <dialog class="otr-dialog theme-dialog" id="theme-dialog" aria-labelledby="theme-title">
-        <div class="dialog-head">
-          <h2 id="theme-title">${iconPalette} Themes</h2>
-          <button type="button" class="icon-btn" id="btn-theme-close" aria-label="Close theme picker">${iconClose}</button>
-        </div>
-        <div class="dialog-body theme-dialog-body">
-          ${this.renderThemeGroup(
-            'Standard',
-            THEME_OPTIONS.filter((t) => t.group === 'default'),
-          )}
-          ${this.renderThemeGroup(
-            'Fun Themes',
-            THEME_OPTIONS.filter((t) => t.group === 'fun'),
-          )}
-        </div>
-        <div class="dialog-foot">
-          <button type="button" class="btn sm" id="btn-theme-random">${iconSparkles} Surprise me</button>
-          <button type="button" class="btn sm primary" id="btn-theme-done">Done</button>
-        </div>
-      </dialog>
       <otr-player-dock></otr-player-dock>
     `);
 
@@ -289,96 +218,31 @@ export class OtrApp extends OtrElement {
     this.themeSideBtn = this.$<HTMLButtonElement>('#btn-theme-side');
     this.helpTopBtn = this.$<HTMLButtonElement>('#btn-help-top');
     this.helpSideBtn = this.$<HTMLButtonElement>('#btn-help-side');
-    this.helpDialog = this.$<HTMLDialogElement>('#help-dialog');
-    this.themeDialog = this.$<HTMLDialogElement>('#theme-dialog');
-    this.themeCardBtns = this.$all<HTMLButtonElement>('[data-theme-choice]');
     this.sectionLinks = this.$all<HTMLAnchorElement>('[data-section]');
     this.setMobileMenuOpen(false);
   }
 
-  private renderThemeGroup(heading: string, options: readonly ThemeOption[]): TemplateResult {
-    const schemeBadge = (scheme: ThemeOption['scheme']) =>
-      scheme === 'auto' ? 'OS' : scheme === 'light' ? 'Light' : 'Dark';
-
-    return html`
-      <section class="theme-group">
-        <h3>${heading}</h3>
-        <div class="theme-grid">
-          ${options.map(
-            (opt) => html`
-              <button
-                type="button"
-                class="theme-card"
-                data-theme-choice=${opt.id}
-                aria-pressed="false"
-              >
-                <div class="theme-preview" data-theme-preview=${opt.id} aria-hidden="true">
-                  <div class="theme-preview-surface">
-                    <div class="theme-preview-row">
-                      <span class="theme-preview-sample">Aa</span>
-                      <span class="theme-preview-lines">
-                        <span class="theme-preview-bar"></span>
-                        <span class="theme-preview-line"></span>
-                      </span>
-                    </div>
-                    <span class="theme-preview-pills">
-                      <span class="theme-preview-pill accent"></span>
-                      <span class="theme-preview-pill band"></span>
-                    </span>
-                  </div>
-                </div>
-                <div class="theme-card-head">
-                  <span class="theme-card-name">${opt.label}</span>
-                  <span class="theme-card-meta">
-                    <span class="theme-scheme-tag">${schemeBadge(opt.scheme)}</span>
-                    <span class="theme-check" aria-hidden="true">${iconCheck}</span>
-                  </span>
-                </div>
-                <span class="theme-card-tagline">${opt.tagline}</span>
-              </button>
-            `,
-          )}
-        </div>
-      </section>
-    `;
-  }
-
   protected bindEvents(): void {
-    const openTheme = () => this.openThemeDialog();
+    const openTheme = () => void this.openThemeDialog();
     this.themeTopBtn.addEventListener('click', openTheme);
     this.themeSideBtn.addEventListener('click', openTheme);
-    this.$('#btn-theme-close').addEventListener('click', () => this.themeDialog.close());
-    this.$('#btn-theme-done').addEventListener('click', () => this.themeDialog.close());
-    this.themeDialog.addEventListener('click', (e) => {
-      if (e.target === this.themeDialog) this.themeDialog.close();
-    });
-    this.themeDialog.addEventListener('close', () => {
-      if (!this.helpDialog.open) playerController.setGlobalKeysSuspended(false);
-    });
-    for (const btn of this.themeCardBtns) {
-      btn.addEventListener('click', () => {
-        const choice = normalizeThemePreference(btn.dataset.themeChoice);
-        this.themePref = setThemePreference(choice);
-        this.renderThemeButtons();
-      });
-    }
-    this.$('#btn-theme-random').addEventListener('click', () => {
-      const next = pickRandomFunTheme(this.themePref);
-      this.themePref = setThemePreference(next);
+
+    const openHelp = () => void this.openHelpDialog();
+    this.helpTopBtn.addEventListener('click', openHelp);
+    this.helpSideBtn.addEventListener('click', openHelp);
+
+    this.root.addEventListener('theme-change', (e: Event) => {
+      const next = (e as CustomEvent<{ theme: ThemePreference }>).detail?.theme;
+      if (!next) return;
+      this.themePref = next;
       this.renderThemeButtons();
     });
 
-    const openHelp = () => this.openHelpDialog();
-    this.helpTopBtn.addEventListener('click', openHelp);
-    this.helpSideBtn.addEventListener('click', openHelp);
-    this.$('#btn-help-close').addEventListener('click', () => this.helpDialog.close());
-    this.helpDialog.addEventListener('click', (e) => {
-      if (e.target === this.helpDialog) this.helpDialog.close();
-    });
-    this.$('#help-guide-link').addEventListener('click', () => this.helpDialog.close());
-    // Suspend global player shortcuts (Space / arrows) while the modal is open.
-    this.helpDialog.addEventListener('close', () => {
-      if (!this.themeDialog.open) playerController.setGlobalKeysSuspended(false);
+    // Restore global player shortcuts (Space / arrows) once all modal dialogs are closed.
+    this.root.addEventListener('dialog-close', () => {
+      if (!this.helpDialogEl?.isOpen && !this.themeDialogEl?.isOpen) {
+        playerController.setGlobalKeysSuspended(false);
+      }
     });
 
     this.sidebarCollapseBtn.addEventListener('click', () => {
@@ -445,6 +309,7 @@ export class OtrApp extends OtrElement {
           this.themePref = readThemePreference();
           applyThemePreference(this.themePref);
           this.renderThemeButtons();
+          this.themeDialogEl?.setTheme(this.themePref);
         }
         if (e.key === SIDEBAR_COLLAPSED_KEY || e.key === null) {
           this.sidebarCollapsed = readSidebarCollapsed();
@@ -478,8 +343,8 @@ export class OtrApp extends OtrElement {
             !origin?.isContentEditable
           ) {
             e.preventDefault();
-            if (this.helpDialog.open) this.helpDialog.close();
-            else this.openHelpDialog();
+            if (this.helpDialogEl?.isOpen) this.helpDialogEl.close();
+            else void this.openHelpDialog();
             return;
           }
         }
@@ -503,21 +368,80 @@ export class OtrApp extends OtrElement {
     this.wideMql = null;
   }
 
-  private openHelpDialog(): void {
-    if (this.helpDialog.open) return;
-    if (this.themeDialog.open) this.themeDialog.close();
-    this.setMobileMenuOpen(false);
-    playerController.setGlobalKeysSuspended(true);
-    this.helpDialog.showModal();
+  private async ensureHelpDialog(): Promise<OtrHelpDialog> {
+    if (this.helpDialogEl) return this.helpDialogEl;
+    if (!this.helpDialogLoading) {
+      this.helpDialogLoading = import('./otr-help-dialog')
+        .then(() => {
+          if (!this.helpDialogEl) {
+            const el = document.createElement('otr-help-dialog') as OtrHelpDialog;
+            this.root.appendChild(el);
+            this.helpDialogEl = el;
+          }
+          return this.helpDialogEl;
+        })
+        .catch((err) => {
+          this.helpDialogLoading = null;
+          throw err;
+        });
+    }
+    return this.helpDialogLoading;
   }
 
-  private openThemeDialog(): void {
-    if (this.themeDialog.open) return;
-    if (this.helpDialog.open) this.helpDialog.close();
+  private async ensureThemeDialog(): Promise<OtrThemeDialog> {
+    if (this.themeDialogEl) return this.themeDialogEl;
+    if (!this.themeDialogLoading) {
+      this.themeDialogLoading = import('./otr-theme-dialog')
+        .then(() => {
+          if (!this.themeDialogEl) {
+            const el = document.createElement('otr-theme-dialog') as OtrThemeDialog;
+            this.root.appendChild(el);
+            this.themeDialogEl = el;
+          }
+          return this.themeDialogEl;
+        })
+        .catch((err) => {
+          this.themeDialogLoading = null;
+          throw err;
+        });
+    }
+    return this.themeDialogLoading;
+  }
+
+  private async openHelpDialog(): Promise<void> {
+    if (this.helpDialogEl?.isOpen) return;
+    const seq = ++this.dialogSeq;
+    this.themeDialogEl?.close();
     this.setMobileMenuOpen(false);
+    let dialog: OtrHelpDialog;
+    try {
+      dialog = await this.ensureHelpDialog();
+    } catch (err) {
+      console.error('Failed to load help dialog:', err);
+      return;
+    }
+    if (seq !== this.dialogSeq || !this.isConnected || dialog.isOpen) return;
+    this.themeDialogEl?.close();
     playerController.setGlobalKeysSuspended(true);
-    this.renderThemeButtons();
-    this.themeDialog.showModal();
+    dialog.open();
+  }
+
+  private async openThemeDialog(): Promise<void> {
+    if (this.themeDialogEl?.isOpen) return;
+    const seq = ++this.dialogSeq;
+    this.helpDialogEl?.close();
+    this.setMobileMenuOpen(false);
+    let dialog: OtrThemeDialog;
+    try {
+      dialog = await this.ensureThemeDialog();
+    } catch (err) {
+      console.error('Failed to load theme dialog:', err);
+      return;
+    }
+    if (seq !== this.dialogSeq || !this.isConnected || dialog.isOpen) return;
+    this.helpDialogEl?.close();
+    playerController.setGlobalKeysSuspended(true);
+    dialog.open(this.themePref);
   }
 
   private syncSidebarState(): void {
@@ -563,11 +487,6 @@ export class OtrApp extends OtrElement {
       );
       btn.setAttribute('aria-label', `Theme: ${label}. Click to choose theme.`);
       btn.title = `Theme: ${label} (click to choose theme)`;
-    }
-    for (const card of this.themeCardBtns) {
-      const active = card.dataset.themeChoice === this.themePref;
-      card.classList.toggle('active', active);
-      card.setAttribute('aria-pressed', String(active));
     }
   }
 

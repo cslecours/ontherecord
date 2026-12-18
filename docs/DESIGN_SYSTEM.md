@@ -44,7 +44,7 @@ web/tokens/
 Run inside `web/`:
 
 ```bash
-npm run tokens:build   # Compiles DTCG tokens -> web/src/tokens.generated.css + docs/TOKENS.md
+npm run tokens:build   # Compiles DTCG tokens -> web/src/tokens.generated.css + web/src/tokens-preview.generated.css + docs/TOKENS.md
 npm run tokens:check   # Fails if generated CSS or docs are out of sync with web/tokens/
 ```
 
@@ -71,7 +71,7 @@ npm run tokens:check   # Fails if generated CSS or docs are out of sync with web
 ### Implementation Details
 - **Zero Flash of Wrong Theme (FOUC)**: An inline `<script>` in [`web/index.html`](../web/index.html) applies `document.documentElement.dataset.theme` synchronously before first paint for every built-in and fun theme, paired with `<meta name="color-scheme" content="dark light" />`.
 - **Native Control Adaptation**: Setting `color-scheme` on `:root[data-theme="..."]` ensures scrollbars, checkboxes, `<select>` menus, and `<input type="date" | "time">` pickers match the active theme.
-- **Live Theme Previews Without Raw Colors**: `tokens.generated.css` emits compact `[data-theme-preview="<id>"]` blocks so the Theme Picker renders accurate mini-UI swatches using semantic CSS variables alone.
+- **Live Theme Previews Without Raw Colors**: `tokens-preview.generated.css` emits compact `[data-theme-preview="<id>"]` blocks so the lazy-loaded Theme Picker (`<otr-theme-dialog>`) renders accurate mini-UI swatches using semantic CSS variables alone.
 - **Cross-Tab Sync**: `<otr-app>` listens to `window` `storage` events so switching themes updates all open tabs immediately.
 - **Surface Elevation Hierarchy**:
   - **Dark mode**: Deeper surfaces are darker (`--color-bg-surface-deep` < `--color-bg-canvas` < `--color-bg-surface` < `--color-bg-surface-raised` < `--color-bg-surface-hover`).
@@ -83,7 +83,7 @@ npm run tokens:check   # Fails if generated CSS or docs are out of sync with web
 
 Strict token usage is **automatically enforced** by [`web/tests/tokens.test.ts`](../web/tests/tokens.test.ts) on every `npm test`:
 
-1. **No raw color literals** (`#hex`, `rgb()`, `rgba()`, `hsl()`, `hsla()`, `oklch()`, etc.) in any file under `web/src/` outside `tokens.generated.css`.
+1. **No raw color literals** (`#hex`, `rgb()`, `rgba()`, `hsl()`, `hsla()`, `oklch()`, etc.) in any file under `web/src/` outside `tokens.generated.css` and `tokens-preview.generated.css`.
 2. **No fallback values on design tokens** inside `var(--...)` (e.g. write `var(--color-text-muted)`, never `var(--color-text-muted, #8c96ad)`). Only runtime-measured layout variables (`--header-height`, `--dock-height`) may carry fallbacks.
 3. **No undefined CSS variables**: Every `var(--...)` used in `web/src/` must exist in `tokens.generated.css` or the runtime layout allowlist.
 4. **No raw `font-family` or `z-index` literals**: Always use `--font-family-*` and `--z-*`.

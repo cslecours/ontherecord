@@ -142,6 +142,38 @@ h2 svg {
   height: 14px;
   flex-shrink: 0;
 }
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  background: var(--color-bg-surface-raised);
+  border: 1px solid var(--color-border-button);
+  border-radius: var(--radius-md);
+  color: var(--color-text-soft);
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background var(--duration-normal),
+    border-color var(--duration-normal),
+    color var(--duration-normal);
+}
+.icon-btn:hover {
+  background: var(--color-bg-surface-hover);
+  border-color: var(--color-border-hover);
+  color: var(--color-text-strong);
+}
+.icon-btn.active {
+  background: var(--color-accent-tint);
+  border-color: var(--color-accent-default);
+  color: var(--color-accent-soft);
+}
+.icon-btn svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
 .group {
   display: flex;
   flex-wrap: wrap;

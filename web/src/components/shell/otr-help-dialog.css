@@ -1,0 +1,49 @@
+:host {
+  display: contents;
+}
+
+.help-dialog-body h3 {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-strong);
+  font-size: var(--font-size-md);
+}
+.help-shortcut-group,
+.help-tip-group {
+  display: grid;
+  gap: var(--space-2);
+}
+.help-shortcut-group + .help-shortcut-group,
+.help-tip-group + .help-tip-group {
+  margin-top: var(--space-3);
+}
+.help-shortcut-group h4,
+.help-tip-group h4 {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: var(--font-letter-spacing-wider);
+}
+.help-tip-groups {
+  display: grid;
+  gap: var(--space-1-5);
+}
+.help-tip-entry {
+  display: grid;
+  gap: var(--space-0-5);
+  padding: var(--space-2) var(--space-2-5);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface-inner);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-snug);
+}
+.help-tip-entry strong {
+  color: var(--color-text-primary);
+}
+
+@media (max-width: 759px) {
+  .help-dialog-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
