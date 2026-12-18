@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { PlaybackSnapshot } from '../src/audio-engine';
-import { buildMediaMetadataDescriptor } from '../src/lib/media-session';
+import { buildMediaMetadataDescriptor, MediaSessionBridge } from '../src/lib/media-session';
 
 function makeSnapshot(overrides: Partial<PlaybackSnapshot> = {}): PlaybackSnapshot {
   return {
@@ -63,5 +63,139 @@ describe('buildMediaMetadataDescriptor', () => {
     assert.equal(meta.title, 'QUB Radio');
     assert.equal(meta.artist, 'QUB Radio');
     assert.equal(meta.album, 'ontherecord');
+  });
+});
+
+describe('MediaSessionBridge', () => {
+  function installMockMediaSession() {
+    const handlers = new Map<string, MediaSessionActionHandler | null>();
+    const positionCalls: Array<MediaPositionState | undefined> = [];
+    const mockMS = {
+      metadata: null as unknown,
+      playbackState: 'none' as MediaSessionPlaybackState,
+      setActionHandler(action: MediaSessionAction, handler: MediaSessionActionHandler | null) {
+        handlers.set(action, handler);
+      },
+      setPositionState(state?: MediaPositionState) {
+        positionCalls.push(state);
+      },
+    };
+    class MockMediaMetadata {
+      public title: string;
+      public artist: string;
+      public album: string;
+      public artwork: MediaImage[];
+      constructor(init: MediaMetadataInit) {
+        this.title = init.title || '';
+        this.artist = init.artist || '';
+        this.album = init.album || '';
+        this.artwork = init.artwork || [];
+      }
+    }
+    const origNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    const origMetaDesc = Object.getOwnPropertyDescriptor(globalThis, 'MediaMetadata');
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { mediaSession: mockMS },
+    });
+    Object.defineProperty(globalThis, 'MediaMetadata', {
+      configurable: true,
+      value: MockMediaMetadata,
+    });
+    return {
+      mockMS,
+      handlers,
+      positionCalls,
+      restore() {
+        if (origNavDesc) Object.defineProperty(globalThis, 'navigator', origNavDesc);
+        else delete (globalThis as Record<string, unknown>).navigator;
+        if (origMetaDesc) Object.defineProperty(globalThis, 'MediaMetadata', origMetaDesc);
+        else delete (globalThis as Record<string, unknown>).MediaMetadata;
+      },
+    };
+  }
+
+  it('binds explicit ±15s seeks and seekto handlers', () => {
+    const env = installMockMediaSession();
+    try {
+      const bridge = new MediaSessionBridge();
+      const log: string[] = [];
+      bridge.bindHandlers({
+        onPlay: () => log.push('play'),
+        onPause: () => log.push('pause'),
+        onSeekBackward: (s) => log.push(`back:${s}`),
+        onSeekForward: (s) => log.push(`fwd:${s}`),
+        onSeekTo: (t) => log.push(`seekto:${t}`),
+        onPreviousTrack: () => log.push('prev'),
+        onNextTrack: () => log.push('next'),
+      });
+
+      // Browser-default 10s seekOffset should not override explicit ±15s skip.
+      env.handlers.get('seekbackward')?.({ action: 'seekbackward', seekOffset: 10 });
+      env.handlers.get('seekforward')?.({ action: 'seekforward', seekOffset: 10 });
+      env.handlers.get('seekto')?.({ action: 'seekto', seekTime: 123.5 });
+      env.handlers.get('previoustrack')?.({ action: 'previoustrack' });
+      env.handlers.get('nexttrack')?.({ action: 'nexttrack' });
+
+      assert.deepEqual(log, ['back:15', 'fwd:15', 'seekto:123.5', 'prev', 'next']);
+    } finally {
+      env.restore();
+    }
+  });
+
+  it('throttles steady playback setPositionState calls and updates on seek/pause/live', () => {
+    const env = installMockMediaSession();
+    try {
+      const bridge = new MediaSessionBridge();
+      const baseStart = Date.parse('2026-12-16T13:00:00Z');
+
+      // Initial sync sets position state.
+      bridge.sync(
+        { snapshot: makeSnapshot({ playheadMs: baseStart + 10_000 }), stationName: 'ICI' },
+        1000,
+      );
+      assert.equal(env.positionCalls.length, 1);
+      assert.equal(env.mockMS.playbackState, 'playing');
+
+      // Normal 200ms tick advancing by 200ms should NOT spam setPositionState.
+      bridge.sync(
+        { snapshot: makeSnapshot({ playheadMs: baseStart + 10_200 }), stationName: 'ICI' },
+        1200,
+      );
+      assert.equal(env.positionCalls.length, 1);
+
+      // Explicit seek (>1.5s jump) updates immediately.
+      bridge.sync(
+        { snapshot: makeSnapshot({ playheadMs: baseStart + 45_000 }), stationName: 'ICI' },
+        1400,
+      );
+      assert.equal(env.positionCalls.length, 2);
+      assert.equal(env.positionCalls[1]?.position, 45);
+
+      // Pause updates playbackState and positionState.
+      bridge.sync(
+        {
+          snapshot: makeSnapshot({ playheadMs: baseStart + 45_000, playing: false }),
+          stationName: 'ICI',
+        },
+        1600,
+      );
+      assert.equal(env.positionCalls.length, 3);
+      assert.equal(env.mockMS.playbackState, 'paused');
+
+      // Switching to live clears positionState once and doesn't repeat on subsequent ticks.
+      bridge.sync(
+        { snapshot: makeSnapshot({ mode: 'live', currentChunk: null }), stationName: 'ICI' },
+        2000,
+      );
+      bridge.sync(
+        { snapshot: makeSnapshot({ mode: 'live', currentChunk: null }), stationName: 'ICI' },
+        3000,
+      );
+      assert.equal(env.positionCalls.length, 4);
+      assert.equal(env.positionCalls[3], undefined);
+    } finally {
+      env.restore();
+    }
   });
 });

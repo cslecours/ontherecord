@@ -1017,6 +1017,7 @@ export class OtrTranscript extends OtrElement {
           }
         }
         this.speakerDialog.close();
+        playerController.refreshMediaSession();
         this.renderTranscript();
       } catch (err) {
         this.renderSpeakerDialog(err instanceof Error ? err.message : 'Rename failed');
@@ -1042,6 +1043,7 @@ export class OtrTranscript extends OtrElement {
           }
         }
         this.speakerDialog.close();
+        playerController.refreshMediaSession();
         this.renderTranscript();
       } catch (err) {
         this.renderSpeakerDialog(err instanceof Error ? err.message : 'Reassign failed');

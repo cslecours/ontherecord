@@ -2,14 +2,14 @@
 // Strictly bypasses /audio/*, /api/*, and any Range requests so HTTP 206 byte-range
 // DVR seeking and live audio relays always go straight to the network.
 
-const CACHE_NAME = 'otr-shell-v1';
+const CACHE_NAME = 'otr-shell-v2';
 const SHELL_URLS = [
   '/',
-  '/index.html',
   '/manifest.webmanifest',
   '/favicon.svg',
   '/icon-192.png',
   '/icon-512.png',
+  '/icon-maskable-512.png',
 ];
 
 self.addEventListener('install', (event) => {
@@ -52,18 +52,27 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // SPA navigations: network-first, falling back to cached shell when offline.
+  // SPA navigations: network-first, falling back to cached app shell when offline.
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          if (res.ok) {
+          if (res.ok && !res.redirected) {
             const copy = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put('/index.html', copy)).catch(() => undefined);
+            caches.open(CACHE_NAME).then((c) => c.put('/', copy)).catch(() => undefined);
           }
           return res;
         })
-        .catch(() => caches.match('/index.html')),
+        .catch(() =>
+          caches.match('/').then(
+            (cached) =>
+              cached ||
+              new Response('Offline — unable to reach ontherecord.', {
+                status: 503,
+                headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+              }),
+          ),
+        ),
     );
     return;
   }
@@ -83,13 +92,13 @@ self.addEventListener('fetch', (event) => {
         }
         const net = fetch(req)
           .then((res) => {
-            if (res.ok) {
+            if (res.ok && !res.redirected) {
               const copy = res.clone();
               caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => undefined);
             }
             return res;
           })
-          .catch(() => cached);
+          .catch(() => cached || Response.error());
         return cached || net;
       }),
     );

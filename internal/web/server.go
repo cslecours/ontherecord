@@ -218,7 +218,9 @@ func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
 	cleanPath := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 
 	// Serve real static assets (JS/CSS/icons) when they exist in dist/.
-	if cleanPath != "" && cleanPath != "." {
+	// Exclude index.html so GET /index.html serves 200 OK directly instead of
+	// http.FileServer's 301 redirect to "./", which breaks Service Worker navigation caching.
+	if cleanPath != "" && cleanPath != "." && cleanPath != "index.html" {
 		if f, err := s.distFS.Open(cleanPath); err == nil {
 			defer f.Close()
 			if st, statErr := f.Stat(); statErr == nil && !st.IsDir() {

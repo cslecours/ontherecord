@@ -101,6 +101,14 @@ export class PlayerController extends EventTarget {
       },
       onSeekBackward: (offsetSec) => this.engine.skipBy(-Math.abs(offsetSec || 15)),
       onSeekForward: (offsetSec) => this.engine.skipBy(Math.abs(offsetSec || 15)),
+      onSeekTo: (seekTimeSec) => {
+        const snap = this.engine.getSnapshot();
+        if (snap.mode === 'live' || !snap.currentChunk) return;
+        const startMs = Date.parse(snap.currentChunk.started_at_utc);
+        if (Number.isFinite(startMs)) {
+          this.engine.seek(startMs + Math.max(0, seekTimeSec) * 1000, snap.playing);
+        }
+      },
       onPreviousTrack: () => this.engine.skipBy(-300),
       onNextTrack: () => this.engine.skipBy(300),
     });
@@ -259,7 +267,13 @@ export class PlayerController extends EventTarget {
     const st = await queryCache.fetch(queryKeys.status, fetchStatus);
     this._stations = st.Stations || [];
     if (st.Timezone) this._timezone = st.Timezone;
+    this.syncMediaSession();
     this.emitState();
+  }
+
+  /** Re-syncs lock-screen / CarPlay Media Session metadata (e.g., after inline speaker edits). */
+  public refreshMediaSession(): void {
+    this.syncMediaSession();
   }
 
   /** Must be called synchronously inside a click handler before async loads. */
@@ -432,6 +446,7 @@ export class PlayerController extends EventTarget {
       }));
       this._transcriptStatus = 'ready';
       this.updateActiveSegment(this.engine.getSnapshot().playheadMs);
+      this.syncMediaSession();
       this.emitTranscript();
       this.emitState();
 

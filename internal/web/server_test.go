@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/cslecours/ontherecord/internal/config"
@@ -261,5 +262,87 @@ func TestHealthzReadOnlyStorageMode(t *testing.T) {
 	}
 	if _, err := os.Stat(stagingDir); !os.IsNotExist(err) {
 		t.Fatalf("expected read-only healthz not to recreate staging directory")
+	}
+}
+
+func TestPWAShellManifestAndServiceWorker(t *testing.T) {
+	srv, _, _, _ := setupTestServer(t)
+
+	mockDist := fstest.MapFS{
+		"index.html":            &fstest.MapFile{Data: []byte("<!doctype html><title>ontherecord</title>")},
+		"manifest.webmanifest":  &fstest.MapFile{Data: []byte(`{"name":"ontherecord","start_url":"/listen"}`)},
+		"sw.js":                 &fstest.MapFile{Data: []byte("self.addEventListener('fetch', () => {});")},
+		"icon-192.png":          &fstest.MapFile{Data: []byte("\x89PNG\r\n\x1a\n192")},
+		"icon-maskable-512.png": &fstest.MapFile{Data: []byte("\x89PNG\r\n\x1a\n512")},
+	}
+	srv.distFS = mockDist
+	srv.fileServer = http.FileServer(http.FS(mockDist))
+
+	// /index.html must serve 200 OK directly (never http.FileServer's 301 redirect to "./").
+	for _, p := range []string{"/", "/index.html", "/listen"} {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s expected 200, got %d (location=%q)", p, rec.Code, rec.Header().Get("Location"))
+		}
+		if loc := rec.Header().Get("Location"); loc != "" {
+			t.Fatalf("GET %s must not redirect, got Location=%q", p, loc)
+		}
+		if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+			t.Fatalf("GET %s expected text/html Content-Type, got %q", p, ct)
+		}
+		if cc := rec.Header().Get("Cache-Control"); cc != "no-cache" {
+			t.Fatalf("GET %s expected Cache-Control: no-cache, got %q", p, cc)
+		}
+		if !strings.Contains(rec.Body.String(), "<title>ontherecord</title>") {
+			t.Fatalf("GET %s unexpected body: %q", p, rec.Body.String())
+		}
+	}
+
+	// /manifest.webmanifest serves proper manifest MIME type and no-cache.
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/manifest.webmanifest", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /manifest.webmanifest expected 200, got %d", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/manifest+json; charset=utf-8" {
+		t.Fatalf("manifest Content-Type = %q", ct)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-cache" {
+		t.Fatalf("manifest Cache-Control = %q", cc)
+	}
+
+	// /sw.js serves with Service-Worker-Allowed: / and no-cache.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/sw.js", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /sw.js expected 200, got %d", rec.Code)
+	}
+	if swa := rec.Header().Get("Service-Worker-Allowed"); swa != "/" {
+		t.Fatalf("sw.js Service-Worker-Allowed = %q, want /", swa)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-cache" {
+		t.Fatalf("sw.js Cache-Control = %q", cc)
+	}
+
+	// PWA icons serve 200 OK without SPA fallback.
+	for _, icon := range []string{"/icon-192.png", "/icon-maskable-512.png"} {
+		rec = httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, icon, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s expected 200, got %d", icon, rec.Code)
+		}
+		if !strings.HasPrefix(rec.Body.String(), "\x89PNG") {
+			t.Fatalf("GET %s expected PNG payload, got %q", icon, rec.Body.String())
+		}
+	}
+
+	// Unknown /api/* and /audio/* paths must return 404, not SPA index.html.
+	for _, missing := range []string{"/api/does-not-exist", "/audio/does-not-exist"} {
+		rec = httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, missing, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("GET %s expected 404, got %d", missing, rec.Code)
+		}
 	}
 }

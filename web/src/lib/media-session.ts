@@ -56,12 +56,24 @@ export interface MediaSessionActions {
   onPause: () => void;
   onSeekBackward: (offsetSec: number) => void;
   onSeekForward: (offsetSec: number) => void;
+  onSeekTo?: (seekTimeSec: number) => void;
   onPreviousTrack: () => void;
   onNextTrack: () => void;
 }
 
+interface PositionSnapshot {
+  kind: 'live' | 'dvr';
+  chunkId: string;
+  duration: number;
+  position: number;
+  playbackRate: number;
+  playing: boolean;
+  updatedAtMs: number;
+}
+
 export class MediaSessionBridge {
   private lastKey = '';
+  private lastPosition: PositionSnapshot | null = null;
   private handlersBound = false;
 
   public bindHandlers(actions: MediaSessionActions): void {
@@ -80,19 +92,28 @@ export class MediaSessionBridge {
     safeSet('play', () => actions.onPlay());
     safeSet('pause', () => actions.onPause());
     safeSet('stop', () => actions.onPause());
-    safeSet('seekbackward', (details) => actions.onSeekBackward(details?.seekOffset || 15));
-    safeSet('seekforward', (details) => actions.onSeekForward(details?.seekOffset || 15));
+    // Enforce explicit ±15s broadcast skip rather than browser-default 10s offsets.
+    safeSet('seekbackward', () => actions.onSeekBackward(15));
+    safeSet('seekforward', () => actions.onSeekForward(15));
+    if (actions.onSeekTo) {
+      safeSet('seekto', (details) => {
+        if (typeof details?.seekTime === 'number' && Number.isFinite(details.seekTime)) {
+          actions.onSeekTo?.(details.seekTime);
+        }
+      });
+    }
     safeSet('previoustrack', () => actions.onPreviousTrack());
     safeSet('nexttrack', () => actions.onNextTrack());
   }
 
-  public sync(ctx: MediaSessionContext): void {
+  public sync(ctx: MediaSessionContext, nowMs: number = Date.now()): void {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     const ms = navigator.mediaSession;
     const snap = ctx.snapshot;
 
     if (!snap.playing && snap.playheadMs == null && snap.mode !== 'live') {
       ms.playbackState = 'none';
+      this.lastPosition = null;
       return;
     }
 
@@ -117,7 +138,18 @@ export class MediaSessionBridge {
     if (typeof ms.setPositionState === 'function') {
       try {
         if (snap.mode === 'live' || !snap.currentChunk || snap.playheadMs == null) {
-          ms.setPositionState();
+          if (this.lastPosition?.kind !== 'live') {
+            ms.setPositionState();
+            this.lastPosition = {
+              kind: 'live',
+              chunkId: '',
+              duration: 0,
+              position: 0,
+              playbackRate: 1,
+              playing: snap.playing,
+              updatedAtMs: nowMs,
+            };
+          }
         } else {
           const startMs = Date.parse(snap.currentChunk.started_at_utc);
           const endMs = Date.parse(snap.currentChunk.ended_at_utc);
@@ -129,7 +161,35 @@ export class MediaSessionBridge {
           const position = Math.max(0, Math.min(duration, Number.isFinite(rawPos) ? rawPos : 0));
           const playbackRate =
             Number.isFinite(snap.playbackRate) && snap.playbackRate > 0 ? snap.playbackRate : 1;
-          ms.setPositionState({ duration, position, playbackRate });
+
+          const prev = this.lastPosition;
+          let shouldUpdate =
+            prev?.kind !== 'dvr' ||
+            prev.chunkId !== snap.currentChunk.id ||
+            prev.duration !== duration ||
+            prev.playbackRate !== playbackRate ||
+            prev.playing !== snap.playing;
+          if (!shouldUpdate && prev) {
+            const elapsedSec = Math.max(0, (nowMs - prev.updatedAtMs) / 1000);
+            const expectedPos = prev.playing
+              ? Math.min(duration, prev.position + elapsedSec * prev.playbackRate)
+              : prev.position;
+            if (Math.abs(position - expectedPos) > 1.5 || elapsedSec >= 10) {
+              shouldUpdate = true;
+            }
+          }
+          if (shouldUpdate) {
+            ms.setPositionState({ duration, position, playbackRate });
+            this.lastPosition = {
+              kind: 'dvr',
+              chunkId: snap.currentChunk.id,
+              duration,
+              position,
+              playbackRate,
+              playing: snap.playing,
+              updatedAtMs: nowMs,
+            };
+          }
         }
       } catch {
         // Ignore setPositionState errors if duration/position is transiently invalid.
