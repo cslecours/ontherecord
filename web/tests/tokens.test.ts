@@ -6,6 +6,7 @@ import {
   buildArtifacts,
   generatedCssPath,
   generatedDocsPath,
+  generatedPreviewCssPath,
   webDir,
 } from '../scripts/tokens-lib.mjs';
 import { ALL_RESOLVED_THEMES } from '../src/lib/theme';
@@ -34,11 +35,17 @@ describe('DTCG 2025.10 design tokens', () => {
 
   it('keeps generated CSS and docs/TOKENS.md in sync with web/tokens/', () => {
     const actualCss = readFileSync(generatedCssPath, 'utf8');
+    const actualPreviewCss = readFileSync(generatedPreviewCssPath, 'utf8');
     const actualDocs = readFileSync(generatedDocsPath, 'utf8');
     assert.equal(
       actualCss,
       artifacts.css,
       'web/src/tokens.generated.css is out of sync; run `npm run tokens:build`',
+    );
+    assert.equal(
+      actualPreviewCss,
+      artifacts.previewCss,
+      'web/src/tokens-preview.generated.css is out of sync; run `npm run tokens:build`',
     );
     assert.equal(
       actualDocs,
@@ -76,13 +83,25 @@ describe('DTCG 2025.10 design tokens', () => {
           `:root\\[data-theme="${theme.id}"\\] \\{\\n  color-scheme: ${theme.colorScheme};`,
         ),
       );
-      assert.match(artifacts.css, new RegExp(`\\[data-theme-preview="${theme.id}"\\]`));
       assert.ok(
         indexHtml.includes(`'${theme.id}'`),
         `web/index.html pre-paint script is missing theme "${theme.id}"`,
       );
     }
-    assert.match(artifacts.css, /\[data-theme-preview="system"\]/);
+    assert.doesNotMatch(
+      artifacts.css,
+      /\[data-theme-preview=/,
+      'web/src/tokens.generated.css should not include [data-theme-preview] blocks',
+    );
+    assert.match(artifacts.previewCss, /\[data-theme-preview="system"\]/);
+    for (const themeId of ALL_RESOLVED_THEMES) {
+      assert.match(artifacts.previewCss, new RegExp(`\\[data-theme-preview="${themeId}"\\]`));
+    }
+    assert.doesNotMatch(
+      artifacts.previewCss,
+      /:root\b/,
+      'web/src/tokens-preview.generated.css should contain only [data-theme-preview] rules',
+    );
     // Verify per-theme shape and typography overrides are emitted
     assert.match(artifacts.css, /:root\[data-theme="phosphor"\] \{[^}]*--radius-xl: 0;/);
     assert.match(
@@ -99,7 +118,8 @@ describe('DTCG 2025.10 design tokens', () => {
 
   it('enforces strict token usage in all handwritten CSS files', () => {
     const srcDir = join(webDir, 'src');
-    const cssFiles = collectFiles(srcDir, ['.css']).filter((f) => f !== generatedCssPath);
+    const generatedFiles = new Set([generatedCssPath, generatedPreviewCssPath]);
+    const cssFiles = collectFiles(srcDir, ['.css']).filter((f) => !generatedFiles.has(f));
     assert.ok(cssFiles.length > 0, 'Expected component/shared CSS files to audit');
 
     const rawColorRe = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\s*\(/g;

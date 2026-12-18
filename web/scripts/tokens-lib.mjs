@@ -18,6 +18,7 @@ export const webDir = findWebDir();
 export const repoDir = resolve(webDir, '..');
 export const resolverPath = resolve(webDir, 'tokens/ontherecord.resolver.json');
 export const generatedCssPath = resolve(webDir, 'src/tokens.generated.css');
+export const generatedPreviewCssPath = resolve(webDir, 'src/tokens-preview.generated.css');
 export const generatedDocsPath = resolve(repoDir, 'docs/TOKENS.md');
 
 const ALIAS_RE = /^\{([a-zA-Z0-9_.-]+)\}$/;
@@ -528,6 +529,12 @@ export function buildArtifacts(path = resolverPath) {
     '}',
     '',
     ...customThemeBlocks,
+  ].join('\n');
+
+  const previewCss = [
+    '/* Auto-generated from web/tokens/ontherecord.resolver.json (W3C DTCG 2025.10). */',
+    '/* Do not edit directly — run `npm run tokens:build` in web/. */',
+    '',
     ...previewBlocks,
   ].join('\n');
 
@@ -656,6 +663,7 @@ export function buildArtifacts(path = resolverPath) {
 
   return {
     css,
+    previewCss,
     docs,
     cssVars: new Set([...scaleDecls.map((d) => d.cssVar), ...darkDecls.map((d) => d.cssVar)]),
     darkMap,
