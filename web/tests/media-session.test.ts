@@ -198,4 +198,100 @@ describe('MediaSessionBridge', () => {
       env.restore();
     }
   });
+
+  it('clears DVR seek/skip handlers in live mode and restores them in DVR mode', () => {
+    const env = installMockMediaSession();
+    try {
+      const bridge = new MediaSessionBridge();
+      const log: string[] = [];
+      bridge.bindHandlers({
+        onPlay: () => log.push('play'),
+        onPause: () => log.push('pause'),
+        onSeekBackward: (s) => log.push(`back:${s}`),
+        onSeekForward: (s) => log.push(`fwd:${s}`),
+        onSeekTo: (t) => log.push(`seekto:${t}`),
+        onPreviousTrack: () => log.push('prev'),
+        onNextTrack: () => log.push('next'),
+      });
+
+      assert.ok(env.handlers.get('seekbackward'));
+      assert.ok(env.handlers.get('nexttrack'));
+
+      bridge.sync(
+        { snapshot: makeSnapshot({ mode: 'live', currentChunk: null }), stationName: 'ICI' },
+        1000,
+      );
+      assert.equal(env.handlers.get('seekbackward'), null);
+      assert.equal(env.handlers.get('seekforward'), null);
+      assert.equal(env.handlers.get('seekto'), null);
+      assert.equal(env.handlers.get('previoustrack'), null);
+      assert.equal(env.handlers.get('nexttrack'), null);
+      assert.ok(env.handlers.get('play'));
+      assert.ok(env.handlers.get('pause'));
+
+      bridge.sync({ snapshot: makeSnapshot({ mode: 'dvr' }), stationName: 'ICI' }, 2000);
+      assert.ok(env.handlers.get('seekbackward'));
+      assert.ok(env.handlers.get('seekforward'));
+      assert.ok(env.handlers.get('seekto'));
+      assert.ok(env.handlers.get('previoustrack'));
+      assert.ok(env.handlers.get('nexttrack'));
+    } finally {
+      env.restore();
+    }
+  });
+
+  it('transfers Media Session ownership to external clip playback and restores DVR on release', () => {
+    const env = installMockMediaSession();
+    try {
+      const bridge = new MediaSessionBridge();
+      const log: string[] = [];
+      bridge.bindHandlers({
+        onPlay: () => log.push('dvr:play'),
+        onPause: () => log.push('dvr:pause'),
+        onSeekBackward: () => log.push('dvr:back'),
+        onSeekForward: () => log.push('dvr:fwd'),
+        onSeekTo: () => log.push('dvr:seekto'),
+        onPreviousTrack: () => log.push('dvr:prev'),
+        onNextTrack: () => log.push('dvr:next'),
+      });
+
+      bridge.sync({ snapshot: makeSnapshot({ playing: false }), stationName: 'ICI' }, 1000);
+      assert.equal((env.mockMS.metadata as MediaMetadata | null)?.title, 'Tout un matin');
+
+      bridge.syncExternal(
+        {
+          title: 'Budget Quote',
+          artist: 'ICI · Tout un matin',
+          playing: true,
+          durationSec: 42,
+          positionSec: 12,
+          onPlay: () => log.push('clip:play'),
+          onPause: () => log.push('clip:pause'),
+          onSeekTo: (t) => log.push(`clip:seekto:${t}`),
+        },
+        1500,
+      );
+      assert.equal((env.mockMS.metadata as MediaMetadata | null)?.title, 'Budget Quote');
+      assert.equal(env.mockMS.playbackState, 'playing');
+      assert.equal(env.handlers.get('previoustrack'), null);
+
+      // Background DVR sync ticks must not clobber external clip metadata while active.
+      bridge.sync({ snapshot: makeSnapshot({ playing: false }), stationName: 'ICI' }, 2000);
+      assert.equal((env.mockMS.metadata as MediaMetadata | null)?.title, 'Budget Quote');
+
+      env.handlers.get('pause')?.({ action: 'pause' });
+      env.handlers.get('seekto')?.({ action: 'seekto', seekTime: 25 });
+      assert.deepEqual(log, ['clip:pause', 'clip:seekto:25']);
+
+      // Releasing external restores DVR metadata & controls on next sync.
+      bridge.releaseExternal();
+      bridge.sync({ snapshot: makeSnapshot({ playing: true }), stationName: 'ICI' }, 3000);
+      assert.equal((env.mockMS.metadata as MediaMetadata | null)?.title, 'Tout un matin');
+      assert.ok(env.handlers.get('previoustrack'));
+      env.handlers.get('pause')?.({ action: 'pause' });
+      assert.deepEqual(log, ['clip:pause', 'clip:seekto:25', 'dvr:pause']);
+    } finally {
+      env.restore();
+    }
+  });
 });

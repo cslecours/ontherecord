@@ -226,7 +226,7 @@ export class OtrMentions extends OtrElement {
       this.syncFilterButtons();
       this.expandedKey = '';
       this.occurrences.clear();
-      void this.loadMentions();
+      void this.loadMentions({ reloadStories: false });
     });
 
     this.$('#hit-kind-group').addEventListener('click', (e) => {
@@ -412,11 +412,18 @@ export class OtrMentions extends OtrElement {
     await this.loadMentions();
   }
 
-  private async loadMentions(): Promise<void> {
+  private async loadMentions(opts: { reloadStories?: boolean } = {}): Promise<void> {
+    const reloadStories = opts.reloadStories !== false;
     const signal = this.nextRequestSignal('mentions');
     this.loading = true;
+    if (reloadStories && this.hitKindFilter) {
+      this.filteredHits = null;
+      this.loadingHits = true;
+    }
     this.renderAll();
-    void this.loadStories();
+    if (reloadStories) {
+      void this.loadStories();
+    }
 
     try {
       const res = await fetchMentions(
@@ -437,7 +444,9 @@ export class OtrMentions extends OtrElement {
         this.dateInput.value = res.date;
       }
       if (this.hitKindFilter) {
-        void this.loadFilteredHits();
+        if (reloadStories || this.filteredHits === null) {
+          void this.loadFilteredHits();
+        }
       } else {
         this.filteredHits = null;
       }
@@ -755,7 +764,7 @@ export class OtrMentions extends OtrElement {
         allHits.filter((h) => (h.match_kind || 'term') === this.hitKindFilter))
       : allHits;
     this.hitsCountEl.textContent =
-      this.hitKindFilter && hits.length !== allHits.length
+      this.hitKindFilter && hits.length !== allHits.length && hits.length <= allHits.length
         ? `${hits.length} / ${allHits.length}`
         : String(hits.length);
 

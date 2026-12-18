@@ -52,6 +52,7 @@ export class OtrClips extends OtrElement {
   private inlinePlaying = false;
   private inlineCurrentSec = 0;
   private inlineDurationSec = 0;
+  private pausedByExternal = false;
 
   private filtersCardEl!: HTMLElement;
   private detailBarEl!: HTMLElement;
@@ -120,17 +121,25 @@ export class OtrClips extends OtrElement {
     });
 
     this.inlineAudio.addEventListener('play', () => {
+      this.pausedByExternal = false;
       this.inlinePlaying = true;
       this.syncInlinePlayerUI();
+      this.syncInlineMediaSession();
     });
     this.inlineAudio.addEventListener('pause', () => {
       this.inlinePlaying = false;
       this.syncInlinePlayerUI();
+      if (this.pausedByExternal) {
+        this.pausedByExternal = false;
+      } else if (this.playingClipId) {
+        this.syncInlineMediaSession();
+      }
     });
     this.inlineAudio.addEventListener('ended', () => {
       this.inlinePlaying = false;
       this.inlineCurrentSec = 0;
       this.syncInlinePlayerUI();
+      playerController.releaseExternalMediaSession();
     });
     this.inlineAudio.addEventListener('timeupdate', () => {
       this.inlineCurrentSec = this.inlineAudio.currentTime || 0;
@@ -138,10 +147,14 @@ export class OtrClips extends OtrElement {
         this.inlineDurationSec = this.inlineAudio.duration;
       }
       this.syncInlinePlayerUI();
+      if (this.inlinePlaying) {
+        this.syncInlineMediaSession();
+      }
     });
     this.inlineAudio.addEventListener('error', () => {
       this.inlinePlaying = false;
       this.syncInlinePlayerUI();
+      playerController.releaseExternalMediaSession();
       playerController.setNotice('Clip audio unavailable for inline playback.');
     });
 
@@ -281,6 +294,7 @@ export class OtrClips extends OtrElement {
       'external-pause',
       () => {
         if (this.inlinePlaying) {
+          this.pausedByExternal = true;
           this.inlineAudio.pause();
         }
       },
@@ -636,7 +650,45 @@ export class OtrClips extends OtrElement {
     }
   }
 
+  private syncInlineMediaSession(): void {
+    if (!this.playingClipId) return;
+    const clip = this.clips.find((c) => c.id === this.playingClipId);
+    if (!clip) return;
+    const stationName =
+      clip.station_name || this.stationNames.get(clip.station_id) || clip.station_id;
+    const artist = clip.show_name ? `${stationName} · ${clip.show_name}` : stationName;
+    const dur =
+      Number.isFinite(this.inlineAudio.duration) && this.inlineAudio.duration > 0
+        ? this.inlineAudio.duration
+        : this.inlineDurationSec || clip.duration_sec;
+    playerController.syncExternalMediaSession({
+      title: clip.title || 'Saved Clip',
+      artist,
+      album: 'ontherecord · Saved Clip',
+      playing: this.inlinePlaying,
+      durationSec: dur,
+      positionSec: this.inlineCurrentSec,
+      onPlay: () => {
+        playerController.pauseForExternalPlayback();
+        void this.inlineAudio.play().catch(() => {});
+      },
+      onPause: () => {
+        this.inlineAudio.pause();
+      },
+      onSeekTo: (seekSec) => {
+        if (dur > 0) {
+          try {
+            this.inlineAudio.currentTime = Math.max(0, Math.min(dur, seekSec));
+          } catch {
+            // ignore if metadata not ready
+          }
+        }
+      },
+    });
+  }
+
   private stopInlineAudio(): void {
+    this.pausedByExternal = true;
     this.inlineAudio.pause();
     this.inlineAudio.removeAttribute('src');
     this.inlineAudio.load();
@@ -644,6 +696,7 @@ export class OtrClips extends OtrElement {
     this.inlinePlaying = false;
     this.inlineCurrentSec = 0;
     this.inlineDurationSec = 0;
+    playerController.releaseExternalMediaSession();
   }
 
   private syncInlinePlayerUI(): void {

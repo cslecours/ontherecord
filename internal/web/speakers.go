@@ -22,7 +22,10 @@ func (s *Server) handleAPIListSpeakers(w http.ResponseWriter, r *http.Request) {
 		Limit:     50,
 	}
 	if raw := strings.TrimSpace(q.Get("limit")); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 500 {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			if n > 500 {
+				n = 500
+			}
 			filter.Limit = n
 		}
 	}

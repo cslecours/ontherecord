@@ -457,8 +457,10 @@ func (m *MemStore) ListSpeakers(_ context.Context, f SpeakerFilter) ([]Speaker, 
 	defer m.mu.RUnlock()
 
 	limit := f.Limit
-	if limit <= 0 || limit > 200 {
+	if limit <= 0 {
 		limit = 50
+	} else if limit > 500 {
+		limit = 500
 	}
 	offset := f.Offset
 	if offset < 0 {
@@ -645,7 +647,7 @@ func (m *MemStore) GetSpeaker(_ context.Context, id string) (SpeakerDetail, erro
 			EntityText:     sp.DisplayName,
 			RecentMentions: make([]TranscriptEntity, 0),
 		}
-		var matched []TranscriptEntity
+		matched := make([]TranscriptEntity, 0)
 		for _, e := range m.entities {
 			if e.EntityType != "PERSON" {
 				continue
@@ -694,6 +696,12 @@ func (m *MemStore) UpdateSpeaker(_ context.Context, id, displayName, notes strin
 		spRec.speaker.Verified = *verified
 	} else {
 		spRec.speaker.Verified = spRec.speaker.DisplayName != ""
+	}
+	label := FormatSpeakerLabel(spRec.speaker.DisplayName, spRec.speaker.SeqNum)
+	for i := range m.watchlistHits {
+		if m.watchlistHits[i].MatchKind == "speaker" && m.watchlistHits[i].SpeakerID == id {
+			m.watchlistHits[i].MatchedTerm = label
+		}
 	}
 	return m.hydrateSpeakerLocked(spRec), nil
 }

@@ -49,10 +49,16 @@ type StoryCluster struct {
 	Spans          []StorySpan `json:"spans"`
 }
 
+type storyToken struct {
+	norm        string
+	display     string
+	breakBefore bool
+}
+
 type normWindow struct {
 	win  store.TranscriptWindow
 	unit []float32
-	toks []string
+	toks []storyToken
 }
 
 type rawCluster struct {
@@ -196,10 +202,13 @@ func ClusterStories(
 	for _, it := range items {
 		seen := make(map[string]struct{}, len(it.toks)*2)
 		for _, tok := range it.toks {
-			seen[tok] = struct{}{}
+			seen[tok.norm] = struct{}{}
 		}
 		for i := 0; i+1 < len(it.toks); i++ {
-			bg := it.toks[i] + " " + it.toks[i+1]
+			if it.toks[i+1].breakBefore || it.toks[i].norm == it.toks[i+1].norm {
+				continue
+			}
+			bg := it.toks[i].norm + " " + it.toks[i+1].norm
 			seen[bg] = struct{}{}
 		}
 		for k := range seen {
@@ -433,17 +442,42 @@ func extractClusterKeywords(
 	}
 
 	tf := make(map[string]int)
+	surfaceFreq := make(map[string]map[string]int)
+	addSurface := func(normKey, disp string) {
+		m := surfaceFreq[normKey]
+		if m == nil {
+			m = make(map[string]int, 2)
+			surfaceFreq[normKey] = m
+		}
+		m[disp]++
+	}
 	for _, mIdx := range memberIdxs {
 		toks := items[mIdx].toks
 		for _, tok := range toks {
-			tf[tok]++
+			tf[tok.norm]++
+			addSurface(tok.norm, tok.display)
 		}
 		for i := 0; i+1 < len(toks); i++ {
-			if toks[i] == toks[i+1] {
+			if toks[i+1].breakBefore || toks[i].norm == toks[i+1].norm {
 				continue
 			}
-			tf[toks[i]+" "+toks[i+1]]++
+			bgNorm := toks[i].norm + " " + toks[i+1].norm
+			bgDisp := toks[i].display + " " + toks[i+1].display
+			tf[bgNorm]++
+			addSurface(bgNorm, bgDisp)
 		}
+	}
+
+	bestDisplay := func(normKey string) string {
+		best := normKey
+		bestCnt := -1
+		for disp, cnt := range surfaceFreq[normKey] {
+			if cnt > bestCnt || (cnt == bestCnt && disp < best) {
+				best = disp
+				bestCnt = cnt
+			}
+		}
+		return best
 	}
 
 	type cand struct {
@@ -498,7 +532,7 @@ func extractClusterKeywords(
 			continue
 		}
 		chosen = append(chosen, c.term)
-		out = append(out, c.term)
+		out = append(out, bestDisplay(c.term))
 		if len(out) >= limit {
 			break
 		}
@@ -604,35 +638,86 @@ func normalizeSum(sum []float64) []float32 {
 	return out
 }
 
-func extractStoryTokens(text string) []string {
-	folded := FoldLower(text)
-	var out []string
+func isSentenceBreakRune(r rune) bool {
+	switch r {
+	case '.', '!', '?', ';', ':', '\n', '\r', '—', '…':
+		return true
+	default:
+		return false
+	}
+}
+
+func isAllUpperLetters(s string) bool {
+	hasLetter := false
+	for _, r := range s {
+		if unicode.IsLetter(r) {
+			hasLetter = true
+			if !unicode.IsUpper(r) {
+				return false
+			}
+		} else {
+			return false
+		}
+	}
+	return hasLetter
+}
+
+func extractStoryTokens(text string) []storyToken {
+	var out []storyToken
 	var cur strings.Builder
+	sawBreak := false
 	flush := func() {
 		if cur.Len() == 0 {
 			return
 		}
-		tok := cur.String()
+		raw := cur.String()
 		cur.Reset()
-		// Strip common French leading elisions (l', d', qu', n', s', c', j', m', t').
-		if idx := strings.IndexByte(tok, '\''); idx > 0 && idx <= 2 && idx+1 < len(tok) {
-			tok = tok[idx+1:]
+		// Normalize typographic apostrophes so elision stripping and stopword matching are consistent.
+		raw = strings.NewReplacer("’", "'", "‘", "'").Replace(raw)
+		// Strip common French leading elisions (l', d', qu', n', s', c', j', m', t') on the surface form.
+		if idx := strings.IndexByte(raw, '\''); idx > 0 && idx <= 2 && idx+1 < len(raw) {
+			prefix := strings.ToLower(raw[:idx])
+			switch prefix {
+			case "l", "d", "qu", "n", "s", "c", "j", "m", "t":
+				raw = raw[idx+1:]
+			}
 		}
-		tok = strings.Trim(tok, "'-")
-		if len([]rune(tok)) < 4 {
+		raw = strings.Trim(raw, "'-")
+		if raw == "" {
 			return
 		}
-		if _, stop := storyStopwords[tok]; stop {
+		norm := FoldLower(raw)
+		runeLen := len([]rune(norm))
+		allUpper := isAllUpperLetters(raw)
+		if runeLen < 4 {
+			// Permit short 3-letter all-caps acronyms (e.g. STM, REM, CAQ, GDP) while dropping short noise words.
+			if !(allUpper && runeLen == 3) {
+				return
+			}
+		}
+		if _, stop := storyStopwords[norm]; stop {
 			return
 		}
-		out = append(out, tok)
+		disp := strings.ToLower(raw)
+		if allUpper && runeLen <= 6 {
+			disp = raw
+		}
+		out = append(out, storyToken{
+			norm:        norm,
+			display:     disp,
+			breakBefore: sawBreak,
+		})
+		sawBreak = false
 	}
 
-	for _, r := range folded {
-		if unicode.IsLetter(r) || r == '\'' || r == '-' {
+	for _, r := range text {
+		if unicode.IsLetter(r) || r == '\'' || r == '’' || r == '‘' || r == '-' {
 			cur.WriteRune(r)
 		} else {
 			flush()
+			if isSentenceBreakRune(r) {
+				sawBreak = true
+			}
 		}
 	}
 	flush()
@@ -687,4 +772,20 @@ var storyStopwords = map[string]struct{}{
 	"welcome": {}, "well": {}, "were": {}, "what": {}, "when": {}, "where": {}, "which": {},
 	"while": {}, "will": {}, "with": {}, "within": {}, "without": {}, "work": {}, "world": {},
 	"would": {}, "year": {}, "years": {}, "your": {},
+	// English contractions & common 3-letter words (for all-caps acronym safety)
+	"don't": {}, "didn't": {}, "doesn't": {}, "can't": {}, "won't": {}, "wouldn't": {},
+	"couldn't": {}, "shouldn't": {}, "isn't": {}, "aren't": {}, "wasn't": {}, "weren't": {},
+	"haven't": {}, "hasn't": {}, "hadn't": {}, "that's": {}, "there's": {}, "here's": {},
+	"what's": {}, "who's": {}, "where's": {}, "when's": {}, "why's": {}, "how's": {},
+	"it's": {}, "we're": {}, "they're": {}, "you're": {}, "i've": {}, "we've": {},
+	"they've": {}, "you've": {}, "we'll": {}, "they'll": {}, "you'll": {}, "we'd": {},
+	"they'd": {}, "you'd": {}, "let's": {}, "ain't": {},
+	"the": {}, "and": {}, "for": {}, "are": {}, "but": {}, "not": {}, "you": {}, "all": {},
+	"can": {}, "had": {}, "her": {}, "was": {}, "one": {}, "our": {}, "out": {}, "day": {},
+	"get": {}, "has": {}, "him": {}, "his": {}, "how": {}, "its": {}, "may": {}, "new": {},
+	"now": {}, "old": {}, "see": {}, "two": {}, "way": {}, "who": {}, "did": {},
+	"les": {}, "des": {}, "une": {}, "que": {}, "qui": {}, "est": {}, "par": {}, "sur": {},
+	"pas": {}, "aux": {}, "ces": {}, "cet": {}, "nos": {}, "vos": {}, "ses": {}, "mes": {},
+	"tes": {}, "ont": {}, "ete": {}, "eux": {}, "oui": {}, "non": {}, "peu": {}, "car": {},
+	"bon": {}, "ans": {},
 }

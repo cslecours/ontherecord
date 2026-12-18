@@ -61,8 +61,20 @@ export interface MediaSessionActions {
   onNextTrack: () => void;
 }
 
+export interface ExternalMediaSessionContext {
+  title: string;
+  artist: string;
+  album?: string;
+  playing: boolean;
+  durationSec?: number;
+  positionSec?: number;
+  onPlay: () => void;
+  onPause: () => void;
+  onSeekTo?: (seekTimeSec: number) => void;
+}
+
 interface PositionSnapshot {
-  kind: 'live' | 'dvr';
+  kind: 'live' | 'dvr' | 'external';
   chunkId: string;
   duration: number;
   position: number;
@@ -74,42 +86,172 @@ interface PositionSnapshot {
 export class MediaSessionBridge {
   private lastKey = '';
   private lastPosition: PositionSnapshot | null = null;
-  private handlersBound = false;
+  private actions: MediaSessionActions | null = null;
+  private boundMode: 'none' | 'dvr' | 'live' | 'external' = 'none';
+  private externalActive = false;
 
-  public bindHandlers(actions: MediaSessionActions): void {
-    if (this.handlersBound) return;
+  private safeSetAction(
+    ms: MediaSession,
+    action: MediaSessionAction,
+    handler: MediaSessionActionHandler | null,
+  ): void {
+    try {
+      ms.setActionHandler(action, handler);
+    } catch {
+      // Ignore actions unsupported by the current browser / OS.
+    }
+  }
+
+  private applyModeHandlers(mode: 'dvr' | 'live'): void {
+    if (!this.actions || this.boundMode === mode) return;
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
-    this.handlersBound = true;
     const ms = navigator.mediaSession;
-    const safeSet = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
-      try {
-        ms.setActionHandler(action, handler);
-      } catch {
-        // Ignore actions unsupported by the current browser / OS.
-      }
-    };
+    const actions = this.actions;
+    this.boundMode = mode;
 
-    safeSet('play', () => actions.onPlay());
-    safeSet('pause', () => actions.onPause());
-    safeSet('stop', () => actions.onPause());
+    this.safeSetAction(ms, 'play', () => actions.onPlay());
+    this.safeSetAction(ms, 'pause', () => actions.onPause());
+    this.safeSetAction(ms, 'stop', () => actions.onPause());
+
+    if (mode === 'live') {
+      // Clear DVR seek/skip handlers so lock screens and CarPlay do not show dead buttons on live streams.
+      this.safeSetAction(ms, 'seekbackward', null);
+      this.safeSetAction(ms, 'seekforward', null);
+      this.safeSetAction(ms, 'seekto', null);
+      this.safeSetAction(ms, 'previoustrack', null);
+      this.safeSetAction(ms, 'nexttrack', null);
+      return;
+    }
+
     // Enforce explicit ±15s broadcast skip rather than browser-default 10s offsets.
-    safeSet('seekbackward', () => actions.onSeekBackward(15));
-    safeSet('seekforward', () => actions.onSeekForward(15));
+    this.safeSetAction(ms, 'seekbackward', () => actions.onSeekBackward(15));
+    this.safeSetAction(ms, 'seekforward', () => actions.onSeekForward(15));
     if (actions.onSeekTo) {
-      safeSet('seekto', (details) => {
+      this.safeSetAction(ms, 'seekto', (details) => {
         if (typeof details?.seekTime === 'number' && Number.isFinite(details.seekTime)) {
           actions.onSeekTo?.(details.seekTime);
         }
       });
+    } else {
+      this.safeSetAction(ms, 'seekto', null);
     }
-    safeSet('previoustrack', () => actions.onPreviousTrack());
-    safeSet('nexttrack', () => actions.onNextTrack());
+    this.safeSetAction(ms, 'previoustrack', () => actions.onPreviousTrack());
+    this.safeSetAction(ms, 'nexttrack', () => actions.onNextTrack());
+  }
+
+  public bindHandlers(actions: MediaSessionActions): void {
+    if (this.actions) return;
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    this.actions = actions;
+    this.applyModeHandlers('dvr');
+  }
+
+  public syncExternal(ctx: ExternalMediaSessionContext, nowMs: number = Date.now()): void {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    this.externalActive = true;
+
+    // Bind handlers directly to the external audio source (e.g. inline saved clip player).
+    this.boundMode = 'external';
+    this.safeSetAction(ms, 'play', () => ctx.onPlay());
+    this.safeSetAction(ms, 'pause', () => ctx.onPause());
+    this.safeSetAction(ms, 'stop', () => ctx.onPause());
+    this.safeSetAction(ms, 'seekbackward', null);
+    this.safeSetAction(ms, 'seekforward', null);
+    this.safeSetAction(ms, 'previoustrack', null);
+    this.safeSetAction(ms, 'nexttrack', null);
+    if (ctx.onSeekTo) {
+      this.safeSetAction(ms, 'seekto', (details) => {
+        if (typeof details?.seekTime === 'number' && Number.isFinite(details.seekTime)) {
+          ctx.onSeekTo?.(details.seekTime);
+        }
+      });
+    } else {
+      this.safeSetAction(ms, 'seekto', null);
+    }
+
+    const title = ctx.title.trim() || 'Saved Clip';
+    const artist = ctx.artist.trim() || 'ontherecord';
+    const album = (ctx.album || 'ontherecord · Saved Clip').trim();
+    const key = `ext|${title}|${artist}|${album}`;
+    if (key !== this.lastKey && typeof MediaMetadata !== 'undefined') {
+      this.lastKey = key;
+      try {
+        ms.metadata = new MediaMetadata({
+          title,
+          artist,
+          album,
+          artwork: DEFAULT_ARTWORK,
+        });
+      } catch {
+        // Ignore MediaMetadata errors in restricted contexts.
+      }
+    }
+
+    ms.playbackState = ctx.playing ? 'playing' : 'paused';
+
+    if (typeof ms.setPositionState === 'function') {
+      const dur = ctx.durationSec;
+      if (typeof dur === 'number' && Number.isFinite(dur) && dur > 0) {
+        const position = Math.max(
+          0,
+          Math.min(
+            dur,
+            typeof ctx.positionSec === 'number' && Number.isFinite(ctx.positionSec)
+              ? ctx.positionSec
+              : 0,
+          ),
+        );
+        const prev = this.lastPosition;
+        let shouldUpdate =
+          prev?.kind !== 'external' ||
+          prev.chunkId !== key ||
+          prev.duration !== dur ||
+          prev.playing !== ctx.playing;
+        if (!shouldUpdate && prev) {
+          const elapsedSec = Math.max(0, (nowMs - prev.updatedAtMs) / 1000);
+          const expectedPos = prev.playing
+            ? Math.min(dur, prev.position + elapsedSec)
+            : prev.position;
+          if (Math.abs(position - expectedPos) > 1.5 || elapsedSec >= 10) {
+            shouldUpdate = true;
+          }
+        }
+        if (shouldUpdate) {
+          try {
+            ms.setPositionState({ duration: dur, position, playbackRate: 1 });
+            this.lastPosition = {
+              kind: 'external',
+              chunkId: key,
+              duration: dur,
+              position,
+              playbackRate: 1,
+              playing: ctx.playing,
+              updatedAtMs: nowMs,
+            };
+          } catch {
+            // Ignore transient invalid position state.
+          }
+        }
+      }
+    }
+  }
+
+  public releaseExternal(): void {
+    if (!this.externalActive) return;
+    this.externalActive = false;
+    this.lastKey = '';
+    this.lastPosition = null;
+    this.boundMode = 'none';
   }
 
   public sync(ctx: MediaSessionContext, nowMs: number = Date.now()): void {
+    if (this.externalActive) return;
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     const ms = navigator.mediaSession;
     const snap = ctx.snapshot;
+
+    this.applyModeHandlers(snap.mode === 'live' ? 'live' : 'dvr');
 
     if (!snap.playing && snap.playheadMs == null && snap.mode !== 'live') {
       ms.playbackState = 'none';

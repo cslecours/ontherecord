@@ -313,6 +313,22 @@ export class OtrSettings extends OtrElement {
     });
 
     this.saveWatchlistBtn.addEventListener('click', async () => {
+      const emptyIdx = this.watchlist.findIndex(
+        (w) =>
+          (w.terms || []).length === 0 &&
+          (w.speaker_ids || []).length === 0 &&
+          !(w.semantic_query || '').trim(),
+      );
+      if (emptyIdx >= 0) {
+        const label = (this.watchlist[emptyIdx].name || '').trim();
+        const ruleDesc = label ? `Rule #${emptyIdx + 1} (“${label}”)` : `Rule #${emptyIdx + 1}`;
+        this.setFeedback(
+          '#watchlist-feedback',
+          `${ruleDesc} needs at least one keyword, speaker, or semantic concept before saving (or remove it).`,
+          true,
+        );
+        return;
+      }
       try {
         const res = await saveWatchlist(this.watchlist);
         this.watchlist = res.watchlist || [];
@@ -689,7 +705,7 @@ export class OtrSettings extends OtrElement {
         }
         break;
       }
-      case 'semantic_query':
+      case 'semantic_query': {
         item.semantic_query = el.value;
         if (
           item.semantic_query.trim() &&
@@ -697,7 +713,12 @@ export class OtrSettings extends OtrElement {
         ) {
           item.semantic_threshold = 0.62;
         }
+        const slider = row.querySelector<HTMLInputElement>('[data-wf="semantic_threshold"]');
+        if (slider) {
+          slider.disabled = !this.semanticAvailable && !item.semantic_query.trim();
+        }
         break;
+      }
       case 'semantic_threshold': {
         const v = Number(el.value);
         if (Number.isFinite(v) && v >= 0.3 && v <= 0.95) {
@@ -1049,10 +1070,15 @@ export class OtrSettings extends OtrElement {
                   <span class="field-title-row">
                     <span>Semantic Concept Trigger</span>
                     <span class="meta">
+                      Min similarity: <strong data-wf-threshold-val>${Math.round(thr * 100)}%</strong>
                       ${
-                        this.semanticAvailable
-                          ? html`Min similarity: <strong data-wf-threshold-val>${Math.round(thr * 100)}%</strong>`
-                          : 'Enable embeddings to activate'
+                        !this.semanticAvailable
+                          ? ' · embeddings disabled'
+                          : (w.semantic_query || '').trim()
+                            ? w.semantic_model
+                              ? ` · embedded (${w.semantic_model})`
+                              : ' · pending embed'
+                            : ''
                       }
                     </span>
                   </span>

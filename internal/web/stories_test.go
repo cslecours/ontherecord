@@ -118,6 +118,20 @@ func TestStoriesDaysClampAndCacheIsolation(t *testing.T) {
 	if !resp7.WindowFromUTC.Equal(wantFrom) || resp7.AnalyzedWindows != 2 || resp7.Count != 1 {
 		t.Fatalf("expected clean 7d cached response, got %+v", resp7)
 	}
+
+	// days > 90 must also clamp to 7 instead of falling back to 1.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/stories?date=2026-12-16&days=120&min_stations=2", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("stories 120d HTTP %d: %s", rec.Code, rec.Body.String())
+	}
+	var resp120 storiesResponse
+	if err := json.NewDecoder(rec.Body).Decode(&resp120); err != nil {
+		t.Fatal(err)
+	}
+	if resp120.Days != 7 || !resp120.WindowFromUTC.Equal(wantFrom) {
+		t.Fatalf("expected days=120 clamped to 7 (%s), got days=%d from=%s", wantFrom, resp120.Days, resp120.WindowFromUTC)
+	}
 }
 
 func TestStoriesCacheInvalidatedOnReindexAndChunkIntelligence(t *testing.T) {

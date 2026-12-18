@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -563,6 +564,18 @@ func TestWatchlistV2LifecycleBackfillReassignAndKindFiltering(t *testing.T) {
 		}
 	}
 
+	// 3b. Renaming spkB updates watchlist_hits.matched_term for speaker hits.
+	rec = doJSON(t, srv, "PUT", "/api/speakers/"+spkB, map[string]any{"display_name": "Premier Claire"}, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("rename spkB: %d %s", rec.Code, rec.Body.String())
+	}
+	hitsAfterRename, _ := st.ListWatchlistHits(ctx, store.WatchlistHitFilter{MatchKind: "speaker", Limit: 20})
+	for _, h := range hitsAfterRename {
+		if h.SpeakerID != spkB || h.MatchedTerm != "Premier Claire" {
+			t.Fatalf("expected speaker hit matched_term updated on rename to Premier Claire, got %+v", h)
+		}
+	}
+
 	// 4. Reassigning lc-reassign segment away from spkB clears its speaker watchlist hit.
 	rec = doJSON(t, srv, "PUT", "/api/segments/speaker", map[string]any{
 		"segment_ids": []int64{segsR[0].ID},
@@ -657,5 +670,154 @@ func TestWatchlistV2LifecycleBackfillReassignAndKindFiltering(t *testing.T) {
 	_ = json.NewDecoder(rec.Body).Decode(&dateHR)
 	if dateHR.Count != 1 || dateHR.Hits[0].ChunkID != "lc-old" {
 		t.Fatalf("expected 1 date-scoped term hit on lc-old, got %+v", dateHR)
+	}
+}
+
+type failingEmbedder struct {
+	model string
+}
+
+func (f failingEmbedder) Model() string { return f.model }
+func (f failingEmbedder) Embed(_ context.Context, _ []string) ([][]float32, error) {
+	return nil, context.DeadlineExceeded
+}
+func (f failingEmbedder) EmbedOne(_ context.Context, _ string) ([]float32, error) {
+	return nil, context.DeadlineExceeded
+}
+
+func TestSemanticWatchlistLazyReembedFailureSkipsStaleModel(t *testing.T) {
+	srv, st := newSpeakerTestServer(t)
+	ctx := context.Background()
+
+	// Seed a rule embedded with old-model (same dimension 3 as new-model windows).
+	if err := st.ReplaceWatchlistRules(ctx, []store.WatchlistRule{
+		{
+			ID:                "stale-rule",
+			Name:              "Transit",
+			SemanticQuery:     "public transit",
+			SemanticThreshold: 0.60,
+			SemanticModel:     "old-model",
+			SemanticEmbedding: []float32{1, 0, 0},
+			Enabled:           true,
+		},
+	}); err != nil {
+		t.Fatalf("seed rule: %v", err)
+	}
+
+	now := time.Now().UTC().Truncate(time.Minute)
+	chunk := store.AudioChunk{
+		ID: "c-stale", StationID: "radio-1", ShowID: "morning", ShowName: "Morning Show",
+		ObjectKey: "radio-1/c-stale.ogg", StartedAtUTC: now.Add(-15 * time.Minute), EndedAtUTC: now,
+		DurationSec: 900, TranscriptStatus: "done",
+	}
+	if err := st.InsertChunk(ctx, chunk); err != nil {
+		t.Fatalf("insert chunk: %v", err)
+	}
+
+	// Embed worker uses new-model, and EmbedQuery transiently fails.
+	embCfg := config.EmbeddingsConfig{
+		Enabled:       true,
+		APIURL:        "http://127.0.0.1:11434/v1/embeddings",
+		Model:         "new-model",
+		WindowSeconds: 60,
+		StrideSeconds: 45,
+		BatchSize:     8,
+	}
+	ew := embed.NewWorkerWithClient(embCfg, st, failingEmbedder{model: "new-model"}, nil)
+	srv.SetEmbedWorker(ew)
+
+	srv.processChunkSemanticWatchlist(ctx, chunk, []store.TranscriptWindow{
+		{
+			ID:             1,
+			ChunkID:        "c-stale",
+			StationID:      "radio-1",
+			StartedAtUTC:   chunk.StartedAtUTC,
+			EndedAtUTC:     chunk.StartedAtUTC.Add(30 * time.Second),
+			Text:           "Some unrelated text whose vector happens to align in new-model space.",
+			EmbeddingModel: "new-model",
+			Embedding:      []float32{1, 0, 0},
+		},
+	})
+
+	hits, err := st.ListWatchlistHits(ctx, store.WatchlistHitFilter{MatchKind: "semantic", Limit: 10})
+	if err != nil {
+		t.Fatalf("list hits: %v", err)
+	}
+	if len(hits) != 0 {
+		t.Fatalf("expected 0 semantic hits when lazy re-embed fails for stale model, got %+v", hits)
+	}
+}
+
+func TestListSpeakersLimitUpTo500(t *testing.T) {
+	srv, st := newSpeakerTestServer(t)
+	ctx := context.Background()
+
+	// Enroll 65 orthogonal speakers via SaveChunkSpeakers (exceeds default 50, exercises limit=500 path used by /settings).
+	now := time.Now().UTC().Truncate(time.Minute)
+	chunk := store.AudioChunk{
+		ID: "c-many-spk", StationID: "radio-1", ShowID: "morning", ShowName: "Morning Show",
+		ObjectKey: "radio-1/c-many-spk.ogg", StartedAtUTC: now.Add(-15 * time.Minute), EndedAtUTC: now,
+		DurationSec: 900, TranscriptStatus: "done",
+	}
+	if err := st.InsertChunk(ctx, chunk); err != nil {
+		t.Fatalf("insert chunk: %v", err)
+	}
+	const count = 65
+	segs := make([]store.TranscriptSegment, count)
+	localSpks := make([]store.LocalSpeakerInput, count)
+	for i := 0; i < count; i++ {
+		segs[i] = store.TranscriptSegment{
+			ChunkID:      chunk.ID,
+			StationID:    chunk.StationID,
+			ShowName:     chunk.ShowName,
+			StartedAtUTC: chunk.StartedAtUTC.Add(time.Duration(i*10) * time.Second),
+			EndedAtUTC:   chunk.StartedAtUTC.Add(time.Duration(i*10+5) * time.Second),
+			Text:         fmt.Sprintf("Segment %d", i),
+		}
+		vec := make([]float32, count)
+		vec[i] = 1
+		localSpks[i] = store.LocalSpeakerInput{
+			LocalID:   fmt.Sprintf("L%d", i),
+			SpeechSec: 5.0,
+			Embedding: vec,
+		}
+	}
+	if err := st.SaveTranscript(ctx, chunk.ID, "tx-1", 1.0, segs); err != nil {
+		t.Fatalf("save transcript: %v", err)
+	}
+	savedSegs, _ := st.ListChunkTranscriptSegments(ctx, chunk.ID)
+	assignments := make([]store.SegmentSpeakerAssignment, count)
+	for i := 0; i < count; i++ {
+		assignments[i] = store.SegmentSpeakerAssignment{
+			SegmentID:    savedSegs[i].ID,
+			LocalSpeaker: fmt.Sprintf("L%d", i),
+		}
+	}
+	if _, err := st.SaveChunkSpeakers(ctx, chunk.ID, "d-1", "wespeaker", localSpks, assignments, srv.cfg.Speakers); err != nil {
+		t.Fatalf("save chunk speakers: %v", err)
+	}
+	allSpks, _, err := st.ListSpeakers(ctx, store.SpeakerFilter{Limit: 500})
+	if err != nil {
+		t.Fatalf("list all speakers: %v", err)
+	}
+	for i, sp := range allSpks {
+		if _, err := st.UpdateSpeaker(ctx, sp.ID, fmt.Sprintf("Voice %03d", i), "", nil, nil); err != nil {
+			t.Fatalf("name speaker %d: %v", i, err)
+		}
+	}
+
+	rec := doJSON(t, srv, "GET", "/api/speakers?named=named&limit=500", nil, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/speakers?limit=500: %d %s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Speakers []store.Speaker `json:"speakers"`
+		Total    int             `json:"total"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if resp.Total != 65 || len(resp.Speakers) != 65 {
+		t.Fatalf("expected 65 speakers with limit=500, got total=%d len=%d", resp.Total, len(resp.Speakers))
 	}
 }

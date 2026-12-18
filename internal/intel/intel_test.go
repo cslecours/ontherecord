@@ -176,3 +176,162 @@ func TestEvaluateWatchlistWithAliasesAndStationFilter(t *testing.T) {
 		t.Fatalf("expected MatchedTerm='AG', got %q", matches[0].Hits[0].MatchedTerm)
 	}
 }
+
+func TestEvaluateSpeakerWatchlistDurationAndSampleChoice(t *testing.T) {
+	t0 := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	chunk := store.AudioChunk{
+		ID:        "c-spk",
+		StationID: "station-alpha",
+		ShowName:  "Morning Show",
+	}
+	segments := []store.TranscriptSegment{
+		// Below minSpeechSec (only 1.5s total)
+		{
+			ID:                1,
+			ChunkID:           "c-spk",
+			StationID:         "station-alpha",
+			StartedAtUTC:      t0,
+			EndedAtUTC:        t0.Add(1500 * time.Millisecond),
+			Text:              "Quick blip",
+			SpeakerID:         "spk-short",
+			SpeakerName:       "Short Voice",
+			SpeakerConfidence: 0.95,
+		},
+		// Above minSpeechSec: two segments, second is clearer (>=2.5s and higher confidence)
+		{
+			ID:                2,
+			ChunkID:           "c-spk",
+			StationID:         "station-alpha",
+			StartedAtUTC:      t0.Add(10 * time.Second),
+			EndedAtUTC:        t0.Add(12 * time.Second),
+			Text:              "Oui bonjour",
+			SpeakerID:         "spk-main",
+			SpeakerName:       "Marc Tremblay",
+			SpeakerConfidence: 0.72,
+		},
+		{
+			ID:                3,
+			ChunkID:           "c-spk",
+			StationID:         "station-alpha",
+			StartedAtUTC:      t0.Add(20 * time.Second),
+			EndedAtUTC:        t0.Add(26 * time.Second),
+			Text:              "Nous devons investir massivement dans le transport collectif.",
+			SpeakerID:         "spk-main",
+			SpeakerName:       "Marc Tremblay",
+			SpeakerConfidence: 0.89,
+		},
+	}
+	rules := []store.WatchlistRule{
+		{
+			ID:         "rule-spk",
+			Name:       "Tracked Voices",
+			SpeakerIDs: []string{"spk-short", "spk-main"},
+			Enabled:    true,
+		},
+	}
+
+	matches := EvaluateSpeakerWatchlist(chunk, segments, rules, 2.0)
+	if len(matches) != 1 || len(matches[0].Hits) != 1 {
+		t.Fatalf("expected 1 hit (only spk-main >= 2s), got %+v", matches)
+	}
+	hit := matches[0].Hits[0]
+	if hit.MatchKind != "speaker" || hit.SpeakerID != "spk-main" || hit.MatchedTerm != "Marc Tremblay" {
+		t.Fatalf("unexpected hit metadata: %+v", hit)
+	}
+	if hit.SegmentID != 3 {
+		t.Fatalf("expected clearest representative segment ID 3, got %d", hit.SegmentID)
+	}
+}
+
+func TestEvaluateSemanticWatchlistModelGuardAndNonOverlapCap(t *testing.T) {
+	t0 := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	chunk := store.AudioChunk{
+		ID:        "c-sem",
+		StationID: "station-alpha",
+		ShowName:  "Morning Show",
+	}
+	windows := []store.TranscriptWindow{
+		{
+			ID:             1,
+			ChunkID:        "c-sem",
+			StationID:      "station-alpha",
+			StartedAtUTC:   t0,
+			EndedAtUTC:     t0.Add(30 * time.Second),
+			Text:           "First non-overlapping transit window.",
+			EmbeddingModel: "model-v2",
+			Embedding:      []float32{1, 0},
+		},
+		{
+			ID:             2,
+			ChunkID:        "c-sem",
+			StationID:      "station-alpha",
+			StartedAtUTC:   t0.Add(15 * time.Second),
+			EndedAtUTC:     t0.Add(45 * time.Second),
+			Text:           "Overlapping slightly weaker transit window.",
+			EmbeddingModel: "model-v2",
+			Embedding:      []float32{0.95, 0.31},
+		},
+		{
+			ID:             3,
+			ChunkID:        "c-sem",
+			StationID:      "station-alpha",
+			StartedAtUTC:   t0.Add(60 * time.Second),
+			EndedAtUTC:     t0.Add(90 * time.Second),
+			Text:           "Second separate transit window.",
+			EmbeddingModel: "model-v2",
+			Embedding:      []float32{0.99, 0.14},
+		},
+		{
+			ID:             4,
+			ChunkID:        "c-sem",
+			StationID:      "station-alpha",
+			StartedAtUTC:   t0.Add(120 * time.Second),
+			EndedAtUTC:     t0.Add(150 * time.Second),
+			Text:           "Third separate transit window.",
+			EmbeddingModel: "model-v2",
+			Embedding:      []float32{0.98, 0.19},
+		},
+		{
+			ID:             5,
+			ChunkID:        "c-sem",
+			StationID:      "station-alpha",
+			StartedAtUTC:   t0.Add(180 * time.Second),
+			EndedAtUTC:     t0.Add(210 * time.Second),
+			Text:           "Fourth separate transit window (should be capped at 3).",
+			EmbeddingModel: "model-v2",
+			Embedding:      []float32{0.90, 0.43},
+		},
+	}
+
+	rules := []store.WatchlistRule{
+		{
+			ID:                "rule-match",
+			Name:              "Public Transit",
+			SemanticQuery:     "public transit funding",
+			SemanticThreshold: 0.70,
+			SemanticModel:     "model-v2",
+			SemanticEmbedding: []float32{1, 0},
+			Enabled:           true,
+		},
+		{
+			ID:                "rule-stale-model",
+			Name:              "Stale Model Rule",
+			SemanticQuery:     "public transit funding",
+			SemanticThreshold: 0.70,
+			SemanticModel:     "model-v1",
+			SemanticEmbedding: []float32{1, 0},
+			Enabled:           true,
+		},
+	}
+
+	matches := EvaluateSemanticWatchlist(chunk, windows, rules)
+	if len(matches) != 1 || matches[0].Rule.ID != "rule-match" {
+		t.Fatalf("expected only rule-match (stale model must be skipped), got %+v", matches)
+	}
+	if len(matches[0].Hits) != 3 {
+		t.Fatalf("expected 3 non-overlapping hits (capped from 5 windows), got %d", len(matches[0].Hits))
+	}
+	if matches[0].Hits[0].StartedAtUTC != t0 || matches[0].Hits[1].StartedAtUTC != t0.Add(60*time.Second) || matches[0].Hits[2].StartedAtUTC != t0.Add(120*time.Second) {
+		t.Fatalf("expected non-overlapping chronological hits (skipping overlapping win 2 and 4th win 5), got %+v", matches[0].Hits)
+	}
+}

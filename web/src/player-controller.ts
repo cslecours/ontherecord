@@ -11,7 +11,7 @@ import { AudioDvrEngine, type PlaybackMode, type PlaybackSnapshot } from './audi
 import { formatQuoteCitation } from './lib/editorial';
 import { formatClock, formatDateISO, resolveLocalTimeMs } from './lib/format';
 import { isAbortError } from './lib/http';
-import { MediaSessionBridge } from './lib/media-session';
+import { type ExternalMediaSessionContext, MediaSessionBridge } from './lib/media-session';
 import { queryCache, queryKeys } from './lib/query';
 import { findSegmentAtMs, foldAccentLower, type IndexedSegment } from './transcript-layout';
 
@@ -77,6 +77,7 @@ export class PlayerController extends EventTarget {
   private timelineAC: AbortController | null = null;
   private transcriptAC: AbortController | null = null;
   private pendingLocateOnTranscriptLoad = false;
+  private liveStatusTimer: ReturnType<typeof setInterval> | null = null;
   private keysBound = false;
   private keysSuspended = false;
 
@@ -85,7 +86,11 @@ export class PlayerController extends EventTarget {
     this.engine.addEventListener('change', (e) => {
       const snap = (e as CustomEvent<PlaybackSnapshot>).detail;
       if (snap.playing && !this._wasPlaying) {
+        this.mediaSession.releaseExternal();
         this.dispatchEvent(new CustomEvent('external-pause'));
+      }
+      if (snap.mode !== 'live') {
+        this.stopLiveStatusPolling();
       }
       this._wasPlaying = snap.playing;
       this.updateActiveSegment(snap.mode === 'live' ? null : snap.playheadMs);
@@ -263,17 +268,82 @@ export class PlayerController extends EventTarget {
     return this.initPromise;
   }
 
-  public async refreshStations(): Promise<void> {
-    const st = await queryCache.fetch(queryKeys.status, fetchStatus);
+  public async refreshStations(force = false): Promise<void> {
+    const st = force
+      ? await queryCache.refetch(queryKeys.status, fetchStatus)
+      : await queryCache.fetch(queryKeys.status, fetchStatus);
     this._stations = st.Stations || [];
     if (st.Timezone) this._timezone = st.Timezone;
     this.syncMediaSession();
     this.emitState();
   }
 
+  private startLiveStatusPolling(): void {
+    this.stopLiveStatusPolling();
+    if (typeof setInterval === 'undefined') return;
+    this.liveStatusTimer = setInterval(() => {
+      if (this.mode !== 'live') {
+        this.stopLiveStatusPolling();
+        return;
+      }
+      void this.refreshStations(true).catch(() => {});
+    }, 60_000);
+  }
+
+  private stopLiveStatusPolling(): void {
+    if (this.liveStatusTimer !== null) {
+      clearInterval(this.liveStatusTimer);
+      this.liveStatusTimer = null;
+    }
+  }
+
   /** Re-syncs lock-screen / CarPlay Media Session metadata (e.g., after inline speaker edits). */
   public refreshMediaSession(): void {
     this.syncMediaSession();
+  }
+
+  /** Claims OS Media Session metadata and play/pause/seek controls for an external inline player (e.g. /clips). */
+  public syncExternalMediaSession(ctx: ExternalMediaSessionContext): void {
+    this.mediaSession.syncExternal(ctx);
+  }
+
+  /** Releases external Media Session ownership and restores DVR/live metadata. */
+  public releaseExternalMediaSession(): void {
+    this.mediaSession.releaseExternal();
+    this.syncMediaSession();
+  }
+
+  /** Updates speaker labels on currently loaded transcript segments after a rename on /speakers. */
+  public syncSpeakerRename(speakerId: string, label: string): void {
+    if (!speakerId) return;
+    let changed = false;
+    for (const item of this._segments) {
+      if (item.seg.speaker_id === speakerId && item.seg.speaker_name !== label) {
+        item.seg.speaker_name = label;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.emitTranscript();
+      this.syncMediaSession();
+    }
+  }
+
+  /** Rewrites speaker IDs and labels on currently loaded transcript segments after a merge on /speakers. */
+  public syncSpeakerMerge(sourceId: string, targetId: string, targetLabel: string): void {
+    if (!sourceId || !targetId) return;
+    let changed = false;
+    for (const item of this._segments) {
+      if (item.seg.speaker_id === sourceId) {
+        item.seg.speaker_id = targetId;
+        item.seg.speaker_name = targetLabel;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.emitTranscript();
+      this.syncMediaSession();
+    }
   }
 
   /** Must be called synchronously inside a click handler before async loads. */
@@ -490,6 +560,8 @@ export class PlayerController extends EventTarget {
     const label = stView ? stView.Name : target;
     this.engine.startLive(buildLiveStreamURL(target), `Connecting live: ${label}…`);
     this.emitState();
+    this.startLiveStatusPolling();
+    void this.refreshStations(true).catch(() => {});
     if (stationChanged || !this._timeline || this._timeline.station.id !== target) {
       void this.loadTimeline(target, undefined, { preserveLive: true });
     }
@@ -497,6 +569,7 @@ export class PlayerController extends EventTarget {
 
   public stopLive(): void {
     if (this.mode !== 'live') return;
+    this.stopLiveStatusPolling();
     this.engine.stopLive(true);
     this.emitState();
     if (this._timeline && this._timeline.chunks.length > 0) {

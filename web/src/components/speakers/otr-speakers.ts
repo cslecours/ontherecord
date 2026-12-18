@@ -544,6 +544,7 @@ export class OtrSpeakers extends OtrElement {
       );
       this.editingSpeakerId = null;
       this.editingNameDraft = '';
+      playerController.syncSpeakerRename(updated.id, updated.label);
       this.infoMsg = nextName ? `Renamed to ${updated.label}.` : `Cleared name (${updated.label}).`;
       if (this.expandedIds.has(sp.id)) {
         void this.ensureSpeakerDetail(sp.id).then(() => this.renderSpeakers());
@@ -747,6 +748,7 @@ export class OtrSpeakers extends OtrElement {
       renderModal();
       try {
         await mergeSpeaker(sourceId, targetId);
+        playerController.syncSpeakerMerge(sourceId, targetId, keptLabel);
         this.detailCache.delete(sourceId);
         this.detailCache.delete(targetId);
         this.selectedIds.delete(sourceId);
@@ -1057,6 +1059,7 @@ export class OtrSpeakers extends OtrElement {
       renderModal();
       try {
         await mergeSpeaker(source.id, target.id);
+        playerController.syncSpeakerMerge(source.id, target.id, target.label);
         this.detailCache.delete(source.id);
         this.detailCache.delete(target.id);
         if (this.focusId === source.id) {
@@ -1247,6 +1250,7 @@ export class OtrSpeakers extends OtrElement {
           const sources = selected.filter((s) => s.id !== target.id);
           for (const src of sources) {
             await mergeSpeaker(src.id, target.id);
+            playerController.syncSpeakerMerge(src.id, target.id, target.label);
             this.detailCache.delete(src.id);
             if (this.focusId === src.id) {
               this.clearFocus();

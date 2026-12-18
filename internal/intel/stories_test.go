@@ -96,9 +96,65 @@ func TestClusterStoriesCrossStationAndLabeling(t *testing.T) {
 		t.Fatalf("expected title to contain Hydro-Québec, got %q", top.Title)
 	}
 
-	// Second story has no NER entities, so it should auto-label cleanly from TF-IDF keywords.
+	// Second story has no NER entities, so it should auto-label cleanly from TF-IDF keywords
+	// while preserving French accents (e.g. métro -> Métro).
 	second := stories[1]
 	if second.StationCount != 2 || len(second.Keywords) == 0 || second.Title == "" {
 		t.Fatalf("expected second story auto-labeled from keywords, got %+v", second)
+	}
+	hasAccentedMetro := false
+	for _, kw := range second.Keywords {
+		if strings.Contains(kw, "métro") {
+			hasAccentedMetro = true
+			break
+		}
+	}
+	if !hasAccentedMetro {
+		t.Fatalf("expected accented 'métro' preserved in keywords, got %+v (title=%q)", second.Keywords, second.Title)
+	}
+}
+
+func TestStoryTokensAccentsAcronymsContractionsAndSentenceBreaks(t *testing.T) {
+	base := time.Date(2026, 12, 16, 8, 0, 0, 0, time.UTC)
+	windows := []store.TranscriptWindow{
+		{
+			ID: 1, ChunkID: "c1", StationID: "st-a", ShowName: "Show A",
+			StartedAtUTC: base, EndedAtUTC: base.Add(time.Minute),
+			Text:      "They don't think that's enough for STM. Électricité costs are rising.",
+			Embedding: []float32{1, 0},
+		},
+		{
+			ID: 2, ChunkID: "c2", StationID: "st-b", ShowName: "Show B",
+			StartedAtUTC: base.Add(5 * time.Minute), EndedAtUTC: base.Add(6 * time.Minute),
+			Text:      "We didn't expect STM delays either. Électricité outages hurt commuters.",
+			Embedding: []float32{0.99, 0.05},
+		},
+	}
+
+	stories := ClusterStories(windows, nil, StoryClusterOptions{MinStations: 2, Limit: 5})
+	if len(stories) != 1 {
+		t.Fatalf("expected 1 story, got %+v", stories)
+	}
+	kwJoined := strings.Join(stories[0].Keywords, " | ")
+	for _, forbidden := range []string{"don't", "that's", "didn't", "stm électricité", "stm electricite"} {
+		if strings.Contains(strings.ToLower(kwJoined), forbidden) {
+			t.Fatalf("unexpected stopword/cross-sentence bigram %q in keywords %+v", forbidden, stories[0].Keywords)
+		}
+	}
+	hasSTM := false
+	hasElectricite := false
+	for _, kw := range stories[0].Keywords {
+		if kw == "STM" {
+			hasSTM = true
+		}
+		if strings.Contains(kw, "électricité") {
+			hasElectricite = true
+		}
+	}
+	if !hasSTM {
+		t.Fatalf("expected uppercase acronym STM in keywords, got %+v", stories[0].Keywords)
+	}
+	if !hasElectricite {
+		t.Fatalf("expected accented électricité in keywords, got %+v", stories[0].Keywords)
 	}
 }

@@ -488,8 +488,10 @@ func (p *PostgresStore) SaveChunkSpeakers(
 
 func (p *PostgresStore) ListSpeakers(ctx context.Context, f SpeakerFilter) ([]Speaker, int, error) {
 	limit := f.Limit
-	if limit <= 0 || limit > 200 {
+	if limit <= 0 {
 		limit = 50
+	} else if limit > 500 {
+		limit = 500
 	}
 	offset := f.Offset
 	if offset < 0 {
@@ -771,13 +773,16 @@ func (p *PostgresStore) UpdateSpeaker(ctx context.Context, id, displayName, note
 		ver = name != ""
 	}
 
-	var (
-		sp  Speaker
-		err error
-	)
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return Speaker{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	var sp Speaker
 	if linkedEntityNorm != nil {
 		norm := NormalizeEntityLink(*linkedEntityNorm)
-		err = p.pool.QueryRow(ctx, `
+		err = tx.QueryRow(ctx, `
 			UPDATE speakers
 			SET display_name = $1,
 			    notes = $2,
@@ -794,7 +799,7 @@ func (p *PostgresStore) UpdateSpeaker(ctx context.Context, id, displayName, note
 			&sp.FirstSeenAtUTC, &sp.LastSeenAtUTC,
 		)
 	} else {
-		err = p.pool.QueryRow(ctx, `
+		err = tx.QueryRow(ctx, `
 			UPDATE speakers
 			SET display_name = $1,
 			    notes = $2,
@@ -817,6 +822,16 @@ func (p *PostgresStore) UpdateSpeaker(ctx context.Context, id, displayName, note
 		return Speaker{}, err
 	}
 	sp.Label = FormatSpeakerLabel(sp.DisplayName, sp.SeqNum)
+	if _, err := tx.Exec(ctx, `
+		UPDATE watchlist_hits
+		SET matched_term = $1
+		WHERE match_kind = 'speaker' AND speaker_id = $2
+	`, sp.Label, sp.ID); err != nil {
+		return Speaker{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Speaker{}, err
+	}
 	return sp, nil
 }
 

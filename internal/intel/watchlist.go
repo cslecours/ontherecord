@@ -230,9 +230,14 @@ func EvaluateSemanticWatchlist(
 			threshold = 0.62
 		}
 
+		ruleModel := strings.TrimSpace(rule.SemanticModel)
 		var candidates []scoredWin
 		for _, w := range windows {
 			if len(w.Embedding) != len(rule.SemanticEmbedding) {
+				continue
+			}
+			winModel := strings.TrimSpace(w.EmbeddingModel)
+			if ruleModel != "" && winModel != "" && !strings.EqualFold(ruleModel, winModel) {
 				continue
 			}
 			sim := cosineSim(w.Embedding, rule.SemanticEmbedding)

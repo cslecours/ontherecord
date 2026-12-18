@@ -67,9 +67,13 @@ func (s *Server) parseMentionWindowClamped(r *http.Request, maxDays int) (dateSt
 
 	days = 1
 	if raw := strings.TrimSpace(q.Get("days")); raw != "" {
-		if n, convErr := strconv.Atoi(raw); convErr == nil && n >= 1 && n <= 90 {
-			if maxDays > 0 && n > maxDays {
-				n = maxDays
+		if n, convErr := strconv.Atoi(raw); convErr == nil && n >= 1 {
+			capDays := 90
+			if maxDays > 0 && maxDays < capDays {
+				capDays = maxDays
+			}
+			if n > capDays {
+				n = capDays
 			}
 			days = n
 		}
@@ -137,7 +141,7 @@ func (s *Server) handleAPIMentions(w http.ResponseWriter, r *http.Request) {
 		MatchKind: matchKind,
 		FromUTC:   &fromUTC,
 		ToUTC:     &toUTC,
-		Limit:     50,
+		Limit:     100,
 	})
 	if err != nil {
 		http.Error(w, "failed to load watchlist hits: "+err.Error(), http.StatusInternalServerError)
@@ -529,6 +533,9 @@ func (s *Server) processChunkSemanticWatchlist(ctx context.Context, chunk store.
 			vec, embErr := s.embedder.EmbedQuery(ctx, rules[i].SemanticQuery)
 			if embErr != nil {
 				s.log.Warn("intel: lazy semantic watchlist embedding failed", "rule_id", rules[i].ID, "err", embErr)
+				// Clear in-memory stale vector so EvaluateSemanticWatchlist never
+				// compares an old model's embedding against windows from activeModel.
+				rules[i].SemanticEmbedding = nil
 				continue
 			}
 			rules[i].SemanticEmbedding = vec
