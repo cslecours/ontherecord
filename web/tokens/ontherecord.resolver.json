@@ -2,7 +2,7 @@
   "$schema": "https://www.designtokens.org/schemas/2025.10/resolver.json",
   "version": "2025.10",
   "name": "ontherecord Design System",
-  "description": "W3C DTCG 2025.10 token resolver for ontherecord web UI (dark and light themes).",
+  "description": "W3C DTCG 2025.10 token resolver for ontherecord web UI (dark, light, and custom themes).",
   "sets": {
     "primitives": {
       "description": "Base palette colors and theme-invariant typography, spacing, radius, motion, z-index, and layout scales.",
@@ -11,11 +11,17 @@
   },
   "modifiers": {
     "theme": {
-      "description": "Color scheme modifier switching semantic colors and elevation shadows between dark and light themes.",
+      "description": "Theme modifier switching semantic colors and elevation shadows across built-in and custom themes.",
       "default": "dark",
       "contexts": {
         "dark": [{ "$ref": "./themes/dark.tokens.json" }],
-        "light": [{ "$ref": "./themes/light.tokens.json" }]
+        "light": [{ "$ref": "./themes/light.tokens.json" }],
+        "on-air": [{ "$ref": "./themes/on-air.tokens.json" }],
+        "synthwave": [{ "$ref": "./themes/synthwave.tokens.json" }],
+        "phosphor": [{ "$ref": "./themes/phosphor.tokens.json" }],
+        "newsprint": [{ "$ref": "./themes/newsprint.tokens.json" }],
+        "matcha": [{ "$ref": "./themes/matcha.tokens.json" }],
+        "bubblegum": [{ "$ref": "./themes/bubblegum.tokens.json" }]
       }
     }
   },

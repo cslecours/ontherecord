@@ -1,5 +1,12 @@
 {
   "$description": "Dark theme semantic color and shadow tokens for ontherecord (W3C DTCG 2025.10).",
+  "$extensions": {
+    "ontherecord.theme": {
+      "label": "Dark",
+      "colorScheme": "dark",
+      "tagline": "Classic studio slate dark"
+    }
+  },
   "color": {
     "$type": "color",
     "bg": {

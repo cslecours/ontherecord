@@ -1,5 +1,12 @@
 {
   "$description": "Light theme semantic color and shadow tokens for ontherecord (W3C DTCG 2025.10).",
+  "$extensions": {
+    "ontherecord.theme": {
+      "label": "Light",
+      "colorScheme": "light",
+      "tagline": "Crisp daylight studio slate"
+    }
+  },
   "color": {
     "$type": "color",
     "bg": {

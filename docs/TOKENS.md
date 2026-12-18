@@ -5,6 +5,19 @@
 
 See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme behavior, and component patterns.
 
+## Themes
+
+| Theme | `data-theme` | `color-scheme` | Description |
+| --- | --- | --- | --- |
+| **Dark** | `dark` | `dark` | Classic studio slate dark |
+| **Light** | `light` | `light` | Crisp daylight studio slate |
+| **On Air** | `on-air` | `dark` | Late-night FM booth & warm VU glow |
+| **Synthwave** | `synthwave` | `dark` | 80s neon cassette & midnight violet |
+| **Phosphor** | `phosphor` | `dark` | Retro CRT oscilloscope & P31 green |
+| **Newsprint** | `newsprint` | `light` | Archival broadsheet & press-ink warmth |
+| **Matcha** | `matcha` | `light` | Warm oat ceramic & whisked botanical green |
+| **Bubblegum** | `bubblegum` | `light` | Playful pop-candy pink & plum ink |
+
 ## Semantic Colors (Light & Dark)
 
 | CSS Variable | DTCG Token | Dark | Light | Description |
@@ -87,6 +100,88 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 | `--color-timeline-show-5` | `color.timeline.show5` | `#ec4899` (`palette.pink.500`) | `#db2777` (`palette.pink.600`) | Categorical timeline segment color 5. |
 | `--color-timeline-show-6` | `color.timeline.show6` | `#6366f1` (`palette.indigo.500`) | `#4f46e5` (`palette.indigo.600`) | Categorical timeline segment color 6. |
 
+## Fun Themes — Semantic Colors
+
+| CSS Variable | On Air | Synthwave | Phosphor | Newsprint | Matcha | Bubblegum |
+| --- | --- | --- | --- | --- | --- | --- |
+| `--color-bg-canvas` | `#120e0d` | `#0d0818` | `#050c07` | `#f3ede2` | `#f4f3ea` | `#fdf2f8` |
+| `--color-bg-surface` | `#1b1513` | `#160f29` | `#0b160e` | `#fcf9f2` | `#fdfcf7` | `#ffffff` |
+| `--color-bg-surface-raised` | `#251d1a` | `#20163b` | `#112216` | `#ebe3d5` | `#e8eadb` | `#fce7f3` |
+| `--color-bg-surface-hover` | `#312622` | `#2c1f50` | `#18301f` | `#dfd5c3` | `#dce0cc` | `#fbcfe8` |
+| `--color-bg-surface-deep` | `#140f0e` | `#100a1f` | `#07100a` | `#eee7da` | `#edf0e4` | `#faf0f6` |
+| `--color-bg-surface-inner` | `#171210` | `#130c24` | `#09130c` | `#f6f1e7` | `#f6f7ef` | `#fef7fb` |
+| `--color-bg-surface-pill` | `#1e1715` | `#1a1230` | `#0e1c12` | `#ece5d8` | `#ebeee1` | `#fbe9f4` |
+| `--color-bg-bar-track` | `#2c221e` | `#281c47` | `#162b1c` | `#dfd5c3` | `#dce0cc` | `#f5d0e6` |
+| `--color-bg-header-glass` | `rgb(27 21 19 / 0.94)` | `rgb(22 15 41 / 0.94)` | `rgb(11 22 14 / 0.94)` | `rgb(252 249 242 / 0.92)` | `rgb(253 252 247 / 0.92)` | `rgb(255 255 255 / 0.92)` |
+| `--color-bg-dock-glass` | `rgb(23 18 16 / 0.96)` | `rgb(19 12 36 / 0.96)` | `rgb(9 19 12 / 0.96)` | `rgb(252 249 242 / 0.95)` | `rgb(253 252 247 / 0.95)` | `rgb(255 255 255 / 0.95)` |
+| `--color-bg-tooltip` | `#0d0a09` | `#090512` | `#030804` | `#1f1b16` | `#18261c` | `#2e1036` |
+| `--color-border-default` | `#382b26` | `#35255e` | `#1c3b25` | `#cfc4b0` | `#c5ccb9` | `#ebb8d6` |
+| `--color-border-subtle` | `rgb(56 43 38 / 0.65)` | `rgb(53 37 94 / 0.65)` | `rgb(28 59 37 / 0.65)` | `rgb(207 196 176 / 0.7)` | `rgb(197 204 185 / 0.7)` | `rgb(235 184 214 / 0.7)` |
+| `--color-border-button` | `#41322c` | `#402d70` | `#23472d` | `#c7baa4` | `#bdc5b0` | `#e6a8cc` |
+| `--color-border-hover` | `#5e483f` | `#6647ad` | `#367047` | `#9c8d74` | `#8c997c` | `#c773a6` |
+| `--color-border-chip` | `#473630` | `#48337d` | `#285234` | `#c7baa4` | `#bdc5b0` | `#e6a8cc` |
+| `--color-border-tooltip` | `#523e36` | `#583e99` | `#2f613e` | `#4a4137` | `#384f3f` | `#5c2869` |
+| `--color-border-tick` | `#523e36` | `#583e99` | `#2f613e` | `#9c8d74` | `#8c997c` | `#c773a6` |
+| `--color-text-primary` | `#f5ede8` | `#f2ebff` | `#d8f7e0` | `#26211b` | `#1f2e24` | `#2e1036` |
+| `--color-text-strong` | `#fff9f5` | `#fbf8ff` | `#edfff2` | `#14110e` | `#111c15` | `#1d0824` |
+| `--color-text-emphasis` | `#ffffff` | `#ffffff` | `#ffffff` | `#14110e` | `#111c15` | `#1d0824` |
+| `--color-text-prose` | `#efe5de` | `#e9dfff` | `#ccefd5` | `#26211b` | `#1f2e24` | `#2e1036` |
+| `--color-text-soft` | `#d6c6bc` | `#cbbce8` | `#a3d6b1` | `#473f35` | `#3b4f41` | `#542961` |
+| `--color-text-muted` | `#ad998e` | `#a38fd1` | `#6fab80` | `#63594b` | `#516657` | `#6e3e7d` |
+| `--color-text-muted-dim` | `#827066` | `#7a66ab` | `#4b7d59` | `#756a5b` | `#667a6c` | `#845594` |
+| `--color-text-on-accent` | `#120e0d` | `#0d0818` | `#050c07` | `#ffffff` | `#ffffff` | `#ffffff` |
+| `--color-text-tooltip` | `#fff9f5` | `#fbf8ff` | `#edfff2` | `#fcf9f2` | `#fdfcf7` | `#fdf2f8` |
+| `--color-text-mark` | `#fef08a` | `#fef08a` | `#fef08a` | `#5c2808` | `#5c2808` | `#78350f` |
+| `--color-accent-default` | `#ff6b4a` | `#ff5cd6` | `#39e577` | `#b83b14` | `#2d7447` | `#c41e6e` |
+| `--color-accent-soft` | `#ff967d` | `#ff8ee3` | `#75f2a2` | `#962e0d` | `#215936` | `#9f1457` |
+| `--color-accent-dim` | `rgb(255 107 74 / 0.22)` | `rgb(255 92 214 / 0.22)` | `rgb(57 229 119 / 0.22)` | `rgb(184 59 20 / 0.2)` | `rgb(45 116 71 / 0.2)` | `rgb(196 30 110 / 0.2)` |
+| `--color-accent-tint-subtle` | `rgb(255 107 74 / 0.08)` | `rgb(255 92 214 / 0.08)` | `rgb(57 229 119 / 0.08)` | `rgb(184 59 20 / 0.06)` | `rgb(45 116 71 / 0.06)` | `rgb(196 30 110 / 0.06)` |
+| `--color-accent-tint` | `rgb(255 107 74 / 0.18)` | `rgb(255 92 214 / 0.18)` | `rgb(57 229 119 / 0.18)` | `rgb(184 59 20 / 0.12)` | `rgb(45 116 71 / 0.12)` | `rgb(196 30 110 / 0.12)` |
+| `--color-accent-tint-strong` | `rgb(255 107 74 / 0.3)` | `rgb(255 92 214 / 0.3)` | `rgb(57 229 119 / 0.3)` | `rgb(184 59 20 / 0.2)` | `rgb(45 116 71 / 0.2)` | `rgb(196 30 110 / 0.2)` |
+| `--color-status-success` | `#34d399` | `#2ee89a` | `#4ade80` | `#1f7a4c` | `#237a45` | `#0d8a58` |
+| `--color-status-success-soft` | `#6ee7b7` | `#70f5be` | `#86efac` | `#165e3a` | `#1a5e34` | `#086942` |
+| `--color-status-success-bg` | `rgb(52 211 153 / 0.16)` | `rgb(46 232 154 / 0.16)` | `rgb(74 222 128 / 0.16)` | `rgb(31 122 76 / 0.13)` | `rgb(35 122 69 / 0.13)` | `rgb(13 138 88 / 0.13)` |
+| `--color-status-warning` | `#fbbf24` | `#facc15` | `#f59e0b` | `#b45309` | `#b8620b` | `#c26308` |
+| `--color-status-warning-soft` | `#fde047` | `#fde047` | `#fbbf24` | `#92400e` | `#924c08` | `#9a4b06` |
+| `--color-status-warning-bg-subtle` | `rgb(251 191 36 / 0.09)` | `rgb(250 204 21 / 0.09)` | `rgb(245 158 11 / 0.09)` | `rgb(180 83 9 / 0.08)` | `rgb(184 98 11 / 0.08)` | `rgb(194 99 8 / 0.08)` |
+| `--color-status-warning-bg` | `rgb(251 191 36 / 0.18)` | `rgb(250 204 21 / 0.18)` | `rgb(245 158 11 / 0.18)` | `rgb(180 83 9 / 0.14)` | `rgb(184 98 11 / 0.14)` | `rgb(194 99 8 / 0.14)` |
+| `--color-status-warning-bg-strong` | `rgb(251 191 36 / 0.24)` | `rgb(250 204 21 / 0.24)` | `rgb(245 158 11 / 0.24)` | `rgb(180 83 9 / 0.22)` | `rgb(184 98 11 / 0.22)` | `rgb(194 99 8 / 0.22)` |
+| `--color-status-warning-border` | `rgb(251 191 36 / 0.45)` | `rgb(250 204 21 / 0.45)` | `rgb(245 158 11 / 0.45)` | `rgb(180 83 9 / 0.45)` | `rgb(184 98 11 / 0.45)` | `rgb(194 99 8 / 0.45)` |
+| `--color-status-danger` | `#f43f5e` | `#ff4d6d` | `#f87171` | `#b91c1c` | `#c23636` | `#cc2147` |
+| `--color-status-danger-soft` | `#fda4af` | `#ff8fa3` | `#fca5a5` | `#991b1b` | `#9b2626` | `#a31736` |
+| `--color-status-danger-bg` | `rgb(244 63 94 / 0.16)` | `rgb(255 77 109 / 0.16)` | `rgb(248 113 113 / 0.16)` | `rgb(185 28 28 / 0.11)` | `rgb(194 54 54 / 0.11)` | `rgb(204 33 71 / 0.11)` |
+| `--color-status-danger-bg-hover` | `rgb(244 63 94 / 0.24)` | `rgb(255 77 109 / 0.24)` | `rgb(248 113 113 / 0.24)` | `rgb(185 28 28 / 0.18)` | `rgb(194 54 54 / 0.18)` | `rgb(204 33 71 / 0.18)` |
+| `--color-status-danger-border` | `rgb(244 63 94 / 0.45)` | `rgb(255 77 109 / 0.45)` | `rgb(248 113 113 / 0.45)` | `rgb(185 28 28 / 0.4)` | `rgb(194 54 54 / 0.4)` | `rgb(204 33 71 / 0.4)` |
+| `--color-status-muted-bg` | `rgb(173 153 142 / 0.16)` | `rgb(163 143 209 / 0.16)` | `rgb(111 171 128 / 0.16)` | `rgb(99 89 75 / 0.13)` | `rgb(81 102 87 / 0.13)` | `rgb(110 62 125 / 0.13)` |
+| `--color-status-idle-dot` | `#827066` | `#7a66ab` | `#4b7d59` | `#9c8d74` | `#8c997c` | `#c773a6` |
+| `--color-status-mark-bg` | `rgb(245 158 11 / 0.3)` | `rgb(250 204 21 / 0.3)` | `rgb(245 158 11 / 0.3)` | `rgb(245 158 11 / 0.34)` | `rgb(245 158 11 / 0.34)` | `rgb(245 158 11 / 0.34)` |
+| `--color-transcript-band-a` | `#ff6b4a` | `#ff5cd6` | `#39e577` | `#b83b14` | `#2d7447` | `#c41e6e` |
+| `--color-transcript-band-a-bg` | `rgb(255 107 74 / 0.04)` | `rgb(255 92 214 / 0.04)` | `rgb(57 229 119 / 0.04)` | `rgb(184 59 20 / 0.04)` | `rgb(45 116 71 / 0.04)` | `rgb(196 30 110 / 0.04)` |
+| `--color-transcript-band-a-bg-active` | `rgb(255 107 74 / 0.1)` | `rgb(255 92 214 / 0.1)` | `rgb(57 229 119 / 0.1)` | `rgb(184 59 20 / 0.1)` | `rgb(45 116 71 / 0.1)` | `rgb(196 30 110 / 0.1)` |
+| `--color-transcript-band-a-border` | `rgb(255 107 74 / 0.58)` | `rgb(255 92 214 / 0.58)` | `rgb(57 229 119 / 0.58)` | `rgb(184 59 20 / 0.6)` | `rgb(45 116 71 / 0.6)` | `rgb(196 30 110 / 0.6)` |
+| `--color-transcript-band-a-border-cont` | `rgb(255 107 74 / 0.26)` | `rgb(255 92 214 / 0.26)` | `rgb(57 229 119 / 0.26)` | `rgb(184 59 20 / 0.25)` | `rgb(45 116 71 / 0.25)` | `rgb(196 30 110 / 0.25)` |
+| `--color-transcript-band-a-swatch` | `rgb(255 107 74 / 0.75)` | `rgb(255 92 214 / 0.75)` | `rgb(57 229 119 / 0.75)` | `rgb(184 59 20 / 0.78)` | `rgb(45 116 71 / 0.78)` | `rgb(196 30 110 / 0.78)` |
+| `--color-transcript-band-b` | `#2dd4bf` | `#22d3ee` | `#38bdf8` | `#1d5d8a` | `#b85630` | `#0284c7` |
+| `--color-transcript-band-b-soft` | `#5eead4` | `#67e8f9` | `#7dd3fc` | `#144568` | `#944122` | `#0369a1` |
+| `--color-transcript-band-b-bg` | `rgb(45 212 191 / 0.04)` | `rgb(34 211 238 / 0.04)` | `rgb(56 189 248 / 0.04)` | `rgb(29 93 138 / 0.05)` | `rgb(184 86 48 / 0.05)` | `rgb(2 132 199 / 0.05)` |
+| `--color-transcript-band-b-bg-active` | `rgb(45 212 191 / 0.1)` | `rgb(34 211 238 / 0.1)` | `rgb(56 189 248 / 0.1)` | `rgb(29 93 138 / 0.11)` | `rgb(184 86 48 / 0.11)` | `rgb(2 132 199 / 0.11)` |
+| `--color-transcript-band-b-border` | `rgb(45 212 191 / 0.58)` | `rgb(34 211 238 / 0.58)` | `rgb(56 189 248 / 0.58)` | `rgb(29 93 138 / 0.6)` | `rgb(184 86 48 / 0.6)` | `rgb(2 132 199 / 0.6)` |
+| `--color-transcript-band-b-border-cont` | `rgb(45 212 191 / 0.26)` | `rgb(34 211 238 / 0.26)` | `rgb(56 189 248 / 0.26)` | `rgb(29 93 138 / 0.25)` | `rgb(184 86 48 / 0.25)` | `rgb(2 132 199 / 0.25)` |
+| `--color-transcript-band-b-seg-active` | `rgb(45 212 191 / 0.26)` | `rgb(34 211 238 / 0.26)` | `rgb(56 189 248 / 0.26)` | `rgb(29 93 138 / 0.2)` | `rgb(184 86 48 / 0.2)` | `rgb(2 132 199 / 0.2)` |
+| `--color-transcript-band-b-seg-ring` | `rgb(45 212 191 / 0.22)` | `rgb(34 211 238 / 0.22)` | `rgb(56 189 248 / 0.22)` | `rgb(29 93 138 / 0.18)` | `rgb(184 86 48 / 0.18)` | `rgb(2 132 199 / 0.18)` |
+| `--color-transcript-band-b-swatch` | `rgb(45 212 191 / 0.75)` | `rgb(34 211 238 / 0.75)` | `rgb(56 189 248 / 0.75)` | `rgb(29 93 138 / 0.78)` | `rgb(184 86 48 / 0.78)` | `rgb(2 132 199 / 0.78)` |
+| `--color-transcript-show-divider` | `rgb(255 107 74 / 0.24)` | `rgb(255 92 214 / 0.24)` | `rgb(57 229 119 / 0.24)` | `rgb(184 59 20 / 0.24)` | `rgb(45 116 71 / 0.24)` | `rgb(196 30 110 / 0.24)` |
+| `--color-transcript-break-divider` | `rgb(94 72 63 / 0.42)` | `rgb(102 71 173 / 0.42)` | `rgb(54 112 71 / 0.42)` | `rgb(156 141 116 / 0.45)` | `rgb(140 153 124 / 0.45)` | `rgb(199 115 166 / 0.45)` |
+| `--color-timeline-playhead` | `#fff9f5` | `#fbf8ff` | `#edfff2` | `#14110e` | `#111c15` | `#1d0824` |
+| `--color-timeline-hover-line` | `rgb(255 249 245 / 0.35)` | `rgb(251 248 255 / 0.35)` | `rgb(237 255 242 / 0.35)` | `rgb(20 17 14 / 0.35)` | `rgb(17 28 21 / 0.35)` | `rgb(29 8 36 / 0.35)` |
+| `--color-timeline-trim-grip` | `#120e0d` | `#0d0818` | `#050c07` | `#ffffff` | `#ffffff` | `#ffffff` |
+| `--color-timeline-show-1` | `#ff6b4a` | `#ff5cd6` | `#39e577` | `#b83b14` | `#2d7447` | `#c41e6e` |
+| `--color-timeline-show-2` | `#f59e0b` | `#22d3ee` | `#38bdf8` | `#1d5d8a` | `#b85630` | `#0284c7` |
+| `--color-timeline-show-3` | `#2dd4bf` | `#a855f7` | `#a3e635` | `#2d7447` | `#2b7a8c` | `#8b5cf6` |
+| `--color-timeline-show-4` | `#a78bfa` | `#facc15` | `#f59e0b` | `#8a4b9e` | `#7d5ba6` | `#0d8a58` |
+| `--color-timeline-show-5` | `#fb7185` | `#2ee89a` | `#2dd4bf` | `#c27803` | `#b88414` | `#ea580c` |
+| `--color-timeline-show-6` | `#38bdf8` | `#fb7185` | `#c084fc` | `#475569` | `#5c7a38` | `#ec4899` |
+
 ## Elevation & Glow Shadows (Light & Dark)
 
 | CSS Variable | DTCG Token | Dark | Light | Description |
@@ -97,6 +192,30 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 | `--shadow-dot-success` | `shadow.dotSuccess` | `0 0 8px 0 rgb(34 197 94 / 0.75)` | `0 0 6px 0 rgb(22 163 74 / 0.45)` | Glow around active recording and playing status dots. |
 | `--shadow-dot-warning` | `shadow.dotWarning` | `0 0 8px 0 rgb(245 158 11 / 0.75)` | `0 0 6px 0 rgb(217 119 6 / 0.45)` | Glow around clip preview status dot. |
 | `--shadow-dot-danger` | `shadow.dotDanger` | `0 0 8px 0 rgb(239 68 68 / 0.8)` | `0 0 6px 0 rgb(220 38 38 / 0.5)` | Glow around active live radio status dot. |
+
+## Fun Themes — Elevation & Glow Shadows
+
+| CSS Variable | On Air | Synthwave | Phosphor | Newsprint | Matcha | Bubblegum |
+| --- | --- | --- | --- | --- | --- | --- |
+| `--shadow-dock` | `0 -10px 30px 0 rgb(0 0 0 / 0.5)` | `0 -10px 30px 0 rgb(0 0 0 / 0.5)` | `0 -10px 30px 0 rgb(0 0 0 / 0.5)` | `0 -8px 24px 0 rgb(31 27 22 / 0.12)` | `0 -8px 24px 0 rgb(24 38 28 / 0.12)` | `0 -8px 24px 0 rgb(46 16 54 / 0.12)` |
+| `--shadow-trim-handle` | `0 2px 8px 0 rgb(0 0 0 / 0.48)` | `0 2px 8px 0 rgb(0 0 0 / 0.48)` | `0 2px 8px 0 rgb(0 0 0 / 0.48)` | `0 2px 6px 0 rgb(31 27 22 / 0.2)` | `0 2px 6px 0 rgb(24 38 28 / 0.2)` | `0 2px 6px 0 rgb(46 16 54 / 0.2)` |
+| `--shadow-playhead` | `0 0 10px 0 rgb(255 107 74 / 0.8)` | `0 0 10px 0 rgb(255 92 214 / 0.8)` | `0 0 10px 0 rgb(57 229 119 / 0.8)` | `0 0 6px 0 rgb(20 17 14 / 0.35)` | `0 0 6px 0 rgb(17 28 21 / 0.35)` | `0 0 6px 0 rgb(29 8 36 / 0.35)` |
+| `--shadow-dot-success` | `0 0 9px 0 rgb(52 211 153 / 0.8)` | `0 0 9px 0 rgb(46 232 154 / 0.8)` | `0 0 9px 0 rgb(74 222 128 / 0.8)` | `0 0 6px 0 rgb(31 122 76 / 0.45)` | `0 0 6px 0 rgb(35 122 69 / 0.45)` | `0 0 6px 0 rgb(13 138 88 / 0.45)` |
+| `--shadow-dot-warning` | `0 0 9px 0 rgb(251 191 36 / 0.8)` | `0 0 9px 0 rgb(250 204 21 / 0.8)` | `0 0 9px 0 rgb(245 158 11 / 0.8)` | `0 0 6px 0 rgb(180 83 9 / 0.45)` | `0 0 6px 0 rgb(184 98 11 / 0.45)` | `0 0 6px 0 rgb(194 99 8 / 0.45)` |
+| `--shadow-dot-danger` | `0 0 10px 0 rgb(244 63 94 / 0.85)` | `0 0 10px 0 rgb(255 77 109 / 0.85)` | `0 0 10px 0 rgb(248 113 113 / 0.85)` | `0 0 6px 0 rgb(185 28 28 / 0.5)` | `0 0 6px 0 rgb(194 54 54 / 0.5)` | `0 0 6px 0 rgb(204 33 71 / 0.5)` |
+
+## Fun Themes — Shape & Typography
+
+| CSS Variable | Default | On Air | Synthwave | Phosphor | Newsprint | Matcha | Bubblegum |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `--font-family-sans` | `-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif` | `-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif` | `-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif` | `ui-monospace, SFMono-Regular, Menlo, Consolas, monospace` | `"Iowan Old Style", "Palatino Linotype", Georgia, "Times New Roman", serif` | `-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif` | `ui-rounded, "Avenir Next Rounded", -apple-system, sans-serif` |
+| `--radius-2xs` | `2px` | `2px` | `1px` | `0` | `0` | `3px` | `4px` |
+| `--radius-xs` | `4px` | `3px` | `2px` | `0` | `1px` | `6px` | `8px` |
+| `--radius-sm` | `6px` | `4px` | `3px` | `0` | `2px` | `8px` | `12px` |
+| `--radius-md` | `8px` | `5px` | `4px` | `0` | `2px` | `11px` | `16px` |
+| `--radius-lg` | `10px` | `6px` | `5px` | `0` | `3px` | `14px` | `20px` |
+| `--radius-xl` | `12px` | `8px` | `6px` | `0` | `4px` | `18px` | `24px` |
+| `--radius-full` | `999px` | `6px` | `4px` | `2px` | `3px` | `999px` | `999px` |
 
 ## Typography
 
@@ -190,7 +309,7 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 
 ## Primitive Color Palette (Internal)
 
-Primitives live in [`web/tokens/primitives.tokens.json`](../web/tokens/primitives.tokens.json) and are referenced by semantic theme tokens via DTCG `{alias}` pointers. They are intentionally **not** emitted as CSS custom properties so components cannot bypass light/dark theming.
+Primitives live in [`web/tokens/primitives.tokens.json`](../web/tokens/primitives.tokens.json) and are referenced by semantic theme tokens via DTCG `{alias}` pointers. They are intentionally **not** emitted as CSS custom properties so components cannot bypass theme resolution.
 
 | DTCG Token | sRGB Hex |
 | --- | --- |
@@ -229,6 +348,7 @@ Primitives live in [`web/tokens/primitives.tokens.json`](../web/tokens/primitive
 | `palette.blue.500` | `#3b82f6` |
 | `palette.blue.600` | `#2563eb` |
 | `palette.blue.700` | `#1d4ed8` |
+| `palette.green.300` | `#86efac` |
 | `palette.green.400` | `#4ade80` |
 | `palette.green.500` | `#22c55e` |
 | `palette.green.600` | `#16a34a` |
@@ -239,15 +359,19 @@ Primitives live in [`web/tokens/primitives.tokens.json`](../web/tokens/primitive
 | `palette.emerald.600` | `#059669` |
 | `palette.emerald.700` | `#047857` |
 | `palette.amber.200` | `#fde68a` |
+| `palette.amber.300` | `#fcd34d` |
 | `palette.amber.400` | `#fbbf24` |
 | `palette.amber.500` | `#f59e0b` |
 | `palette.amber.600` | `#d97706` |
 | `palette.amber.700` | `#b45309` |
 | `palette.amber.900` | `#78350f` |
 | `palette.red.300` | `#fca5a5` |
+| `palette.red.400` | `#f87171` |
 | `palette.red.500` | `#ef4444` |
 | `palette.red.600` | `#dc2626` |
 | `palette.red.700` | `#b91c1c` |
+| `palette.cyan.300` | `#67e8f9` |
+| `palette.cyan.400` | `#22d3ee` |
 | `palette.cyan.500` | `#06b6d4` |
 | `palette.cyan.600` | `#0891b2` |
 | `palette.violet.500` | `#8b5cf6` |
@@ -256,3 +380,173 @@ Primitives live in [`web/tokens/primitives.tokens.json`](../web/tokens/primitive
 | `palette.pink.600` | `#db2777` |
 | `palette.indigo.500` | `#6366f1` |
 | `palette.indigo.600` | `#4f46e5` |
+| `palette.espresso.50` | `#fff9f5` |
+| `palette.espresso.100` | `#f5ede8` |
+| `palette.espresso.150` | `#efe5de` |
+| `palette.espresso.200` | `#d6c6bc` |
+| `palette.espresso.300` | `#ad998e` |
+| `palette.espresso.400` | `#827066` |
+| `palette.espresso.500` | `#5e483f` |
+| `palette.espresso.550` | `#523e36` |
+| `palette.espresso.600` | `#473630` |
+| `palette.espresso.650` | `#41322c` |
+| `palette.espresso.700` | `#382b26` |
+| `palette.espresso.750` | `#312622` |
+| `palette.espresso.775` | `#2c221e` |
+| `palette.espresso.800` | `#251d1a` |
+| `palette.espresso.825` | `#1e1715` |
+| `palette.espresso.850` | `#1b1513` |
+| `palette.espresso.875` | `#171210` |
+| `palette.espresso.900` | `#140f0e` |
+| `palette.espresso.950` | `#120e0d` |
+| `palette.espresso.975` | `#0d0a09` |
+| `palette.coral.300` | `#ff967d` |
+| `palette.coral.400` | `#ff6b4a` |
+| `palette.plum.50` | `#fbf8ff` |
+| `palette.plum.100` | `#f2ebff` |
+| `palette.plum.150` | `#e9dfff` |
+| `palette.plum.200` | `#cbbce8` |
+| `palette.plum.300` | `#a38fd1` |
+| `palette.plum.400` | `#7a66ab` |
+| `palette.plum.500` | `#6647ad` |
+| `palette.plum.550` | `#583e99` |
+| `palette.plum.600` | `#48337d` |
+| `palette.plum.650` | `#402d70` |
+| `palette.plum.700` | `#35255e` |
+| `palette.plum.750` | `#2c1f50` |
+| `palette.plum.775` | `#281c47` |
+| `palette.plum.800` | `#20163b` |
+| `palette.plum.825` | `#1a1230` |
+| `palette.plum.850` | `#160f29` |
+| `palette.plum.875` | `#130c24` |
+| `palette.plum.900` | `#100a1f` |
+| `palette.plum.950` | `#0d0818` |
+| `palette.plum.975` | `#090512` |
+| `palette.magenta.300` | `#ff8ee3` |
+| `palette.magenta.400` | `#ff5cd6` |
+| `palette.crt.50` | `#edfff2` |
+| `palette.crt.100` | `#d8f7e0` |
+| `palette.crt.150` | `#ccefd5` |
+| `palette.crt.200` | `#a3d6b1` |
+| `palette.crt.300` | `#6fab80` |
+| `palette.crt.400` | `#4b7d59` |
+| `palette.crt.500` | `#367047` |
+| `palette.crt.550` | `#2f613e` |
+| `palette.crt.600` | `#285234` |
+| `palette.crt.650` | `#23472d` |
+| `palette.crt.700` | `#1c3b25` |
+| `palette.crt.750` | `#18301f` |
+| `palette.crt.775` | `#162b1c` |
+| `palette.crt.800` | `#112216` |
+| `palette.crt.825` | `#0e1c12` |
+| `palette.crt.850` | `#0b160e` |
+| `palette.crt.875` | `#09130c` |
+| `palette.crt.900` | `#07100a` |
+| `palette.crt.950` | `#050c07` |
+| `palette.crt.975` | `#030804` |
+| `palette.phosphor.300` | `#75f2a2` |
+| `palette.phosphor.400` | `#39e577` |
+| `palette.paper.25` | `#fcf9f2` |
+| `palette.paper.50` | `#f6f1e7` |
+| `palette.paper.75` | `#f3ede2` |
+| `palette.paper.100` | `#eee7da` |
+| `palette.paper.125` | `#ece5d8` |
+| `palette.paper.150` | `#ebe3d5` |
+| `palette.paper.200` | `#dfd5c3` |
+| `palette.paper.300` | `#cfc4b0` |
+| `palette.paper.350` | `#c7baa4` |
+| `palette.paper.450` | `#9c8d74` |
+| `palette.paper.500` | `#756a5b` |
+| `palette.paper.550` | `#63594b` |
+| `palette.paper.600` | `#4a4137` |
+| `palette.paper.650` | `#473f35` |
+| `palette.paper.825` | `#26211b` |
+| `palette.paper.900` | `#1f1b16` |
+| `palette.paper.950` | `#14110e` |
+| `palette.vermilion.600` | `#b83b14` |
+| `palette.vermilion.700` | `#962e0d` |
+| `palette.oat.25` | `#fdfcf7` |
+| `palette.oat.50` | `#f6f7ef` |
+| `palette.oat.75` | `#f4f3ea` |
+| `palette.oat.100` | `#edf0e4` |
+| `palette.oat.125` | `#ebeee1` |
+| `palette.oat.150` | `#e8eadb` |
+| `palette.oat.200` | `#dce0cc` |
+| `palette.oat.300` | `#c5ccb9` |
+| `palette.oat.350` | `#bdc5b0` |
+| `palette.oat.450` | `#8c997c` |
+| `palette.oat.500` | `#667a6c` |
+| `palette.oat.550` | `#516657` |
+| `palette.oat.600` | `#3b4f41` |
+| `palette.oat.650` | `#384f3f` |
+| `palette.oat.825` | `#1f2e24` |
+| `palette.oat.900` | `#18261c` |
+| `palette.oat.950` | `#111c15` |
+| `palette.matcha.600` | `#2d7447` |
+| `palette.matcha.700` | `#215936` |
+| `palette.candy.25` | `#fef7fb` |
+| `palette.candy.50` | `#fdf2f8` |
+| `palette.candy.75` | `#fbe9f4` |
+| `palette.candy.100` | `#faf0f6` |
+| `palette.candy.150` | `#fce7f3` |
+| `palette.candy.200` | `#fbcfe8` |
+| `palette.candy.250` | `#f5d0e6` |
+| `palette.candy.300` | `#ebb8d6` |
+| `palette.candy.350` | `#e6a8cc` |
+| `palette.candy.450` | `#c773a6` |
+| `palette.candy.500` | `#845594` |
+| `palette.candy.550` | `#6e3e7d` |
+| `palette.candy.600` | `#5c2869` |
+| `palette.candy.650` | `#542961` |
+| `palette.candy.825` | `#2e1036` |
+| `palette.candy.950` | `#1d0824` |
+| `palette.berry.600` | `#c41e6e` |
+| `palette.berry.700` | `#9f1457` |
+| `palette.teal.300` | `#5eead4` |
+| `palette.teal.400` | `#2dd4bf` |
+| `palette.teal.600` | `#2b7a8c` |
+| `palette.sky.300` | `#7dd3fc` |
+| `palette.sky.400` | `#38bdf8` |
+| `palette.sky.600` | `#0284c7` |
+| `palette.sky.700` | `#0369a1` |
+| `palette.yellow.200` | `#fef08a` |
+| `palette.yellow.300` | `#fde047` |
+| `palette.yellow.400` | `#facc15` |
+| `palette.lime.400` | `#a3e635` |
+| `palette.mint.300` | `#70f5be` |
+| `palette.mint.400` | `#2ee89a` |
+| `palette.rose.300` | `#fda4af` |
+| `palette.rose.400` | `#fb7185` |
+| `palette.rose.450` | `#ff8fa3` |
+| `palette.rose.500` | `#f43f5e` |
+| `palette.rose.550` | `#ff4d6d` |
+| `palette.rose.600` | `#cc2147` |
+| `palette.rose.700` | `#a31736` |
+| `palette.purple.300` | `#c084fc` |
+| `palette.purple.400` | `#a78bfa` |
+| `palette.purple.500` | `#a855f7` |
+| `palette.purple.600` | `#8a4b9e` |
+| `palette.purple.650` | `#7d5ba6` |
+| `palette.terracotta.600` | `#b85630` |
+| `palette.terracotta.700` | `#944122` |
+| `palette.prussian.600` | `#1d5d8a` |
+| `palette.prussian.700` | `#144568` |
+| `palette.ochre.600` | `#c27803` |
+| `palette.ochre.650` | `#b88414` |
+| `palette.ochre.700` | `#92400e` |
+| `palette.ochre.900` | `#5c2808` |
+| `palette.orange.600` | `#ea580c` |
+| `palette.orange.650` | `#b8620b` |
+| `palette.orange.675` | `#c26308` |
+| `palette.orange.700` | `#924c08` |
+| `palette.orange.750` | `#9a4b06` |
+| `palette.forest.600` | `#1f7a4c` |
+| `palette.forest.650` | `#237a45` |
+| `palette.forest.700` | `#165e3a` |
+| `palette.forest.750` | `#1a5e34` |
+| `palette.forest.800` | `#5c7a38` |
+| `palette.jade.600` | `#0d8a58` |
+| `palette.jade.700` | `#086942` |
+| `palette.crimson.600` | `#c23636` |
+| `palette.crimson.700` | `#9b2626` |
+| `palette.crimson.750` | `#991b1b` |

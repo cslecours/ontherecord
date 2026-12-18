@@ -8,6 +8,7 @@ import {
   generatedDocsPath,
   webDir,
 } from '../scripts/tokens-lib.mjs';
+import { ALL_RESOLVED_THEMES } from '../src/lib/theme';
 
 const RUNTIME_LAYOUT_VARS = new Set(['--header-height', '--dock-height']);
 
@@ -54,8 +55,46 @@ describe('DTCG 2025.10 design tokens', () => {
 
   it('uses light-dark() for semantic colors and theme attributes only for color scheme', () => {
     assert.match(artifacts.css, /--color-bg-canvas: light-dark\(#f6f8fc, #0c0f16\);/);
-    assert.doesNotMatch(artifacts.css, /:root\[data-theme="light"\] \{[\s\S]*?--color-bg-canvas:/);
-    assert.doesNotMatch(artifacts.css, /:root\[data-theme="dark"\] \{[\s\S]*?--color-bg-canvas:/);
+    assert.doesNotMatch(artifacts.css, /:root\[data-theme="light"\] \{[^}]*--color-bg-canvas:/);
+    assert.doesNotMatch(artifacts.css, /:root\[data-theme="dark"\] \{[^}]*--color-bg-canvas:/);
+    assert.match(artifacts.css, /:root:not\(\[data-theme\]\)/);
+  });
+
+  it('keeps resolver themes in sync with generated CSS, runtime theme registry, and index.html', () => {
+    const resolverIds = artifacts.themes.map((t: { id: string }) => t.id);
+    assert.deepEqual(
+      [...resolverIds].sort(),
+      [...ALL_RESOLVED_THEMES].sort(),
+      'Resolver theme contexts must match ALL_RESOLVED_THEMES in web/src/lib/theme.ts',
+    );
+
+    const indexHtml = readFileSync(join(webDir, 'index.html'), 'utf8');
+    for (const theme of artifacts.themes as Array<{ id: string; colorScheme: string }>) {
+      assert.match(
+        artifacts.css,
+        new RegExp(
+          `:root\\[data-theme="${theme.id}"\\] \\{\\n  color-scheme: ${theme.colorScheme};`,
+        ),
+      );
+      assert.match(artifacts.css, new RegExp(`\\[data-theme-preview="${theme.id}"\\]`));
+      assert.ok(
+        indexHtml.includes(`'${theme.id}'`),
+        `web/index.html pre-paint script is missing theme "${theme.id}"`,
+      );
+    }
+    assert.match(artifacts.css, /\[data-theme-preview="system"\]/);
+    // Verify per-theme shape and typography overrides are emitted
+    assert.match(artifacts.css, /:root\[data-theme="phosphor"\] \{[^}]*--radius-xl: 0;/);
+    assert.match(
+      artifacts.css,
+      /:root\[data-theme="phosphor"\] \{[^}]*--font-family-sans: ui-monospace/,
+    );
+    assert.match(artifacts.css, /:root\[data-theme="newsprint"\] \{[^}]*--radius-xl: 4px;/);
+    assert.match(
+      artifacts.css,
+      /:root\[data-theme="newsprint"\] \{[^}]*--font-family-sans: "Iowan Old Style"/,
+    );
+    assert.match(artifacts.css, /:root\[data-theme="bubblegum"\] \{[^}]*--radius-xl: 24px;/);
   });
 
   it('enforces strict token usage in all handwritten CSS files', () => {

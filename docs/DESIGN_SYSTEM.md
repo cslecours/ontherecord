@@ -26,13 +26,19 @@ web/tokens/
 ├── primitives.tokens.json      # Internal sRGB palette + scale tokens (font, space, radius, duration, z, layout)
 └── themes/
     ├── dark.tokens.json        # Semantic color & shadow tokens for Dark theme
-    └── light.tokens.json       # Semantic color & shadow tokens for Light theme
+    ├── light.tokens.json       # Semantic color & shadow tokens for Light theme
+    ├── on-air.tokens.json      # Late-night FM booth & warm VU glow (dark)
+    ├── synthwave.tokens.json   # 80s neon cassette & midnight violet (dark)
+    ├── phosphor.tokens.json    # Retro CRT oscilloscope & P31 green (dark)
+    ├── newsprint.tokens.json   # Archival broadsheet & press-ink warmth (light)
+    ├── matcha.tokens.json      # Warm oat ceramic & whisked botanical green (light)
+    └── bubblegum.tokens.json   # Playful pop-candy pink & plum ink (light)
 ```
 
 ### Layering Rules
 - **Primitives (`palette.*`)** define raw sRGB color values (`colorSpace: "srgb"`, normalized `components`, optional `hex`). They are **internal** and intentionally **not emitted** as CSS custom properties.
-- **Scale Tokens (`font.*`, `space.*`, `radius.*`, `duration.*`, `z.*`, `layout.*`)** are theme-invariant and emitted on `:root`.
-- **Semantic Theme Tokens (`color.*`, `shadow.*`)** alias primitives (`"{palette.slate.850}"`) or define translucent sRGB values and composite `shadow` objects. Dark and light theme files **must** expose identical token keys.
+- **Scale Tokens (`font.*`, `space.*`, `radius.*`, `duration.*`, `z.*`, `layout.*`)** define defaults on `:root` and may be overridden per theme (for example, sharp `0px` CRT corners and monospace UI in **Phosphor**, broadsheet corners and serif prose in **Newsprint**, or bubbly rounded radii in **Bubblegum**).
+- **Semantic Theme Tokens (`color.*`, `shadow.*`)** alias primitives (`"{palette.slate.850}"`) or define translucent sRGB values and composite `shadow` objects. Every theme file **must** expose identical token keys and declare `$extensions["ontherecord.theme"]` (`label`, `colorScheme`, `tagline`).
 
 ### Compiler & Generated Artifacts
 Run inside `web/`:
@@ -46,19 +52,26 @@ npm run tokens:check   # Fails if generated CSS or docs are out of sync with web
 
 ---
 
-## 3. Light & Dark Themes
+## 3. Themes
 
-`ontherecord` supports three theme modes managed by [`web/src/lib/theme.ts`](../web/src/lib/theme.ts) and cycled via the header theme toggle:
+`ontherecord` supports standard (`Auto`, `Dark`, `Light`) and curated fun themes managed by [`web/src/lib/theme.ts`](../web/src/lib/theme.ts) and selected from the Theme Picker dialog in `<otr-app>`:
 
-| Mode | `localStorage` (`otr-theme`) | `html[data-theme]` | Behavior |
-| --- | --- | --- | --- |
-| **Auto** (default) | *(unset)* | *(unset)* | Follows OS `prefers-color-scheme` (dark fallback if unsupported). |
-| **Light** | `"light"` | `"light"` | Forces light palette & `color-scheme: light`. |
-| **Dark** | `"dark"` | `"dark"` | Forces dark palette & `color-scheme: dark`. |
+| Mode | `localStorage` (`otr-theme`) | `html[data-theme]` | `color-scheme` | Behavior |
+| --- | --- | --- | --- | --- |
+| **Auto** (default) | *(unset)* | *(unset)* | `light dark` | Follows OS `prefers-color-scheme` (dark fallback if unsupported). |
+| **Dark** | `"dark"` | `"dark"` | `dark` | Forces classic studio slate dark palette. |
+| **Light** | `"light"` | `"light"` | `light` | Forces crisp daylight slate light palette. |
+| **On Air** | `"on-air"` | `"on-air"` | `dark` | Late-night FM booth & warm VU glow. |
+| **Synthwave** | `"synthwave"` | `"synthwave"` | `dark` | 80s neon cassette & midnight violet. |
+| **Phosphor** | `"phosphor"` | `"phosphor"` | `dark` | Retro CRT oscilloscope & P31 green. |
+| **Newsprint** | `"newsprint"` | `"newsprint"` | `light` | Archival broadsheet & press-ink warmth. |
+| **Matcha** | `"matcha"` | `"matcha"` | `light` | Warm oat ceramic & whisked botanical green. |
+| **Bubblegum** | `"bubblegum"` | `"bubblegum"` | `light` | Playful pop-candy pink & plum ink. |
 
 ### Implementation Details
-- **Zero Flash of Wrong Theme (FOUC)**: An inline `<script>` in [`web/index.html`](../web/index.html) applies `document.documentElement.dataset.theme` synchronously before first paint, paired with `<meta name="color-scheme" content="dark light" />`.
-- **Native Control Adaptation**: Setting `color-scheme` on `:root` ensures scrollbars, checkboxes, `<select>` menus, and `<input type="date" | "time">` pickers match the active theme.
+- **Zero Flash of Wrong Theme (FOUC)**: An inline `<script>` in [`web/index.html`](../web/index.html) applies `document.documentElement.dataset.theme` synchronously before first paint for every built-in and fun theme, paired with `<meta name="color-scheme" content="dark light" />`.
+- **Native Control Adaptation**: Setting `color-scheme` on `:root[data-theme="..."]` ensures scrollbars, checkboxes, `<select>` menus, and `<input type="date" | "time">` pickers match the active theme.
+- **Live Theme Previews Without Raw Colors**: `tokens.generated.css` emits compact `[data-theme-preview="<id>"]` blocks so the Theme Picker renders accurate mini-UI swatches using semantic CSS variables alone.
 - **Cross-Tab Sync**: `<otr-app>` listens to `window` `storage` events so switching themes updates all open tabs immediately.
 - **Surface Elevation Hierarchy**:
   - **Dark mode**: Deeper surfaces are darker (`--color-bg-surface-deep` < `--color-bg-canvas` < `--color-bg-surface` < `--color-bg-surface-raised` < `--color-bg-surface-hover`).
@@ -111,7 +124,7 @@ Every Shadow DOM component extending `OtrElement` ([`web/src/lib/element.ts`](..
 ## 7. Adding or Updating a Token
 
 1. If introducing a new base color, add it to `palette` in [`web/tokens/primitives.tokens.json`](../web/tokens/primitives.tokens.json) using DTCG 2025.10 sRGB object format (`colorSpace`, `components`, `hex`).
-2. Add the semantic token with a clear `$description` to **both** [`web/tokens/themes/dark.tokens.json`](../web/tokens/themes/dark.tokens.json) and [`web/tokens/themes/light.tokens.json`](../web/tokens/themes/light.tokens.json) (or to `primitives.tokens.json` for a theme-invariant scale token).
+2. Add the semantic token with a clear `$description` to **every** theme file under [`web/tokens/themes/`](../web/tokens/themes/) (or to `primitives.tokens.json` for a theme-invariant scale token).
 3. Regenerate CSS and documentation and run checks:
    ```bash
    cd web

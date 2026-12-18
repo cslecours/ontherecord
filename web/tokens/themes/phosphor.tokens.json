@@ -1,0 +1,662 @@
+{
+  "$description": "Phosphor theme semantic color and shadow tokens for ontherecord (W3C DTCG 2025.10).",
+  "$extensions": {
+    "ontherecord.theme": {
+      "label": "Phosphor",
+      "colorScheme": "dark",
+      "tagline": "Retro CRT oscilloscope & P31 green"
+    }
+  },
+  "color": {
+    "$type": "color",
+    "bg": {
+      "canvas": {
+        "$value": "{palette.crt.950}",
+        "$description": "Page root background."
+      },
+      "surface": {
+        "$value": "{palette.crt.850}",
+        "$description": "Primary card background."
+      },
+      "surfaceRaised": {
+        "$value": "{palette.crt.800}",
+        "$description": "Secondary controls, buttons, and station pills."
+      },
+      "surfaceHover": {
+        "$value": "{palette.crt.750}",
+        "$description": "Hover state for raised controls."
+      },
+      "surfaceDeep": {
+        "$value": "{palette.crt.900}",
+        "$description": "Recessed containers such as form inputs, timeline track, and speed group."
+      },
+      "surfaceInner": {
+        "$value": "{palette.crt.875}",
+        "$description": "Nested cards inside primary cards (search hits, station config cards)."
+      },
+      "surfacePill": {
+        "$value": "{palette.crt.825}",
+        "$description": "Subtle pills, filter tabs, and legend strips."
+      },
+      "barTrack": {
+        "$value": "{palette.crt.775}",
+        "$description": "Unfilled progress bar track."
+      },
+      "headerGlass": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.0431, 0.0863, 0.0549],
+          "alpha": 0.94
+        },
+        "$description": "Translucent sticky header and transcript toolbar background."
+      },
+      "dockGlass": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.0353, 0.0745, 0.0471],
+          "alpha": 0.96
+        },
+        "$description": "Translucent fixed bottom player dock background."
+      },
+      "tooltip": {
+        "$value": "{palette.crt.975}",
+        "$description": "Floating timeline hover tooltip background."
+      }
+    },
+    "border": {
+      "default": {
+        "$value": "{palette.crt.700}",
+        "$description": "Default structural border for cards, tables, and inputs."
+      },
+      "subtle": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.1098, 0.2314, 0.1451],
+          "alpha": 0.65
+        },
+        "$description": "Low-emphasis internal dividers (show bar, transcript legend)."
+      },
+      "button": {
+        "$value": "{palette.crt.650}",
+        "$description": "Default button border."
+      },
+      "hover": {
+        "$value": "{palette.crt.500}",
+        "$description": "Interactive border hover state."
+      },
+      "chip": {
+        "$value": "{palette.crt.600}",
+        "$description": "Compact clip chip border."
+      },
+      "tooltip": {
+        "$value": "{palette.crt.550}",
+        "$description": "Timeline tooltip border."
+      },
+      "tick": {
+        "$value": "{palette.crt.550}",
+        "$description": "Timeline axis tick mark."
+      }
+    },
+    "text": {
+      "primary": {
+        "$value": "{palette.crt.100}",
+        "$description": "Default UI body and control text."
+      },
+      "strong": {
+        "$value": "{palette.crt.50}",
+        "$description": "High-emphasis titles, clocks, and active values."
+      },
+      "emphasis": {
+        "$value": "{palette.neutral.white}",
+        "$description": "Maximum-contrast text for active tabs, nav links, and active transcript segments."
+      },
+      "prose": {
+        "$value": "{palette.crt.150}",
+        "$description": "Long-form transcript and search hit reading text."
+      },
+      "soft": {
+        "$value": "{palette.crt.200}",
+        "$description": "Secondary body copy such as show pills, checkboxes, and timestamps."
+      },
+      "muted": {
+        "$value": "{palette.crt.300}",
+        "$description": "Labels, section headings, table headers, and metadata."
+      },
+      "mutedDim": {
+        "$value": "{palette.crt.400}",
+        "$description": "Lowest-emphasis decorative text such as pause tags and break dividers."
+      },
+      "onAccent": {
+        "$value": "{palette.crt.950}",
+        "$description": "Text rendered on top of solid primary accent buttons."
+      },
+      "tooltip": {
+        "$value": "{palette.crt.50}",
+        "$description": "Timeline hover tooltip text."
+      },
+      "mark": {
+        "$value": "{palette.yellow.200}",
+        "$description": "Highlighted search match text inside <mark>."
+      }
+    },
+    "accent": {
+      "default": {
+        "$value": "{palette.phosphor.400}",
+        "$description": "Primary brand accent, links, focus rings, and primary buttons."
+      },
+      "soft": {
+        "$value": "{palette.phosphor.300}",
+        "$description": "Soft accent text and primary button hover fill."
+      },
+      "dim": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.2235, 0.898, 0.4667],
+          "alpha": 0.22
+        },
+        "$description": "Medium translucent accent tint for active rings and highlights."
+      },
+      "tintSubtle": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.2235, 0.898, 0.4667],
+          "alpha": 0.08
+        },
+        "$description": "Subtle hover tint for clickable table rows and dock links."
+      },
+      "tint": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.2235, 0.898, 0.4667],
+          "alpha": 0.18
+        },
+        "$description": "Active selection fill for tabs, station pills, speed controls, and badges."
+      },
+      "tintStrong": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.2235, 0.898, 0.4667],
+          "alpha": 0.3
+        },
+        "$description": "Active spoken transcript segment highlight."
+      }
+    },
+    "status": {
+      "success": {
+        "$value": "{palette.green.400}",
+        "$description": "Success/recording indicator, progress fill, and positive KPI values."
+      },
+      "successSoft": {
+        "$value": "{palette.green.300}",
+        "$description": "Success feedback copy (.ok)."
+      },
+      "successBg": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.2902, 0.8706, 0.502],
+          "alpha": 0.16
+        },
+        "$description": "Success badge surface."
+      },
+      "warning": {
+        "$value": "{palette.amber.500}",
+        "$description": "Warning, preview, trim selection, and reconnecting indicator."
+      },
+      "warningSoft": {
+        "$value": "{palette.amber.400}",
+        "$description": "Amber button text, trim drawer labels, and clip chips."
+      },
+      "warningBgSubtle": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.9608, 0.6196, 0.0431],
+          "alpha": 0.09
+        },
+        "$description": "Active job card and trim drawer surface."
+      },
+      "warningBg": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.9608, 0.6196, 0.0431],
+          "alpha": 0.18
+        },
+        "$description": "Amber badge, active toggle button, and trimmed transcript segment fill."
+      },
+      "warningBgStrong": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.9608, 0.6196, 0.0431],
+          "alpha": 0.24
+        },
+        "$description": "Timeline trim selection fill and chip hover fill."
+      },
+      "warningBorder": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.9608, 0.6196, 0.0431],
+          "alpha": 0.45
+        },
+        "$description": "Active job card, trim drawer, and trimmed segment underline border."
+      },
+      "danger": {
+        "$value": "{palette.red.400}",
+        "$description": "Error text, failed KPI values, and error badges."
+      },
+      "dangerSoft": {
+        "$value": "{palette.red.300}",
+        "$description": "Danger button text."
+      },
+      "dangerBg": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.9725, 0.4431, 0.4431],
+          "alpha": 0.16
+        },
+        "$description": "Danger button and error badge fill."
+      },
+      "dangerBgHover": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.9725, 0.4431, 0.4431],
+          "alpha": 0.24
+        },
+        "$description": "Danger button hover fill."
+      },
+      "dangerBorder": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.9725, 0.4431, 0.4431],
+          "alpha": 0.45
+        },
+        "$description": "Danger button border."
+      },
+      "mutedBg": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.4353, 0.6706, 0.502],
+          "alpha": 0.16
+        },
+        "$description": "Neutral/muted badge background."
+      },
+      "idleDot": {
+        "$value": "{palette.crt.400}",
+        "$description": "Inactive/idle status dot."
+      },
+      "markBg": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.9608, 0.6196, 0.0431],
+          "alpha": 0.3
+        },
+        "$description": "Search match highlight background inside <mark>."
+      }
+    },
+    "transcript": {
+      "bandA": {
+        "$value": "{palette.phosphor.400}",
+        "$description": "Speaker band A dot and dialogue dash color."
+      },
+      "bandABg": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.2235, 0.898, 0.4667],
+          "alpha": 0.04
+        },
+        "$description": "Speaker band A resting turn surface."
+      },
+      "bandABgActive": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.2235, 0.898, 0.4667],
+          "alpha": 0.1
+        },
+        "$description": "Speaker band A active turn surface."
+      },
+      "bandABorder": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.2235, 0.898, 0.4667],
+          "alpha": 0.58
+        },
+        "$description": "Speaker band A turn-change left accent bar."
+      },
+      "bandABorderCont": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.2235, 0.898, 0.4667],
+          "alpha": 0.26
+        },
+        "$description": "Speaker band A continuation left accent bar."
+      },
+      "bandASwatch": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.2235, 0.898, 0.4667],
+          "alpha": 0.75
+        },
+        "$description": "Speaker band A legend swatch."
+      },
+      "bandB": {
+        "$value": "{palette.sky.400}",
+        "$description": "Speaker band B dot and dialogue dash color."
+      },
+      "bandBSoft": {
+        "$value": "{palette.sky.300}",
+        "$description": "Speaker band B active timestamp text."
+      },
+      "bandBBg": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.2196, 0.7412, 0.9725],
+          "alpha": 0.04
+        },
+        "$description": "Speaker band B resting turn surface."
+      },
+      "bandBBgActive": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.2196, 0.7412, 0.9725],
+          "alpha": 0.1
+        },
+        "$description": "Speaker band B active turn surface."
+      },
+      "bandBBorder": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.2196, 0.7412, 0.9725],
+          "alpha": 0.58
+        },
+        "$description": "Speaker band B turn-change left accent bar."
+      },
+      "bandBBorderCont": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.2196, 0.7412, 0.9725],
+          "alpha": 0.26
+        },
+        "$description": "Speaker band B continuation left accent bar."
+      },
+      "bandBSegActive": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.2196, 0.7412, 0.9725],
+          "alpha": 0.26
+        },
+        "$description": "Speaker band B active spoken segment highlight."
+      },
+      "bandBSegRing": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.2196, 0.7412, 0.9725],
+          "alpha": 0.22
+        },
+        "$description": "Speaker band B active spoken segment outer ring."
+      },
+      "bandBSwatch": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.2196, 0.7412, 0.9725],
+          "alpha": 0.75
+        },
+        "$description": "Speaker band B legend swatch."
+      },
+      "showDivider": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.2235, 0.898, 0.4667],
+          "alpha": 0.24
+        },
+        "$description": "Horizontal rule beside transcript show headers."
+      },
+      "breakDivider": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.2118, 0.4392, 0.2784],
+          "alpha": 0.42
+        },
+        "$description": "Horizontal rule beside transcript gap dividers."
+      }
+    },
+    "timeline": {
+      "playhead": {
+        "$value": "{palette.crt.50}",
+        "$description": "Timeline vertical playhead bar and knob."
+      },
+      "hoverLine": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.9294, 1, 0.949],
+          "alpha": 0.35
+        },
+        "$description": "Timeline pointer hover vertical hairline."
+      },
+      "trimGrip": {
+        "$value": "{palette.crt.950}",
+        "$description": "Grip bar inside amber timeline trim handles."
+      },
+      "show1": {
+        "$value": "{palette.phosphor.400}",
+        "$description": "Categorical timeline segment color 1."
+      },
+      "show2": {
+        "$value": "{palette.sky.400}",
+        "$description": "Categorical timeline segment color 2."
+      },
+      "show3": {
+        "$value": "{palette.lime.400}",
+        "$description": "Categorical timeline segment color 3."
+      },
+      "show4": {
+        "$value": "{palette.amber.500}",
+        "$description": "Categorical timeline segment color 4."
+      },
+      "show5": {
+        "$value": "{palette.teal.400}",
+        "$description": "Categorical timeline segment color 5."
+      },
+      "show6": {
+        "$value": "{palette.purple.300}",
+        "$description": "Categorical timeline segment color 6."
+      }
+    }
+  },
+  "shadow": {
+    "$type": "shadow",
+    "dock": {
+      "$value": {
+        "color": {
+          "colorSpace": "srgb",
+          "components": [0, 0, 0],
+          "alpha": 0.5
+        },
+        "offsetX": {
+          "value": 0,
+          "unit": "px"
+        },
+        "offsetY": {
+          "value": -10,
+          "unit": "px"
+        },
+        "blur": {
+          "value": 30,
+          "unit": "px"
+        },
+        "spread": {
+          "value": 0,
+          "unit": "px"
+        }
+      },
+      "$description": "Upward elevation shadow for the fixed bottom player dock."
+    },
+    "trimHandle": {
+      "$value": {
+        "color": {
+          "colorSpace": "srgb",
+          "components": [0, 0, 0],
+          "alpha": 0.48
+        },
+        "offsetX": {
+          "value": 0,
+          "unit": "px"
+        },
+        "offsetY": {
+          "value": 2,
+          "unit": "px"
+        },
+        "blur": {
+          "value": 8,
+          "unit": "px"
+        },
+        "spread": {
+          "value": 0,
+          "unit": "px"
+        }
+      },
+      "$description": "Shadow beneath draggable timeline trim handles."
+    },
+    "playhead": {
+      "$value": {
+        "color": {
+          "colorSpace": "srgb",
+          "components": [0.2235, 0.898, 0.4667],
+          "alpha": 0.8
+        },
+        "offsetX": {
+          "value": 0,
+          "unit": "px"
+        },
+        "offsetY": {
+          "value": 0,
+          "unit": "px"
+        },
+        "blur": {
+          "value": 10,
+          "unit": "px"
+        },
+        "spread": {
+          "value": 0,
+          "unit": "px"
+        }
+      },
+      "$description": "Halo glow around the timeline playhead."
+    },
+    "dotSuccess": {
+      "$value": {
+        "color": {
+          "colorSpace": "srgb",
+          "components": [0.2902, 0.8706, 0.502],
+          "alpha": 0.8
+        },
+        "offsetX": {
+          "value": 0,
+          "unit": "px"
+        },
+        "offsetY": {
+          "value": 0,
+          "unit": "px"
+        },
+        "blur": {
+          "value": 9,
+          "unit": "px"
+        },
+        "spread": {
+          "value": 0,
+          "unit": "px"
+        }
+      },
+      "$description": "Glow around active recording and playing status dots."
+    },
+    "dotWarning": {
+      "$value": {
+        "color": {
+          "colorSpace": "srgb",
+          "components": [0.9608, 0.6196, 0.0431],
+          "alpha": 0.8
+        },
+        "offsetX": {
+          "value": 0,
+          "unit": "px"
+        },
+        "offsetY": {
+          "value": 0,
+          "unit": "px"
+        },
+        "blur": {
+          "value": 9,
+          "unit": "px"
+        },
+        "spread": {
+          "value": 0,
+          "unit": "px"
+        }
+      },
+      "$description": "Glow around clip preview status dot."
+    },
+    "dotDanger": {
+      "$value": {
+        "color": {
+          "colorSpace": "srgb",
+          "components": [0.9725, 0.4431, 0.4431],
+          "alpha": 0.85
+        },
+        "offsetX": {
+          "value": 0,
+          "unit": "px"
+        },
+        "offsetY": {
+          "value": 0,
+          "unit": "px"
+        },
+        "blur": {
+          "value": 10,
+          "unit": "px"
+        },
+        "spread": {
+          "value": 0,
+          "unit": "px"
+        }
+      },
+      "$description": "Glow around active live radio status dot."
+    }
+  },
+  "radius": {
+    "$type": "dimension",
+    "2xs": {
+      "$value": { "value": 0, "unit": "px" },
+      "$description": "Sharp CRT terminal micro corners."
+    },
+    "xs": {
+      "$value": { "value": 0, "unit": "px" },
+      "$description": "Sharp CRT inline highlight corners."
+    },
+    "sm": {
+      "$value": { "value": 0, "unit": "px" },
+      "$description": "Sharp CRT chip and tooltip corners."
+    },
+    "md": {
+      "$value": { "value": 0, "unit": "px" },
+      "$description": "Sharp CRT button and input corners."
+    },
+    "lg": {
+      "$value": { "value": 0, "unit": "px" },
+      "$description": "Sharp CRT inner panel corners."
+    },
+    "xl": {
+      "$value": { "value": 0, "unit": "px" },
+      "$description": "Sharp CRT card corners."
+    },
+    "full": {
+      "$value": { "value": 2, "unit": "px" },
+      "$description": "Crisp retro LED and terminal tag corners."
+    }
+  },
+  "font": {
+    "family": {
+      "$type": "fontFamily",
+      "sans": {
+        "$value": ["ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "monospace"],
+        "$description": "Monospace CRT terminal stack for all UI and transcript copy."
+      }
+    }
+  }
+}

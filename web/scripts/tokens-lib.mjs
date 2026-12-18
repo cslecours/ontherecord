@@ -318,45 +318,112 @@ export function formatCssValue(token) {
   }
 }
 
+export function listThemes(path = resolverPath) {
+  const { resolver, baseDir } = loadResolver(path);
+  const themeMod = resolver.modifiers?.theme;
+  if (!themeMod || !isPlainObject(themeMod.contexts)) {
+    throw new Error('DTCG resolver is missing modifiers.theme.contexts');
+  }
+  const themes = [];
+  for (const [id, sources] of Object.entries(themeMod.contexts)) {
+    const merged = loadSourceList(sources, baseDir);
+    const meta = merged.$extensions?.['ontherecord.theme'] ?? {};
+    const colorScheme =
+      meta.colorScheme === 'light' || meta.colorScheme === 'dark'
+        ? meta.colorScheme
+        : id === 'light'
+          ? 'light'
+          : 'dark';
+    const label = typeof meta.label === 'string' && meta.label.length > 0 ? meta.label : id;
+    const tagline = typeof meta.tagline === 'string' ? meta.tagline : '';
+    themes.push({ id, label, colorScheme, tagline });
+  }
+  return themes;
+}
+
+const PREVIEW_TOKEN_PATHS = [
+  'color.bg.canvas',
+  'color.bg.surface',
+  'color.border.default',
+  'color.text.primary',
+  'color.accent.default',
+  'color.transcript.bandB',
+  'radius.sm',
+  'radius.md',
+  'radius.lg',
+  'radius.full',
+  'font.family.sans',
+];
+
 export function buildArtifacts(path = resolverPath) {
-  const darkMap = resolveTokenSet('dark', path);
-  const lightMap = resolveTokenSet('light', path);
-
-  for (const key of darkMap.keys()) {
-    if (!lightMap.has(key)) {
-      throw new Error(`Token "${key}" exists in dark theme but is missing from light theme`);
-    }
-  }
-  for (const key of lightMap.keys()) {
-    if (!darkMap.has(key)) {
-      throw new Error(`Token "${key}" exists in light theme but is missing from dark theme`);
-    }
+  const themes = listThemes(path);
+  const themeIds = themes.map((t) => t.id);
+  if (!themeIds.includes('dark') || !themeIds.includes('light')) {
+    throw new Error('DTCG resolver must define both "dark" and "light" theme contexts');
   }
 
-  const sharedTokens = [];
+  const themeMaps = new Map();
+  for (const theme of themes) {
+    themeMaps.set(theme.id, resolveTokenSet(theme.id, path));
+  }
+
+  const darkMap = themeMaps.get('dark');
+  const lightMap = themeMaps.get('light');
+
+  for (const theme of themes) {
+    if (theme.id === 'dark') continue;
+    const map = themeMaps.get(theme.id);
+    for (const key of darkMap.keys()) {
+      if (!map.has(key)) {
+        throw new Error(
+          `Token "${key}" exists in dark theme but is missing from "${theme.id}" theme`,
+        );
+      }
+    }
+    for (const key of map.keys()) {
+      if (!darkMap.has(key)) {
+        throw new Error(
+          `Token "${key}" exists in "${theme.id}" theme but is missing from dark theme`,
+        );
+      }
+    }
+  }
+
+  const allScaleTokens = [];
   const themedTokens = [];
   const paletteTokens = [];
 
   for (const [key, darkToken] of darkMap.entries()) {
     const lightToken = lightMap.get(key);
     const darkCss = formatCssValue(darkToken);
-    const lightCss = formatCssValue(lightToken);
 
     if (key.startsWith('palette.')) {
       paletteTokens.push({ token: darkToken, css: darkCss });
       continue;
     }
 
-    if (darkCss === lightCss && !key.startsWith('color.') && !key.startsWith('shadow.')) {
-      sharedTokens.push({ token: darkToken, css: darkCss });
-    } else {
+    const valuesByTheme = {};
+    let allEqual = true;
+    for (const theme of themes) {
+      const tok = themeMaps.get(theme.id).get(key);
+      const cssVal = formatCssValue(tok);
+      valuesByTheme[theme.id] = { css: cssVal, aliasOf: tok.aliasOf };
+      if (cssVal !== darkCss) allEqual = false;
+    }
+
+    const isColorOrShadow = key.startsWith('color.') || key.startsWith('shadow.');
+    if (!isColorOrShadow) {
+      allScaleTokens.push({ token: darkToken, css: darkCss });
+    }
+    if (isColorOrShadow || !allEqual) {
       themedTokens.push({
         path: key,
         cssVar: darkToken.cssVar,
         type: darkToken.type,
         description: darkToken.description || lightToken.description,
-        dark: { css: darkCss, aliasOf: darkToken.aliasOf },
-        light: { css: lightCss, aliasOf: lightToken.aliasOf },
+        dark: valuesByTheme.dark,
+        light: valuesByTheme.light,
+        byTheme: valuesByTheme,
       });
     }
   }
@@ -364,20 +431,73 @@ export function buildArtifacts(path = resolverPath) {
   const renderDeclarations = (entries, indent = '  ') =>
     entries.map((e) => `${indent}${e.cssVar}: ${e.value};`).join('\n');
 
-  const sharedDecls = sharedTokens.map((t) => ({ cssVar: t.token.cssVar, value: t.css }));
+  const scaleDecls = allScaleTokens.map((t) => ({ cssVar: t.token.cssVar, value: t.css }));
   const darkDecls = themedTokens.map((t) => ({ cssVar: t.cssVar, value: t.dark.css }));
   const lightDecls = themedTokens.map((t) => ({ cssVar: t.cssVar, value: t.light.css }));
+  const colorTokens = themedTokens.filter((t) => t.type === 'color');
   const shadowTokens = themedTokens.filter((t) => t.type === 'shadow');
-  const colorDarkDecls = themedTokens
-    .filter((t) => t.type === 'color')
-    .map((t) => ({
-      cssVar: t.cssVar,
-      value: `light-dark(${t.light.css}, ${t.dark.css})`,
-    }));
+  const scaleOverrideTokens = themedTokens.filter((t) => t.type !== 'color' && t.type !== 'shadow');
+  const colorDarkDecls = colorTokens.map((t) => ({
+    cssVar: t.cssVar,
+    value: `light-dark(${t.light.css}, ${t.dark.css})`,
+  }));
   const shadowDarkDecls = darkDecls.filter((d) => shadowTokens.some((t) => t.cssVar === d.cssVar));
   const shadowLightDecls = lightDecls.filter((d) =>
     shadowTokens.some((t) => t.cssVar === d.cssVar),
   );
+
+  const customThemes = themes.filter((t) => t.id !== 'dark' && t.id !== 'light');
+  const customThemeBlocks = customThemes.flatMap((theme) => {
+    const decls = themedTokens.map((t) => ({
+      cssVar: t.cssVar,
+      value: t.byTheme[theme.id].css,
+    }));
+    return [
+      `:root[data-theme="${theme.id}"] {`,
+      `  color-scheme: ${theme.colorScheme};`,
+      renderDeclarations(decls),
+      '}',
+      '',
+    ];
+  });
+
+  const previewTokensByPath = new Map(themedTokens.map((t) => [t.path, t]));
+  const systemPreviewDecls = PREVIEW_TOKEN_PATHS.map((tokenPath) => {
+    const t = previewTokensByPath.get(tokenPath);
+    if (!t) {
+      const fallback = darkMap.get(tokenPath);
+      return { cssVar: fallback.cssVar, value: formatCssValue(fallback) };
+    }
+    return {
+      cssVar: t.cssVar,
+      value: t.type === 'color' ? `light-dark(${t.light.css}, ${t.dark.css})` : t.dark.css,
+    };
+  });
+
+  const previewBlocks = [
+    '[data-theme-preview="system"] {',
+    '  color-scheme: light dark;',
+    renderDeclarations(systemPreviewDecls),
+    '}',
+    '',
+    ...themes.flatMap((theme) => {
+      const decls = PREVIEW_TOKEN_PATHS.map((tokenPath) => {
+        const t = previewTokensByPath.get(tokenPath);
+        if (!t) {
+          const fallback = themeMaps.get(theme.id).get(tokenPath);
+          return { cssVar: fallback.cssVar, value: formatCssValue(fallback) };
+        }
+        return { cssVar: t.cssVar, value: t.byTheme[theme.id].css };
+      });
+      return [
+        `[data-theme-preview="${theme.id}"] {`,
+        `  color-scheme: ${theme.colorScheme};`,
+        renderDeclarations(decls),
+        '}',
+        '',
+      ];
+    }),
+  ];
 
   const css = [
     '/* Auto-generated from web/tokens/ontherecord.resolver.json (W3C DTCG 2025.10). */',
@@ -385,13 +505,13 @@ export function buildArtifacts(path = resolverPath) {
     '',
     ':root {',
     '  color-scheme: light dark;',
-    renderDeclarations(sharedDecls),
+    renderDeclarations(scaleDecls),
     renderDeclarations(colorDarkDecls),
     renderDeclarations(shadowDarkDecls),
     '}',
     '',
     '@media (prefers-color-scheme: light) {',
-    '  :root:not([data-theme="dark"]) {',
+    '  :root:not([data-theme]) {',
     '    color-scheme: light;',
     renderDeclarations(shadowLightDecls, '    '),
     '  }',
@@ -407,13 +527,13 @@ export function buildArtifacts(path = resolverPath) {
     renderDeclarations(shadowLightDecls),
     '}',
     '',
+    ...customThemeBlocks,
+    ...previewBlocks,
   ].join('\n');
 
   const escMd = (s) => String(s).replace(/\|/g, '\\|');
   const formatThemeCell = ({ css: val, aliasOf }) =>
     aliasOf ? `\`${escMd(val)}\` (\`${escMd(aliasOf)}\`)` : `\`${escMd(val)}\``;
-
-  const colorTokens = themedTokens.filter((t) => t.type === 'color');
 
   const groupLabels = [
     ['font.', 'Typography'],
@@ -432,6 +552,15 @@ export function buildArtifacts(path = resolverPath) {
     '',
     'See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme behavior, and component patterns.',
     '',
+    '## Themes',
+    '',
+    '| Theme | `data-theme` | `color-scheme` | Description |',
+    '| --- | --- | --- | --- |',
+    ...themes.map(
+      (theme) =>
+        `| **${escMd(theme.label)}** | \`${escMd(theme.id)}\` | \`${theme.colorScheme}\` | ${escMd(theme.tagline)} |`,
+    ),
+    '',
     '## Semantic Colors (Light & Dark)',
     '',
     '| CSS Variable | DTCG Token | Dark | Light | Description |',
@@ -440,6 +569,23 @@ export function buildArtifacts(path = resolverPath) {
       (t) =>
         `| \`${t.cssVar}\` | \`${t.path}\` | ${formatThemeCell(t.dark)} | ${formatThemeCell(t.light)} | ${escMd(t.description)} |`,
     ),
+  ];
+
+  if (customThemes.length > 0) {
+    docLines.push(
+      '',
+      '## Fun Themes — Semantic Colors',
+      '',
+      `| CSS Variable | ${customThemes.map((th) => escMd(th.label)).join(' | ')} |`,
+      `| --- | ${customThemes.map(() => '---').join(' | ')} |`,
+      ...colorTokens.map(
+        (t) =>
+          `| \`${t.cssVar}\` | ${customThemes.map((th) => `\`${escMd(t.byTheme[th.id].css)}\``).join(' | ')} |`,
+      ),
+    );
+  }
+
+  docLines.push(
     '',
     '## Elevation & Glow Shadows (Light & Dark)',
     '',
@@ -449,10 +595,38 @@ export function buildArtifacts(path = resolverPath) {
       (t) =>
         `| \`${t.cssVar}\` | \`${t.path}\` | \`${escMd(t.dark.css)}\` | \`${escMd(t.light.css)}\` | ${escMd(t.description)} |`,
     ),
-  ];
+  );
+
+  if (customThemes.length > 0) {
+    docLines.push(
+      '',
+      '## Fun Themes — Elevation & Glow Shadows',
+      '',
+      `| CSS Variable | ${customThemes.map((th) => escMd(th.label)).join(' | ')} |`,
+      `| --- | ${customThemes.map(() => '---').join(' | ')} |`,
+      ...shadowTokens.map(
+        (t) =>
+          `| \`${t.cssVar}\` | ${customThemes.map((th) => `\`${escMd(t.byTheme[th.id].css)}\``).join(' | ')} |`,
+      ),
+    );
+  }
+
+  if (customThemes.length > 0 && scaleOverrideTokens.length > 0) {
+    docLines.push(
+      '',
+      '## Fun Themes — Shape & Typography',
+      '',
+      `| CSS Variable | Default | ${customThemes.map((th) => escMd(th.label)).join(' | ')} |`,
+      `| --- | --- | ${customThemes.map(() => '---').join(' | ')} |`,
+      ...scaleOverrideTokens.map(
+        (t) =>
+          `| \`${t.cssVar}\` | \`${escMd(t.dark.css)}\` | ${customThemes.map((th) => `\`${escMd(t.byTheme[th.id].css)}\``).join(' | ')} |`,
+      ),
+    );
+  }
 
   for (const [prefix, heading] of groupLabels) {
-    const items = sharedTokens.filter((t) => t.token.path.startsWith(prefix));
+    const items = allScaleTokens.filter((t) => t.token.path.startsWith(prefix));
     docLines.push(
       '',
       `## ${heading}`,
@@ -470,7 +644,7 @@ export function buildArtifacts(path = resolverPath) {
     '',
     '## Primitive Color Palette (Internal)',
     '',
-    'Primitives live in [`web/tokens/primitives.tokens.json`](../web/tokens/primitives.tokens.json) and are referenced by semantic theme tokens via DTCG `{alias}` pointers. They are intentionally **not** emitted as CSS custom properties so components cannot bypass light/dark theming.',
+    'Primitives live in [`web/tokens/primitives.tokens.json`](../web/tokens/primitives.tokens.json) and are referenced by semantic theme tokens via DTCG `{alias}` pointers. They are intentionally **not** emitted as CSS custom properties so components cannot bypass theme resolution.',
     '',
     '| DTCG Token | sRGB Hex |',
     '| --- | --- |',
@@ -483,8 +657,10 @@ export function buildArtifacts(path = resolverPath) {
   return {
     css,
     docs,
-    cssVars: new Set([...sharedDecls.map((d) => d.cssVar), ...darkDecls.map((d) => d.cssVar)]),
+    cssVars: new Set([...scaleDecls.map((d) => d.cssVar), ...darkDecls.map((d) => d.cssVar)]),
     darkMap,
     lightMap,
+    themeMaps,
+    themes,
   };
 }

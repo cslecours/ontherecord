@@ -18,7 +18,18 @@
     var t;
     try {
       t = localStorage.getItem('otr-theme');
-      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+      if (
+        t === 'light' ||
+        t === 'dark' ||
+        t === 'on-air' ||
+        t === 'synthwave' ||
+        t === 'phosphor' ||
+        t === 'newsprint' ||
+        t === 'matcha' ||
+        t === 'bubblegum'
+      ) {
+        document.documentElement.dataset.theme = t;
+      }
     } catch {}
   </script>
 </head>

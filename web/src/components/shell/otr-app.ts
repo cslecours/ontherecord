@@ -3,6 +3,7 @@ import {
   iconActivity,
   iconBook,
   iconBookmark,
+  iconCheck,
   iconClose,
   iconGitHub,
   iconHelp,
@@ -10,12 +11,14 @@ import {
   iconMic,
   iconMonitor,
   iconMoon,
+  iconPalette,
   iconPanelLeftClose,
   iconPanelLeftOpen,
   iconPlay,
   iconSearch,
   iconSettings,
   iconShows,
+  iconSparkles,
   iconSun,
   iconUsers,
 } from '../../icons';
@@ -32,16 +35,20 @@ import {
 } from '../../lib/nav';
 import {
   applyThemePreference,
-  nextThemePreference,
+  isFunTheme,
+  normalizeThemePreference,
+  pickRandomFunTheme,
   readThemePreference,
   setThemePreference,
-  systemPrefersLight,
+  THEME_OPTIONS,
   THEME_STORAGE_KEY,
+  type ThemeOption,
   type ThemePreference,
   themeLabel,
 } from '../../lib/theme';
 import { playerController } from '../../player-controller';
 import { createSheet, sharedStyles } from '../../shared-styles';
+import tokensCSS from '../../tokens.generated.css?inline';
 import appCSS from './otr-app.css?inline';
 import './otr-player-dock';
 
@@ -69,6 +76,7 @@ const SECTION_ICONS: Record<NavSection, TemplateResult> = {
   help: iconBook,
 };
 
+const tokensPreviewSheet = createSheet(tokensCSS);
 const appSheet = createSheet(appCSS);
 
 export class OtrApp extends OtrElement {
@@ -94,10 +102,12 @@ export class OtrApp extends OtrElement {
   private helpTopBtn!: HTMLButtonElement;
   private helpSideBtn!: HTMLButtonElement;
   private helpDialog!: HTMLDialogElement;
+  private themeDialog!: HTMLDialogElement;
+  private themeCardBtns: HTMLButtonElement[] = [];
   private themePref: ThemePreference = 'system';
 
   constructor() {
-    super([sharedStyles, appSheet]);
+    super([sharedStyles, tokensPreviewSheet, appSheet]);
   }
 
   protected renderShell(): void {
@@ -146,7 +156,7 @@ export class OtrApp extends OtrElement {
             >${iconGitHub}</a
           >
           <button type="button" class="icon-btn foot-icon-btn" id="btn-help-side" aria-label="Shortcuts and tips (?)" title="Shortcuts and tips (?)">${iconHelp}</button>
-          <button type="button" class="theme-btn" id="btn-theme-side" aria-label="Theme: Auto" title="Switch theme (Auto / Light / Dark)"></button>
+          <button type="button" class="theme-btn" id="btn-theme-side" aria-label="Theme: Auto" title="Choose theme"></button>
         </div>
       </aside>
 
@@ -181,7 +191,7 @@ export class OtrApp extends OtrElement {
             >
             <button type="button" class="icon-btn" id="btn-help-top" aria-label="Shortcuts and tips (?)" title="Shortcuts and tips (?)">${iconHelp}</button>
             <a class="icon-btn" id="topbar-settings" href="/settings" data-route="/settings" data-section="settings" aria-label="Settings" title="Settings">${iconSettings}</a>
-            <button type="button" class="theme-btn" id="btn-theme-top" aria-label="Theme: Auto" title="Switch theme (Auto / Light / Dark)"></button>
+            <button type="button" class="theme-btn" id="btn-theme-top" aria-label="Theme: Auto" title="Choose theme"></button>
           </div>
         </div>
 
@@ -245,6 +255,26 @@ export class OtrApp extends OtrElement {
           <a class="btn sm" href="/help" data-route="/help" id="help-guide-link">${iconBook} Open Guide</a>
         </div>
       </dialog>
+      <dialog class="otr-dialog theme-dialog" id="theme-dialog" aria-labelledby="theme-title">
+        <div class="dialog-head">
+          <h2 id="theme-title">${iconPalette} Themes</h2>
+          <button type="button" class="icon-btn" id="btn-theme-close" aria-label="Close theme picker">${iconClose}</button>
+        </div>
+        <div class="dialog-body theme-dialog-body">
+          ${this.renderThemeGroup(
+            'Standard',
+            THEME_OPTIONS.filter((t) => t.group === 'default'),
+          )}
+          ${this.renderThemeGroup(
+            'Fun Themes',
+            THEME_OPTIONS.filter((t) => t.group === 'fun'),
+          )}
+        </div>
+        <div class="dialog-foot">
+          <button type="button" class="btn sm" id="btn-theme-random">${iconSparkles} Surprise me</button>
+          <button type="button" class="btn sm primary" id="btn-theme-done">Done</button>
+        </div>
+      </dialog>
       <otr-player-dock></otr-player-dock>
     `);
 
@@ -260,18 +290,83 @@ export class OtrApp extends OtrElement {
     this.helpTopBtn = this.$<HTMLButtonElement>('#btn-help-top');
     this.helpSideBtn = this.$<HTMLButtonElement>('#btn-help-side');
     this.helpDialog = this.$<HTMLDialogElement>('#help-dialog');
+    this.themeDialog = this.$<HTMLDialogElement>('#theme-dialog');
+    this.themeCardBtns = this.$all<HTMLButtonElement>('[data-theme-choice]');
     this.sectionLinks = this.$all<HTMLAnchorElement>('[data-section]');
     this.setMobileMenuOpen(false);
   }
 
+  private renderThemeGroup(heading: string, options: readonly ThemeOption[]): TemplateResult {
+    const schemeBadge = (scheme: ThemeOption['scheme']) =>
+      scheme === 'auto' ? 'OS' : scheme === 'light' ? 'Light' : 'Dark';
+
+    return html`
+      <section class="theme-group">
+        <h3>${heading}</h3>
+        <div class="theme-grid">
+          ${options.map(
+            (opt) => html`
+              <button
+                type="button"
+                class="theme-card"
+                data-theme-choice=${opt.id}
+                aria-pressed="false"
+              >
+                <div class="theme-preview" data-theme-preview=${opt.id} aria-hidden="true">
+                  <div class="theme-preview-surface">
+                    <div class="theme-preview-row">
+                      <span class="theme-preview-sample">Aa</span>
+                      <span class="theme-preview-lines">
+                        <span class="theme-preview-bar"></span>
+                        <span class="theme-preview-line"></span>
+                      </span>
+                    </div>
+                    <span class="theme-preview-pills">
+                      <span class="theme-preview-pill accent"></span>
+                      <span class="theme-preview-pill band"></span>
+                    </span>
+                  </div>
+                </div>
+                <div class="theme-card-head">
+                  <span class="theme-card-name">${opt.label}</span>
+                  <span class="theme-card-meta">
+                    <span class="theme-scheme-tag">${schemeBadge(opt.scheme)}</span>
+                    <span class="theme-check" aria-hidden="true">${iconCheck}</span>
+                  </span>
+                </div>
+                <span class="theme-card-tagline">${opt.tagline}</span>
+              </button>
+            `,
+          )}
+        </div>
+      </section>
+    `;
+  }
+
   protected bindEvents(): void {
-    const onThemeClick = () => {
-      const next = nextThemePreference(this.themePref, systemPrefersLight());
+    const openTheme = () => this.openThemeDialog();
+    this.themeTopBtn.addEventListener('click', openTheme);
+    this.themeSideBtn.addEventListener('click', openTheme);
+    this.$('#btn-theme-close').addEventListener('click', () => this.themeDialog.close());
+    this.$('#btn-theme-done').addEventListener('click', () => this.themeDialog.close());
+    this.themeDialog.addEventListener('click', (e) => {
+      if (e.target === this.themeDialog) this.themeDialog.close();
+    });
+    this.themeDialog.addEventListener('close', () => {
+      if (!this.helpDialog.open) playerController.setGlobalKeysSuspended(false);
+    });
+    for (const btn of this.themeCardBtns) {
+      btn.addEventListener('click', () => {
+        const choice = normalizeThemePreference(btn.dataset.themeChoice);
+        this.themePref = setThemePreference(choice);
+        this.renderThemeButtons();
+      });
+    }
+    this.$('#btn-theme-random').addEventListener('click', () => {
+      const next = pickRandomFunTheme(this.themePref);
       this.themePref = setThemePreference(next);
       this.renderThemeButtons();
-    };
-    this.themeTopBtn.addEventListener('click', onThemeClick);
-    this.themeSideBtn.addEventListener('click', onThemeClick);
+    });
 
     const openHelp = () => this.openHelpDialog();
     this.helpTopBtn.addEventListener('click', openHelp);
@@ -282,7 +377,9 @@ export class OtrApp extends OtrElement {
     });
     this.$('#help-guide-link').addEventListener('click', () => this.helpDialog.close());
     // Suspend global player shortcuts (Space / arrows) while the modal is open.
-    this.helpDialog.addEventListener('close', () => playerController.setGlobalKeysSuspended(false));
+    this.helpDialog.addEventListener('close', () => {
+      if (!this.themeDialog.open) playerController.setGlobalKeysSuspended(false);
+    });
 
     this.sidebarCollapseBtn.addEventListener('click', () => {
       this.sidebarCollapsed = !this.sidebarCollapsed;
@@ -408,9 +505,19 @@ export class OtrApp extends OtrElement {
 
   private openHelpDialog(): void {
     if (this.helpDialog.open) return;
+    if (this.themeDialog.open) this.themeDialog.close();
     this.setMobileMenuOpen(false);
     playerController.setGlobalKeysSuspended(true);
     this.helpDialog.showModal();
+  }
+
+  private openThemeDialog(): void {
+    if (this.themeDialog.open) return;
+    if (this.helpDialog.open) this.helpDialog.close();
+    this.setMobileMenuOpen(false);
+    playerController.setGlobalKeysSuspended(true);
+    this.renderThemeButtons();
+    this.themeDialog.showModal();
   }
 
   private syncSidebarState(): void {
@@ -440,12 +547,27 @@ export class OtrApp extends OtrElement {
 
   private renderThemeButtons(): void {
     const label = themeLabel(this.themePref);
+    const fun = isFunTheme(this.themePref);
     const icon =
-      this.themePref === 'light' ? iconSun : this.themePref === 'dark' ? iconMoon : iconMonitor;
+      this.themePref === 'light'
+        ? iconSun
+        : this.themePref === 'dark'
+          ? iconMoon
+          : fun
+            ? iconPalette
+            : iconMonitor;
     for (const btn of [this.themeTopBtn, this.themeSideBtn]) {
-      this.renderLit(html`${icon}<span>${label}</span>`, btn);
-      btn.setAttribute('aria-label', `Theme: ${label}. Click to switch.`);
-      btn.title = `Theme: ${label} (click to cycle Auto / Light / Dark)`;
+      this.renderLit(
+        html`${icon}<span>${label}</span>${fun ? html`<i class="theme-active-dot" aria-hidden="true"></i>` : null}`,
+        btn,
+      );
+      btn.setAttribute('aria-label', `Theme: ${label}. Click to choose theme.`);
+      btn.title = `Theme: ${label} (click to choose theme)`;
+    }
+    for (const card of this.themeCardBtns) {
+      const active = card.dataset.themeChoice === this.themePref;
+      card.classList.toggle('active', active);
+      card.setAttribute('aria-pressed', String(active));
     }
   }
 
