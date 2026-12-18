@@ -5,6 +5,7 @@ import {
   type EmbeddingStatus,
   fetchEmbeddingStatus,
   fetchSearch,
+  fetchSpeakerDetail,
   fetchSpeakers,
   fetchStatus,
   type SearchHit,
@@ -167,11 +168,7 @@ export class OtrSearch extends OtrElement {
     });
 
     this.speakerSelect.addEventListener('change', () => {
-      if (this.qInput.value.trim() || this.speakerSelect.value) {
-        void this.runSearch(false);
-      } else {
-        void this.runSearch(false);
-      }
+      void this.runSearch(false);
     });
 
     const onDateManual = () => this.syncPresetHighlight();
@@ -189,7 +186,7 @@ export class OtrSearch extends OtrElement {
         this.fromInput.value = from;
         this.toInput.value = to;
         this.syncPresetHighlight();
-        if (this.qInput.value.trim()) {
+        if (this.qInput.value.trim() || this.speakerSelect.value) {
           void this.runSearch(false);
         }
         return;
@@ -276,9 +273,56 @@ export class OtrSearch extends OtrElement {
     const pendingSpeaker = this.speakerSelect.dataset.pending || '';
     this.stationSelect.value = pendingStation;
     this.populateShowOptions(pendingShow);
-    this.speakerSelect.value = pendingSpeaker;
     this.syncPresetHighlight();
+    void this.applyPendingSpeakerAndSearch(pendingSpeaker);
+  }
+
+  private async applyPendingSpeakerAndSearch(pendingSpeaker: string): Promise<void> {
+    const signal = this.nextRequestSignal('speaker-route');
+    await this.ensureSpeakerOption(pendingSpeaker, signal);
+    if (signal.aborted) return;
     void this.runSearch(false);
+  }
+
+  private renderSpeakerOptions(selectedSpeaker: string): void {
+    const hasSelected = !selectedSpeaker || this.speakers.some((sp) => sp.id === selectedSpeaker);
+    this.renderLit(
+      html`
+        <option value="">All speakers</option>
+        ${
+          !hasSelected
+            ? html`<option value=${selectedSpeaker} .selected=${live(true)}>${this.speakerNames.get(selectedSpeaker) || selectedSpeaker}</option>`
+            : null
+        }
+        ${this.speakers.map(
+          (sp) =>
+            html`<option value=${sp.id} .selected=${live(sp.id === selectedSpeaker)}>${sp.label}</option>`,
+        )}
+      `,
+      this.speakerSelect,
+    );
+    this.speakerSelect.value = selectedSpeaker;
+  }
+
+  private async ensureSpeakerOption(speakerId: string, signal?: AbortSignal): Promise<void> {
+    if (!speakerId) {
+      this.renderSpeakerOptions('');
+      return;
+    }
+    if (!this.speakers.some((sp) => sp.id === speakerId)) {
+      try {
+        const detail = await fetchSpeakerDetail(speakerId, signal);
+        if (signal?.aborted) return;
+        if (detail?.speaker && !this.speakers.some((sp) => sp.id === detail.speaker.id)) {
+          this.speakers = [detail.speaker, ...this.speakers];
+          this.speakerNames.set(detail.speaker.id, detail.speaker.label);
+        }
+      } catch (err) {
+        if (signal?.aborted || isAbortError(err)) return;
+        // Fallback option below preserves the URL speaker filter even if detail lookup fails.
+      }
+    }
+    this.renderSpeakerOptions(speakerId);
   }
 
   private loadURLParams(): void {
@@ -339,28 +383,21 @@ export class OtrSearch extends OtrElement {
       // Semantic search is optional; keep keyword mode silently.
     }
 
+    const pendingSpeaker = this.speakerSelect.dataset.pending || '';
     try {
       const spkRes = await fetchSpeakers({ limit: 200, sort: 'name' }, signal);
       if (!signal.aborted) {
         this.speakers = spkRes.speakers || [];
         this.speakerNames.clear();
         for (const sp of this.speakers) this.speakerNames.set(sp.id, sp.label);
-        const pendingSpeaker = this.speakerSelect.dataset.pending || '';
-        this.renderLit(
-          html`
-            <option value="">All speakers</option>
-            ${this.speakers.map(
-              (sp) =>
-                html`<option value=${sp.id} .selected=${live(sp.id === pendingSpeaker)}>${sp.label}</option>`,
-            )}
-          `,
-          this.speakerSelect,
-        );
-        this.speakerSelect.value = pendingSpeaker;
       }
     } catch {
       // Speakers index is optional.
     }
+    if (!signal.aborted) {
+      await this.ensureSpeakerOption(pendingSpeaker, signal);
+    }
+    if (signal.aborted) return;
 
     if (this.qInput.value.trim() || this.speakerSelect.value) {
       void this.runSearch(false);
@@ -533,7 +570,7 @@ export class OtrSearch extends OtrElement {
   }
 
   private renderTimelineStrip(): void {
-    if (!this.lastQuery || this.timelineBuckets.length === 0) {
+    if ((!this.lastQuery && !this.lastSpeaker) || this.timelineBuckets.length === 0) {
       this.timelineEl.classList.add('hidden');
       this.renderLit(html``, this.timelineEl);
       return;

@@ -328,7 +328,13 @@ func (m *MemStore) SearchSemanticWindows(_ context.Context, filter SemanticSearc
 		}
 		cp := w
 		cp.Embedding = nil
-		out = append(out, SemanticHit{TranscriptWindow: cp, Similarity: sim})
+		spkID, spkName := m.dominantWindowSpeakerLocked(w, filter.SpeakerID)
+		out = append(out, SemanticHit{
+			TranscriptWindow: cp,
+			Similarity:       sim,
+			SpeakerID:        spkID,
+			SpeakerName:      spkName,
+		})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Similarity != out[j].Similarity {
@@ -407,7 +413,13 @@ func (m *MemStore) FindRelatedWindows(_ context.Context, filter RelatedFilter) (
 		}
 		cp := w
 		cp.Embedding = nil
-		out = append(out, SemanticHit{TranscriptWindow: cp, Similarity: sim})
+		spkID, spkName := m.dominantWindowSpeakerLocked(w, "")
+		out = append(out, SemanticHit{
+			TranscriptWindow: cp,
+			Similarity:       sim,
+			SpeakerID:        spkID,
+			SpeakerName:      spkName,
+		})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Similarity != out[j].Similarity {
@@ -463,19 +475,64 @@ func (m *MemStore) ListEmbeddedWindows(_ context.Context, model string, fromUTC,
 	return out, nil
 }
 
+func segmentInWindow(w TranscriptWindow, s TranscriptSegment) bool {
+	if s.ChunkID != w.ChunkID {
+		return false
+	}
+	if w.FirstSegmentID > 0 && w.LastSegmentID >= w.FirstSegmentID {
+		return s.ID >= w.FirstSegmentID && s.ID <= w.LastSegmentID
+	}
+	return s.StartedAtUTC.Before(w.EndedAtUTC) && s.EndedAtUTC.After(w.StartedAtUTC)
+}
+
 func (m *MemStore) windowHasSpeakerLocked(w TranscriptWindow, speakerID string) bool {
 	for _, s := range m.segments {
-		if s.ChunkID != w.ChunkID || s.SpeakerID != speakerID {
+		if s.SpeakerID != speakerID {
 			continue
 		}
-		if w.FirstSegmentID > 0 && w.LastSegmentID >= w.FirstSegmentID {
-			if s.ID >= w.FirstSegmentID && s.ID <= w.LastSegmentID {
-				return true
-			}
-		}
-		if s.StartedAtUTC.Before(w.EndedAtUTC) && s.EndedAtUTC.After(w.StartedAtUTC) {
+		if segmentInWindow(w, s) {
 			return true
 		}
 	}
 	return false
+}
+
+func (m *MemStore) dominantWindowSpeakerLocked(w TranscriptWindow, filterSpeakerID string) (string, string) {
+	durBySpeaker := make(map[string]float64)
+	cntBySpeaker := make(map[string]int)
+	for _, s := range m.segments {
+		if s.SpeakerID == "" {
+			continue
+		}
+		if filterSpeakerID != "" && s.SpeakerID != filterSpeakerID {
+			continue
+		}
+		if !segmentInWindow(w, s) {
+			continue
+		}
+		dur := s.EndedAtUTC.Sub(s.StartedAtUTC).Seconds()
+		if dur < 0 {
+			dur = 0
+		}
+		durBySpeaker[s.SpeakerID] += dur
+		cntBySpeaker[s.SpeakerID]++
+	}
+	bestID := ""
+	bestDur := -1.0
+	bestCnt := -1
+	for spkID, dur := range durBySpeaker {
+		cnt := cntBySpeaker[spkID]
+		if bestID == "" || dur > bestDur || (dur == bestDur && (cnt > bestCnt || (cnt == bestCnt && spkID < bestID))) {
+			bestID = spkID
+			bestDur = dur
+			bestCnt = cnt
+		}
+	}
+	if bestID == "" {
+		return "", ""
+	}
+	if rec, ok := m.speakers[bestID]; ok {
+		return bestID, FormatSpeakerLabel(rec.speaker.DisplayName, rec.speaker.SeqNum)
+	}
+	return bestID, ""
 }

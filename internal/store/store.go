@@ -431,10 +431,13 @@ type SemanticSearchFilter struct {
 	MinSimilarity float64
 }
 
-// SemanticHit pairs a matched TranscriptWindow with its cosine similarity score (0..1).
+// SemanticHit pairs a matched TranscriptWindow with its cosine similarity score (0..1)
+// and optional dominant/filtered speaker attribution.
 type SemanticHit struct {
 	TranscriptWindow
-	Similarity float64 `json:"similarity"`
+	Similarity  float64 `json:"similarity"`
+	SpeakerID   string  `json:"speaker_id,omitempty"`
+	SpeakerName string  `json:"speaker_name,omitempty"`
 }
 
 // RelatedFilter scopes cross-station / cross-time related coverage lookups for a playback timestamp.

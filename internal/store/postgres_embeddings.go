@@ -433,10 +433,12 @@ func (p *PostgresStore) SearchSemanticWindows(ctx context.Context, filter Semant
 			WHERE s.chunk_id = transcript_windows.chunk_id
 			  AND s.speaker_id = $%d
 			  AND (
-			      (transcript_windows.first_segment_id > 0
-			       AND transcript_windows.last_segment_id >= transcript_windows.first_segment_id
-			       AND s.id BETWEEN transcript_windows.first_segment_id AND transcript_windows.last_segment_id)
-			      OR (s.started_at_utc < transcript_windows.ended_at_utc AND s.ended_at_utc > transcript_windows.started_at_utc)
+			      CASE
+			          WHEN transcript_windows.first_segment_id > 0
+			           AND transcript_windows.last_segment_id >= transcript_windows.first_segment_id
+			          THEN s.id BETWEEN transcript_windows.first_segment_id AND transcript_windows.last_segment_id
+			          ELSE s.started_at_utc < transcript_windows.ended_at_utc AND s.ended_at_utc > transcript_windows.started_at_utc
+			      END
 			  )
 		)`, nextArg))
 		args = append(args, filter.SpeakerID)
@@ -455,19 +457,79 @@ func (p *PostgresStore) SearchSemanticWindows(ctx context.Context, filter Semant
 
 	args = append(args, limit)
 	limitArg := nextArg
+	nextArg++
+
+	args = append(args, filter.SpeakerID)
+	speakerAttrArg := nextArg
 
 	query := fmt.Sprintf(`
-		SELECT id, chunk_id, station_id, show_id, show_name,
-		       started_at_utc, ended_at_utc, first_segment_id, last_segment_id,
-		       text, embedding_model, embedding_dim,
-		       GREATEST(0.0, 1.0 - (%s)) AS similarity
-		FROM transcript_windows
-		WHERE %s
-		ORDER BY %s ASC
-		LIMIT $%d
-	`, distExpr, strings.Join(conds, " AND "), distExpr, limitArg)
+		WITH matched AS (
+			SELECT id, chunk_id, station_id, show_id, show_name,
+			       started_at_utc, ended_at_utc, first_segment_id, last_segment_id,
+			       text, embedding_model, embedding_dim,
+			       GREATEST(0.0, 1.0 - (%s)) AS similarity
+			FROM transcript_windows
+			WHERE %s
+			ORDER BY %s ASC
+			LIMIT $%d
+		)
+		SELECT m.id, m.chunk_id, m.station_id, m.show_id, m.show_name,
+		       m.started_at_utc, m.ended_at_utc, m.first_segment_id, m.last_segment_id,
+		       m.text, m.embedding_model, m.embedding_dim, m.similarity,
+		       COALESCE(sp.speaker_id, ''),
+		       COALESCE(sp.speaker_name, '')
+		FROM matched m
+		LEFT JOIN LATERAL (
+			SELECT s.speaker_id,
+			       COALESCE(
+			           NULLIF(k.display_name, ''),
+			           CASE WHEN k.seq_num > 0 THEN 'Speaker #' || k.seq_num::text ELSE '' END,
+			           ''
+			       ) AS speaker_name
+			FROM transcript_segments s
+			LEFT JOIN speakers k ON k.id = s.speaker_id
+			WHERE s.chunk_id = m.chunk_id
+			  AND s.speaker_id <> ''
+			  AND ($%d = '' OR s.speaker_id = $%d)
+			  AND (
+			      CASE
+			          WHEN m.first_segment_id > 0 AND m.last_segment_id >= m.first_segment_id
+			          THEN s.id BETWEEN m.first_segment_id AND m.last_segment_id
+			          ELSE s.started_at_utc < m.ended_at_utc AND s.ended_at_utc > m.started_at_utc
+			      END
+			  )
+			GROUP BY s.speaker_id, k.display_name, k.seq_num
+			ORDER BY SUM(GREATEST(0, EXTRACT(EPOCH FROM (s.ended_at_utc - s.started_at_utc)))) DESC, COUNT(*) DESC
+			LIMIT 1
+		) sp ON TRUE
+		ORDER BY m.similarity DESC, m.started_at_utc DESC
+	`, distExpr, strings.Join(conds, " AND "), distExpr, limitArg, speakerAttrArg, speakerAttrArg)
 
-	rows, err := p.pool.Query(ctx, query, args...)
+	hasSelectiveFilter := filter.SpeakerID != "" || filter.StationID != "" || filter.ShowID != "" || filter.FromUTC != nil || filter.ToUTC != nil
+	var (
+		rows pgx.Rows
+		err  error
+	)
+	if hasSelectiveFilter {
+		tx, txErr := p.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+		if txErr != nil {
+			return nil, txErr
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+
+		// Enable pgvector >=0.8 HNSW iterative scan so selective post-filters (such as
+		// speaker_id) keep scanning instead of exhausting ef_search and returning 0 rows.
+		_, _ = tx.Exec(ctx, "SAVEPOINT sp_hnsw_iter")
+		if _, iterErr := tx.Exec(ctx, "SET LOCAL hnsw.iterative_scan = relaxed_order"); iterErr != nil {
+			_, _ = tx.Exec(ctx, "ROLLBACK TO SAVEPOINT sp_hnsw_iter")
+		} else {
+			_, _ = tx.Exec(ctx, "RELEASE SAVEPOINT sp_hnsw_iter")
+		}
+
+		rows, err = tx.Query(ctx, query, args...)
+	} else {
+		rows, err = p.pool.Query(ctx, query, args...)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -480,6 +542,7 @@ func (p *PostgresStore) SearchSemanticWindows(ctx context.Context, filter Semant
 			&h.ID, &h.ChunkID, &h.StationID, &h.ShowID, &h.ShowName,
 			&h.StartedAtUTC, &h.EndedAtUTC, &h.FirstSegmentID, &h.LastSegmentID,
 			&h.Text, &h.EmbeddingModel, &h.EmbeddingDim, &h.Similarity,
+			&h.SpeakerID, &h.SpeakerName,
 		); err != nil {
 			return nil, err
 		}

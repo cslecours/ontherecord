@@ -423,32 +423,60 @@ func truncatePreviewText(parts []string, maxChars int) string {
 	return strings.TrimRight(string(cut), " ,;:-") + "…"
 }
 
+// EntityLinkDisabled is the sentinel value stored in speakers.linked_entity_norm
+// to explicitly opt a speaker out of automatic mention matching.
+const EntityLinkDisabled = "-"
+
+// IsEntityLinkDisabled reports whether a speaker's linked_entity_norm explicitly disables mention linking.
+func IsEntityLinkDisabled(raw string) bool {
+	s := strings.NewReplacer("–", "-", "—", "-").Replace(strings.TrimSpace(raw))
+	return s == EntityLinkDisabled
+}
+
 // NormalizeEntityLink canonicalizes a speaker display name or explicit entity link
 // to match transcript_entities.entity_norm (accent-folded, lowercased, single-spaced).
+// A lone "-" is preserved as EntityLinkDisabled so operators can explicitly disable auto-matching.
 func NormalizeEntityLink(raw string) string {
 	s := strings.NewReplacer("’", "'", "‘", "'", "–", "-", "—", "-").Replace(strings.TrimSpace(raw))
 	if s == "" {
 		return ""
+	}
+	if s == EntityLinkDisabled {
+		return EntityLinkDisabled
 	}
 	return strings.Join(strings.Fields(foldAccentsLower(s)), " ")
 }
 
 // ResolveSpeakerEntityNorms returns the ordered canonical entity_norm keys associated
 // with a speaker (explicit linked_entity_norm if set, otherwise normalized display_name,
-// plus canonical alias targets when the speaker name matches a configured alias).
+// plus bidirectional alias canonicals & variants when the speaker matches a configured alias).
+// Returns nil when linked_entity_norm is set to EntityLinkDisabled.
 func ResolveSpeakerEntityNorms(sp Speaker, aliases []SearchAlias) []string {
+	if IsEntityLinkDisabled(sp.LinkedEntityNorm) {
+		return nil
+	}
 	primary := NormalizeEntityLink(sp.LinkedEntityNorm)
 	if primary == "" {
 		primary = NormalizeEntityLink(sp.DisplayName)
 	}
-	if primary == "" {
+	if primary == "" || primary == EntityLinkDisabled {
 		return nil
 	}
 	out := []string{primary}
 	seen := map[string]struct{}{primary: {}}
+	addNorm := func(n string) {
+		if n == "" || n == EntityLinkDisabled {
+			return
+		}
+		if _, ok := seen[n]; ok {
+			return
+		}
+		seen[n] = struct{}{}
+		out = append(out, n)
+	}
 	for _, a := range aliases {
 		canon := NormalizeEntityLink(a.Canonical)
-		if canon == "" {
+		if canon == "" || canon == EntityLinkDisabled {
 			continue
 		}
 		matched := canon == primary
@@ -461,9 +489,9 @@ func ResolveSpeakerEntityNorms(sp Speaker, aliases []SearchAlias) []string {
 			}
 		}
 		if matched {
-			if _, ok := seen[canon]; !ok {
-				seen[canon] = struct{}{}
-				out = append(out, canon)
+			addNorm(canon)
+			for _, al := range a.Aliases {
+				addNorm(NormalizeEntityLink(al))
 			}
 		}
 	}
@@ -471,8 +499,8 @@ func ResolveSpeakerEntityNorms(sp Speaker, aliases []SearchAlias) []string {
 }
 
 func speakerOutranksForEntity(cand, existing Speaker) bool {
-	cExplicit := NormalizeEntityLink(cand.LinkedEntityNorm) != ""
-	eExplicit := NormalizeEntityLink(existing.LinkedEntityNorm) != ""
+	cExplicit := NormalizeEntityLink(cand.LinkedEntityNorm) != "" && !IsEntityLinkDisabled(cand.LinkedEntityNorm)
+	eExplicit := NormalizeEntityLink(existing.LinkedEntityNorm) != "" && !IsEntityLinkDisabled(existing.LinkedEntityNorm)
 	if cExplicit != eExplicit {
 		return cExplicit
 	}

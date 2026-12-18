@@ -647,6 +647,9 @@ func (m *MemStore) GetSpeaker(_ context.Context, id string) (SpeakerDetail, erro
 		}
 		var matched []TranscriptEntity
 		for _, e := range m.entities {
+			if e.EntityType != "PERSON" {
+				continue
+			}
 			if _, ok := normSet[e.EntityNorm]; !ok {
 				continue
 			}

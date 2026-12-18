@@ -725,6 +725,7 @@ func (p *PostgresStore) GetSpeaker(ctx context.Context, id string) (SpeakerDetai
 			       COALESCE((ARRAY_AGG(entity_text ORDER BY started_at_utc DESC, id DESC))[1], '')
 			FROM transcript_entities
 			WHERE entity_norm = ANY($1::text[])
+			  AND entity_type = 'PERSON'
 		`, entityNorms).Scan(&ms.TotalMentions, &ms.Mentions30d, &latestText); err == nil {
 			if latestText != "" {
 				ms.EntityText = latestText
@@ -736,6 +737,7 @@ func (p *PostgresStore) GetSpeaker(ctx context.Context, id string) (SpeakerDetai
 				       started_at_utc, ended_at_utc, entity_text, entity_norm, entity_type, source, snippet
 				FROM transcript_entities
 				WHERE entity_norm = ANY($1::text[])
+				  AND entity_type = 'PERSON'
 				ORDER BY started_at_utc DESC, id DESC
 				LIMIT 12
 			`, entityNorms)

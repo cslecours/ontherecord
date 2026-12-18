@@ -561,7 +561,7 @@ func TestUnifiedPeopleGraphAndSemanticSpeakerFilter(t *testing.T) {
 		t.Fatalf("expected 2 chunks embedded, got %d", n)
 	}
 
-	// Semantic search for "transit" filtered to spkB should ONLY return pg-c2 (not pg-c1 where spkA also spoke in the window? Wait: spkB is in pg-c1 window too because c1 segs are 0..25s! So filter by spkA should ONLY return pg-c1, NOT pg-c2!).
+	// Semantic search for "transit" filtered to spkA should return only pg-c1 with speaker attribution.
 	rec = doJSON(t, srv, "GET", "/api/search?q=transit&mode=semantic&speaker="+spkA, nil, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("semantic speaker search: %d %s", rec.Code, rec.Body.String())
@@ -570,6 +570,25 @@ func TestUnifiedPeopleGraphAndSemanticSpeakerFilter(t *testing.T) {
 	_ = json.NewDecoder(rec.Body).Decode(&semResp)
 	if len(semResp.Hits) != 1 || semResp.Hits[0].ChunkID != "pg-c1" {
 		t.Fatalf("expected only pg-c1 for semantic search filtered to spkA, got %+v", semResp.Hits)
+	}
+	if semResp.Hits[0].SpeakerID != spkA || semResp.Hits[0].SpeakerName != "Éric Girard" {
+		t.Fatalf("expected semantic hit attributed to spkA/Éric Girard, got id=%q name=%q", semResp.Hits[0].SpeakerID, semResp.Hits[0].SpeakerName)
+	}
+
+	// Unfiltered semantic search should also attach dominant speaker attribution.
+	rec = doJSON(t, srv, "GET", "/api/search?q=transit&mode=semantic", nil, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unfiltered semantic search: %d %s", rec.Code, rec.Body.String())
+	}
+	var semAllResp searchResponse
+	_ = json.NewDecoder(rec.Body).Decode(&semAllResp)
+	if len(semAllResp.Hits) == 0 {
+		t.Fatalf("expected unfiltered semantic hits, got none")
+	}
+	for _, h := range semAllResp.Hits {
+		if h.SpeakerID == "" || h.SpeakerName == "" {
+			t.Fatalf("expected dominant speaker attribution on semantic hit %+v", h)
+		}
 	}
 
 	// Hybrid search for "transit" filtered to spkA should also only return pg-c1.
@@ -581,5 +600,115 @@ func TestUnifiedPeopleGraphAndSemanticSpeakerFilter(t *testing.T) {
 	_ = json.NewDecoder(rec.Body).Decode(&hybResp)
 	if len(hybResp.Hits) != 1 || hybResp.Hits[0].ChunkID != "pg-c1" {
 		t.Fatalf("expected only pg-c1 for hybrid search filtered to spkA, got %+v", hybResp.Hits)
+	}
+
+	// Bidirectional alias matching + PERSON-only consistency:
+	// Configure an alias rule mapping "E. Girard" <-> "Éric Girard", insert a historical
+	// PERSON mention under the alias norm and an ORG mention sharing the canonical norm.
+	if err := st.ReplaceSearchAliases(ctx, []store.SearchAlias{
+		{Canonical: "Éric Girard", EntityType: "PERSON", Aliases: []string{"E. Girard"}},
+	}); err != nil {
+		t.Fatalf("seed aliases: %v", err)
+	}
+	if err := st.ReplaceChunkEntities(ctx, "pg-c2", []store.TranscriptEntity{
+		{
+			ChunkID:      "pg-c2",
+			SegmentID:    segs1[0].ID,
+			StationID:    "radio-1",
+			ShowID:       "noon",
+			ShowName:     "Noon Update",
+			StartedAtUTC: t0.Add(4 * time.Hour),
+			EndedAtUTC:   t0.Add(4*time.Hour + 10*time.Second),
+			EntityText:   "E. Girard",
+			EntityNorm:   "e. girard",
+			EntityType:   "PERSON",
+			Source:       "heuristic",
+			Snippet:      "E. Girard spoke about transit.",
+		},
+		{
+			ChunkID:      "pg-c2",
+			SegmentID:    segs1[0].ID,
+			StationID:    "radio-1",
+			ShowID:       "noon",
+			ShowName:     "Noon Update",
+			StartedAtUTC: t0.Add(4*time.Hour + 2*time.Second),
+			EndedAtUTC:   t0.Add(4*time.Hour + 12*time.Second),
+			EntityText:   "Éric Girard",
+			EntityNorm:   "eric girard",
+			EntityType:   "ORG",
+			Source:       "heuristic",
+			Snippet:      "ORG collision should be ignored for speaker profile.",
+		},
+	}); err != nil {
+		t.Fatalf("replace pg-c2 entities: %v", err)
+	}
+
+	// Speaker A ("Éric Girard") should match both pg-c1 ("eric girard" PERSON) and pg-c2 ("e. girard" PERSON),
+	// while excluding the ORG entity with norm "eric girard".
+	rec = doJSON(t, srv, "GET", "/api/speakers/"+spkA, nil, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get spkA with alias: %d %s", rec.Code, rec.Body.String())
+	}
+	var aliasDetail store.SpeakerDetail
+	_ = json.NewDecoder(rec.Body).Decode(&aliasDetail)
+	if aliasDetail.Mentions == nil || aliasDetail.Mentions.TotalMentions != 2 {
+		t.Fatalf("expected 2 PERSON mentions (canonical + alias, excluding ORG), got %+v", aliasDetail.Mentions)
+	}
+	for _, occ := range aliasDetail.Mentions.RecentMentions {
+		if occ.EntityType != "PERSON" {
+			t.Fatalf("expected only PERSON mentions in speaker detail, got %+v", occ)
+		}
+	}
+
+	// Explicit unlink (linked_entity_norm: "-") must opt spkA out of auto-matching on both
+	// /api/speakers/{id} and /api/mentions, while clearing spkB's explicit link too.
+	_ = doJSON(t, srv, "PUT", "/api/speakers/"+spkB, map[string]any{
+		"display_name":       "Minister Guest",
+		"linked_entity_norm": "",
+	}, "")
+	rec = doJSON(t, srv, "PUT", "/api/speakers/"+spkA, map[string]any{
+		"display_name":       "Éric Girard",
+		"notes":              "Finance minister",
+		"linked_entity_norm": store.EntityLinkDisabled,
+	}, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unlink spkA: %d %s", rec.Code, rec.Body.String())
+	}
+	var spkAUnlinked store.Speaker
+	_ = json.NewDecoder(rec.Body).Decode(&spkAUnlinked)
+	if spkAUnlinked.LinkedEntityNorm != store.EntityLinkDisabled {
+		t.Fatalf("expected linked_entity_norm=%q, got %q", store.EntityLinkDisabled, spkAUnlinked.LinkedEntityNorm)
+	}
+
+	rec = doJSON(t, srv, "GET", "/api/speakers/"+spkA, nil, "")
+	var unlinkedDetail store.SpeakerDetail
+	_ = json.NewDecoder(rec.Body).Decode(&unlinkedDetail)
+	if unlinkedDetail.Mentions != nil {
+		t.Fatalf("expected nil mentions when speaker is explicitly unlinked, got %+v", unlinkedDetail.Mentions)
+	}
+
+	rec = doJSON(t, srv, "GET", "/api/mentions?date=2026-12-16&days=1", nil, "")
+	var unlinkedMentions mentionsResponse
+	_ = json.NewDecoder(rec.Body).Decode(&unlinkedMentions)
+	for _, ent := range unlinkedMentions.Entities {
+		if (ent.EntityNorm == "eric girard" || ent.EntityNorm == "e. girard") && ent.LinkedSpeakerID == spkA {
+			t.Fatalf("expected unlinked speaker spkA not linked on mention %+v", ent)
+		}
+	}
+
+	// Resetting linked_entity_norm to "" restores auto-matching.
+	rec = doJSON(t, srv, "PUT", "/api/speakers/"+spkA, map[string]any{
+		"display_name":       "Éric Girard",
+		"notes":              "Finance minister",
+		"linked_entity_norm": "",
+	}, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("re-enable auto link spkA: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, srv, "GET", "/api/speakers/"+spkA, nil, "")
+	var restoredDetail store.SpeakerDetail
+	_ = json.NewDecoder(rec.Body).Decode(&restoredDetail)
+	if restoredDetail.Mentions == nil || restoredDetail.Mentions.TotalMentions != 2 {
+		t.Fatalf("expected 2 mentions after resetting to Auto, got %+v", restoredDetail.Mentions)
 	}
 }

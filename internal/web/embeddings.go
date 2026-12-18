@@ -118,6 +118,8 @@ func semanticHitToSearchHit(sh store.SemanticHit) store.SearchHit {
 			StartedAtUTC: sh.StartedAtUTC,
 			EndedAtUTC:   sh.EndedAtUTC,
 			Text:         sh.Text,
+			SpeakerID:    sh.SpeakerID,
+			SpeakerName:  sh.SpeakerName,
 		},
 		Headline:   sh.Text,
 		Rank:       sh.Similarity,

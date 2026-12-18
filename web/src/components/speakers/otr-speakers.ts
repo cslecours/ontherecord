@@ -58,6 +58,7 @@ import {
 
 const speakersSheet = createSheet(speakersCSS);
 const PAGE_SIZE = 50;
+const ENTITY_LINK_DISABLED = '-';
 
 export class OtrSpeakers extends OtrElement {
   private stations: StationView[] = [];
@@ -81,6 +82,7 @@ export class OtrSpeakers extends OtrElement {
   private sortMode: SortMode = 'recent';
   private page = 1;
   private focusId = '';
+  private pendingScrollFocusId = '';
   private searchTimer: number | null = null;
   private statsPollTimer: number | null = null;
 
@@ -161,9 +163,24 @@ export class OtrSpeakers extends OtrElement {
     this.sortMode = parsed.sort;
     this.page = parsed.page;
     this.focusId = parsed.focusId || '';
+    this.pendingScrollFocusId = this.focusId;
     if (this.focusId) {
       this.expandedIds.add(this.focusId);
     }
+  }
+
+  private clearFocus(): void {
+    this.focusId = '';
+    this.pendingScrollFocusId = '';
+  }
+
+  private scrollFocusedCardIntoView(speakerId: string): void {
+    window.requestAnimationFrame(() => {
+      const card = this.bodyEl.querySelector<HTMLElement>(
+        `[data-speaker-id="${CSS.escape(speakerId)}"]`,
+      );
+      card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
   }
 
   private pushFilterURL(): void {
@@ -243,10 +260,15 @@ export class OtrSpeakers extends OtrElement {
       if (this.focusId) {
         this.expandedIds.add(this.focusId);
         const focusedDetail = await this.ensureSpeakerDetail(this.focusId);
-        if (!signal.aborted && focusedDetail) {
-          const alreadyListed = this.speakers.some((s) => s.id === this.focusId);
-          if (!alreadyListed) {
-            this.speakers = [focusedDetail.speaker, ...this.speakers];
+        if (!signal.aborted) {
+          if (focusedDetail) {
+            const alreadyListed = this.speakers.some((s) => s.id === this.focusId);
+            if (!alreadyListed) {
+              this.speakers = [focusedDetail.speaker, ...this.speakers];
+            }
+          } else {
+            this.clearFocus();
+            this.pushFilterURL();
           }
         }
       }
@@ -275,6 +297,11 @@ export class OtrSpeakers extends OtrElement {
       if (!signal.aborted) {
         this.loading = false;
         this.renderSpeakers();
+        if (this.pendingScrollFocusId) {
+          const targetId = this.pendingScrollFocusId;
+          this.pendingScrollFocusId = '';
+          this.scrollFocusedCardIntoView(targetId);
+        }
       }
     }
   }
@@ -572,9 +599,12 @@ export class OtrSpeakers extends OtrElement {
       );
       this.detailCache.delete(sp.id);
       await this.ensureSpeakerDetail(sp.id);
-      this.infoMsg = updated.linked_entity_norm
-        ? `Linked ${sp.label} to mentions of “${updated.linked_entity_norm}”.`
-        : `Reset mention link for ${sp.label} to automatic matching.`;
+      this.infoMsg =
+        updated.linked_entity_norm === ENTITY_LINK_DISABLED
+          ? `Disabled mention auto-matching for ${sp.label}.`
+          : updated.linked_entity_norm
+            ? `Linked ${sp.label} to mentions of “${updated.linked_entity_norm}”.`
+            : `Reset mention link for ${sp.label} to automatic matching.`;
     } catch (err) {
       this.errMsg = err instanceof Error ? err.message : 'Failed to update mention link';
     } finally {
@@ -721,6 +751,10 @@ export class OtrSpeakers extends OtrElement {
         this.detailCache.delete(targetId);
         this.selectedIds.delete(sourceId);
         this.expandedIds.delete(sourceId);
+        if (this.focusId === sourceId) {
+          this.clearFocus();
+          this.pushFilterURL();
+        }
         this.closeModal();
         this.infoMsg = `Merged into ${keptLabel}.`;
         await this.loadAll();
@@ -1025,6 +1059,10 @@ export class OtrSpeakers extends OtrElement {
         await mergeSpeaker(source.id, target.id);
         this.detailCache.delete(source.id);
         this.detailCache.delete(target.id);
+        if (this.focusId === source.id) {
+          this.clearFocus();
+          this.pushFilterURL();
+        }
         pairs = pairs.filter(
           (item) => item.speaker_a.id !== source.id && item.speaker_b.id !== source.id,
         );
@@ -1210,6 +1248,10 @@ export class OtrSpeakers extends OtrElement {
           for (const src of sources) {
             await mergeSpeaker(src.id, target.id);
             this.detailCache.delete(src.id);
+            if (this.focusId === src.id) {
+              this.clearFocus();
+              this.pushFilterURL();
+            }
           }
           this.detailCache.delete(target.id);
           this.selectedIds.clear();
@@ -1301,6 +1343,10 @@ export class OtrSpeakers extends OtrElement {
               this.detailCache.delete(id);
               this.selectedIds.delete(id);
               this.expandedIds.delete(id);
+              if (this.focusId === id) {
+                this.clearFocus();
+                this.pushFilterURL();
+              }
             }
             this.infoMsg = `Deleted ${res.deleted} speaker${res.deleted === 1 ? '' : 's'}.`;
           } else {
@@ -1308,6 +1354,10 @@ export class OtrSpeakers extends OtrElement {
             this.detailCache.delete(targets[0].id);
             this.selectedIds.delete(targets[0].id);
             this.expandedIds.delete(targets[0].id);
+            if (this.focusId === targets[0].id) {
+              this.clearFocus();
+              this.pushFilterURL();
+            }
             this.infoMsg = `Deleted ${targets[0].label}.`;
           }
           this.closeModal();
@@ -1569,7 +1619,7 @@ export class OtrSpeakers extends OtrElement {
               </span>
             </div>
             ${
-              mentions?.entity_text
+              mentions?.entity_text || mentions?.entity_norm
                 ? html`
                     <button
                       type="button"
@@ -1577,7 +1627,7 @@ export class OtrSpeakers extends OtrElement {
                       @click=${() =>
                         navigateTo(
                           this,
-                          `/search?q=${encodeURIComponent(mentions.entity_text || sp.display_name)}`,
+                          `/search?q=${encodeURIComponent(mentions.entity_text || mentions.entity_norm || sp.display_name)}`,
                         )}
                     >
                       ${iconSearch} Search mentions
@@ -1591,8 +1641,14 @@ export class OtrSpeakers extends OtrElement {
             <input
               type="text"
               name="linked_entity"
-              placeholder=${sp.display_name ? `Auto-matched to “${sp.display_name}” (override entity…)` : 'Name speaker or enter a mention entity to link…'}
-              .value=${sp.linked_entity_norm || ''}
+              placeholder=${
+                sp.linked_entity_norm === ENTITY_LINK_DISABLED
+                  ? 'Mention auto-matching disabled (enter an entity to link…)'
+                  : sp.display_name
+                    ? `Auto-matched to “${sp.display_name}” (override entity…)`
+                    : 'Name speaker or enter a mention entity to link…'
+              }
+              .value=${sp.linked_entity_norm && sp.linked_entity_norm !== ENTITY_LINK_DISABLED ? sp.linked_entity_norm : ''}
             />
             <button
               type="submit"
@@ -1607,6 +1663,7 @@ export class OtrSpeakers extends OtrElement {
                     <button
                       type="button"
                       class="btn sm"
+                      title="Reset to automatic name/alias mention matching"
                       ?disabled=${this.linkSavingId === sp.id}
                       @click=${() => void this.saveSpeakerEntityLink(sp, '')}
                     >
@@ -1615,11 +1672,31 @@ export class OtrSpeakers extends OtrElement {
                   `
                 : null
             }
+            ${
+              sp.linked_entity_norm !== ENTITY_LINK_DISABLED &&
+              (sp.display_name || sp.linked_entity_norm)
+                ? html`
+                    <button
+                      type="button"
+                      class="btn sm"
+                      title="Disable automatic mention matching for this speaker"
+                      ?disabled=${this.linkSavingId === sp.id}
+                      @click=${() => void this.saveSpeakerEntityLink(sp, ENTITY_LINK_DISABLED)}
+                    >
+                      Unlink
+                    </button>
+                  `
+                : null
+            }
           </form>
 
           ${
             !mentions
-              ? html`<span class="meta">Name this speaker (or set an explicit linked entity above) to see when other broadcasts talk about them.</span>`
+              ? html`<span class="meta">${
+                  sp.linked_entity_norm === ENTITY_LINK_DISABLED
+                    ? 'Auto-matching is disabled for this speaker. Click Auto or enter an entity above to re-enable mentions.'
+                    : 'Name this speaker (or set an explicit linked entity above) to see when other broadcasts talk about them.'
+                }</span>`
               : recentMentions.length === 0
                 ? html`<span class="meta">No on-air mentions recorded for “${mentions.entity_text || mentions.entity_norm}” yet.</span>`
                 : html`
@@ -1678,6 +1755,7 @@ export class OtrSpeakers extends OtrElement {
 
     const updateFilter = (fn: () => void) => {
       fn();
+      this.clearFocus();
       this.page = 1;
       this.pushFilterURL();
       void this.loadAll();
@@ -1688,6 +1766,7 @@ export class OtrSpeakers extends OtrElement {
       if (this.searchTimer != null) window.clearTimeout(this.searchTimer);
       this.searchTimer = window.setTimeout(() => {
         this.searchTimer = null;
+        this.clearFocus();
         this.page = 1;
         this.pushFilterURL();
         void this.loadAll();
@@ -2003,7 +2082,10 @@ export class OtrSpeakers extends OtrElement {
                         const tone = speakerAvatarTone(sp.seq_num);
 
                         return html`
-                          <article class=${`spk-card ${isSelected ? 'selected' : ''} ${isFocused ? 'focused' : ''}`}>
+                          <article
+                            data-speaker-id=${sp.id}
+                            class=${`spk-card ${isSelected ? 'selected' : ''} ${isFocused ? 'focused' : ''}`}
+                          >
                             <div class="spk-card-top">
                               <div class="spk-card-left">
                                 <input
@@ -2219,6 +2301,7 @@ export class OtrSpeakers extends OtrElement {
                                   class="btn sm"
                                   ?disabled=${this.page <= 1}
                                   @click=${() => {
+                                    this.clearFocus();
                                     this.page = Math.max(1, this.page - 1);
                                     this.pushFilterURL();
                                     void this.loadAll();
@@ -2231,6 +2314,7 @@ export class OtrSpeakers extends OtrElement {
                                   class="btn sm"
                                   ?disabled=${this.page >= totalPages}
                                   @click=${() => {
+                                    this.clearFocus();
                                     this.page = Math.min(totalPages, this.page + 1);
                                     this.pushFilterURL();
                                     void this.loadAll();
