@@ -1,5 +1,6 @@
 import { render as renderTemplate, type TemplateResult } from 'lit-html';
 import { sharedStyles } from '../shared-styles';
+import { createVisibilityPoller } from './query';
 
 /**
  * Lightweight base class for Shadow DOM Web Components.
@@ -140,34 +141,6 @@ export abstract class OtrElement extends HTMLElement {
    * Pauses while hidden, coalesces overlapping runs, and stops on disconnect or `stop()`.
    */
   protected startPolling(fn: () => void | Promise<void>, intervalMs: number): () => void {
-    const pollAC = new AbortController();
-    const signal = AbortSignal.any([pollAC.signal, this.signal]);
-    let running = false;
-
-    const run = async () => {
-      if (document.hidden || running) return;
-      running = true;
-      try {
-        await fn();
-      } finally {
-        running = false;
-      }
-    };
-
-    const timer = window.setInterval(() => void run(), intervalMs);
-    const onVisibility = () => void run();
-    document.addEventListener('visibilitychange', onVisibility, { signal });
-    window.addEventListener('focus', onVisibility, { signal });
-    window.addEventListener('online', onVisibility, { signal });
-
-    signal.addEventListener(
-      'abort',
-      () => {
-        window.clearInterval(timer);
-      },
-      { once: true },
-    );
-
-    return () => pollAC.abort();
+    return createVisibilityPoller(fn, intervalMs, this.signal);
   }
 }

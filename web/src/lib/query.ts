@@ -38,6 +38,17 @@ export class QueryCache {
     this.maxEntries = Math.max(1, maxEntries);
   }
 
+  get<T>(key: readonly unknown[]): T | undefined {
+    const parts = key.map((part) => canonicalize(part));
+    const cacheKey = `[${parts.join(',')}]`;
+    const entry = this.entries.get(cacheKey);
+    if (!entry || entry.data === undefined || entry.updatedAt === 0) return undefined;
+    // Refresh insertion order for LRU eviction.
+    this.entries.delete(cacheKey);
+    this.entries.set(cacheKey, entry);
+    return entry.data as T;
+  }
+
   fetch<T>(
     key: readonly unknown[],
     queryFn: (signal: AbortSignal) => Promise<T>,
@@ -171,7 +182,180 @@ export const queryCache = new QueryCache();
 
 export const queryKeys = {
   status: ['status'] as const,
+  settings: ['settings'] as const,
   jobs: ['jobs'] as const,
   jobsList: (filters: { status: string; station: string; limit: number }) =>
     ['jobs', filters] as const,
+
+  shows: ['shows'] as const,
+  showsCatalog: (params: { station?: string; q?: string } = {}) =>
+    ['shows', 'catalog', params] as const,
+  showDetail: (
+    stationId: string,
+    showKey: string,
+    params: { limit?: number; offset?: number } = {},
+  ) => ['shows', 'detail', stationId, showKey, params] as const,
+
+  speakers: ['speakers'] as const,
+  speakersList: (
+    params: {
+      q?: string;
+      named?: 'all' | 'named' | 'unnamed';
+      station?: string;
+      show?: string;
+      min_speech_sec?: number;
+      sort?: 'recent' | 'speech' | 'name';
+      limit?: number;
+      offset?: number;
+    } = {},
+  ) => ['speakers', 'list', params] as const,
+  speakerDetail: (id: string) => ['speakers', 'detail', id] as const,
+  speakerStats: ['speakers', 'stats'] as const,
+  speakerDuplicates: (params: { min_similarity?: number; limit?: number } = {}) =>
+    ['speakers', 'duplicates', params] as const,
+
+  mentionsRoot: ['mentions'] as const,
+  mentions: (
+    params: {
+      date?: string;
+      days?: number;
+      station?: string;
+      type?: string;
+      kind?: string;
+      limit?: number;
+    } = {},
+  ) => ['mentions', 'list', params] as const,
+  stories: (
+    params: {
+      date?: string;
+      days?: number;
+      station?: string;
+      min_stations?: number;
+      limit?: number;
+    } = {},
+  ) => ['mentions', 'stories', params] as const,
+  watchlistHits: (
+    params: {
+      date?: string;
+      days?: number;
+      station?: string;
+      kind?: string;
+      rule_id?: string;
+      limit?: number;
+    } = {},
+  ) => ['mentions', 'watchlist-hits', params] as const,
+  mentionOccurrences: (params: {
+    entity: string;
+    type?: string;
+    date?: string;
+    days?: number;
+    station?: string;
+    limit?: number;
+  }) => ['mentions', 'occurrences', params] as const,
+
+  clipsRoot: ['clips'] as const,
+  clips: (
+    params: {
+      q?: string;
+      station?: string;
+      tag?: string;
+      limit?: number;
+      offset?: number;
+    } = {},
+  ) => ['clips', 'list', params] as const,
+  clipDetail: (id: string) => ['clips', 'detail', id] as const,
 };
+
+export interface VisibilityPollerDocument {
+  readonly hidden: boolean;
+  addEventListener: (
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    options?: AddEventListenerOptions,
+  ) => void;
+}
+
+export interface VisibilityPollerWindow {
+  addEventListener: (
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    options?: AddEventListenerOptions,
+  ) => void;
+}
+
+export interface VisibilityPollerOptions {
+  setInterval?: (fn: () => void, ms: number) => ReturnType<typeof setInterval>;
+  clearInterval?: (id: ReturnType<typeof setInterval>) => void;
+  document?: VisibilityPollerDocument | null;
+  window?: VisibilityPollerWindow | null;
+}
+
+/**
+ * Runs `fn` on an interval and immediately when the tab becomes visible, regains focus,
+ * or comes back online. Pauses while `document.hidden`, coalesces overlapping runs,
+ * and cleans up automatically when `signal` aborts or the returned `stop()` is called.
+ */
+export function createVisibilityPoller(
+  fn: () => void | Promise<void>,
+  intervalMs: number,
+  signal?: AbortSignal,
+  opts: VisibilityPollerOptions = {},
+): () => void {
+  if (signal?.aborted) return () => {};
+
+  const stopAC = new AbortController();
+  const combinedSignal = signal ? AbortSignal.any([stopAC.signal, signal]) : stopAC.signal;
+
+  const doc =
+    opts.document !== undefined
+      ? opts.document
+      : typeof document !== 'undefined'
+        ? document
+        : null;
+  const win =
+    opts.window !== undefined ? opts.window : typeof window !== 'undefined' ? window : null;
+  const setIntervalFn =
+    opts.setInterval ??
+    (typeof globalThis.setInterval === 'function'
+      ? (cb: () => void, ms: number) => globalThis.setInterval(cb, ms)
+      : null);
+  const clearIntervalFn =
+    opts.clearInterval ??
+    (typeof globalThis.clearInterval === 'function'
+      ? (id: ReturnType<typeof setInterval>) => globalThis.clearInterval(id)
+      : null);
+
+  let running = false;
+  const run = async () => {
+    if (combinedSignal.aborted || doc?.hidden || running) return;
+    running = true;
+    try {
+      await fn();
+    } catch {
+      // Keep the poller alive if a callback rejects transiently.
+    } finally {
+      running = false;
+    }
+  };
+
+  const onWake = () => {
+    void run();
+  };
+
+  const timer = setIntervalFn ? setIntervalFn(onWake, intervalMs) : null;
+  doc?.addEventListener('visibilitychange', onWake, { signal: combinedSignal });
+  win?.addEventListener('focus', onWake, { signal: combinedSignal });
+  win?.addEventListener('online', onWake, { signal: combinedSignal });
+
+  combinedSignal.addEventListener(
+    'abort',
+    () => {
+      if (timer !== null) {
+        clearIntervalFn?.(timer);
+      }
+    },
+    { once: true },
+  );
+
+  return () => stopAC.abort();
+}
