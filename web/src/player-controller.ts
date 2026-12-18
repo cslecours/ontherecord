@@ -5,14 +5,16 @@ import {
   fetchTimeline,
   fetchTranscript,
   type StationView,
+  type StatusResponse,
   type TimelineResponse,
+  type TranscriptResponse,
 } from './api';
 import { AudioDvrEngine, type PlaybackMode, type PlaybackSnapshot } from './audio-engine';
 import { formatQuoteCitation } from './lib/editorial';
 import { formatClock, formatDateISO, resolveLocalTimeMs } from './lib/format';
 import { isAbortError } from './lib/http';
 import { type ExternalMediaSessionContext, MediaSessionBridge } from './lib/media-session';
-import { queryCache, queryKeys } from './lib/query';
+import { QueryCache, queryCache, queryKeys } from './lib/query';
 import { findSegmentAtMs, foldAccentLower, type IndexedSegment } from './transcript-layout';
 
 export interface RoutePlayerParams {
@@ -42,14 +44,54 @@ export interface PlayerEventMap {
   'external-pause': undefined;
 }
 
+export type PlayerControllerMediaSession = Pick<
+  MediaSessionBridge,
+  'bindHandlers' | 'sync' | 'syncExternal' | 'releaseExternal'
+>;
+
+export interface PlayerControllerDeps {
+  engine?: AudioDvrEngine;
+  mediaSession?: PlayerControllerMediaSession;
+  queryCache?: QueryCache;
+  fetchStatus?: (signal?: AbortSignal) => Promise<StatusResponse>;
+  fetchTimeline?: (
+    station: string,
+    date?: string,
+    signal?: AbortSignal,
+  ) => Promise<TimelineResponse>;
+  fetchTranscript?: (
+    station: string,
+    date?: string,
+    signal?: AbortSignal,
+  ) => Promise<TranscriptResponse>;
+  buildLiveStreamURL?: (station: string) => string;
+  setInterval?: (fn: () => void, ms: number) => ReturnType<typeof setInterval>;
+  clearInterval?: (id: ReturnType<typeof setInterval>) => void;
+}
+
 /**
  * Singleton persistent DVR player controller shared by the bottom-docked player
  * (<otr-player-dock>) and the Listen view (<otr-player>). Keeps audio playback,
  * timeline, trim selection, and loaded transcript intact across tab switches.
  */
 export class PlayerController extends EventTarget {
-  private engine = new AudioDvrEngine();
-  private mediaSession = new MediaSessionBridge();
+  private engine: AudioDvrEngine;
+  private mediaSession: PlayerControllerMediaSession;
+  private cache: QueryCache;
+  private fetchStatusFn: (signal?: AbortSignal) => Promise<StatusResponse>;
+  private fetchTimelineFn: (
+    station: string,
+    date?: string,
+    signal?: AbortSignal,
+  ) => Promise<TimelineResponse>;
+  private fetchTranscriptFn: (
+    station: string,
+    date?: string,
+    signal?: AbortSignal,
+  ) => Promise<TranscriptResponse>;
+  private buildLiveStreamURLFn: (station: string) => string;
+  private setIntervalFn: ((fn: () => void, ms: number) => ReturnType<typeof setInterval>) | null;
+  private clearIntervalFn: ((id: ReturnType<typeof setInterval>) => void) | null;
 
   private _stations: StationView[] = [];
   private _timezone = 'UTC';
@@ -81,8 +123,22 @@ export class PlayerController extends EventTarget {
   private keysBound = false;
   private keysSuspended = false;
 
-  constructor() {
+  constructor(deps: PlayerControllerDeps = {}) {
     super();
+    this.engine = deps.engine ?? new AudioDvrEngine();
+    this.mediaSession = deps.mediaSession ?? new MediaSessionBridge();
+    this.cache = deps.queryCache ?? (deps.fetchStatus ? new QueryCache() : queryCache);
+    this.fetchStatusFn = deps.fetchStatus ?? fetchStatus;
+    this.fetchTimelineFn = deps.fetchTimeline ?? fetchTimeline;
+    this.fetchTranscriptFn = deps.fetchTranscript ?? fetchTranscript;
+    this.buildLiveStreamURLFn = deps.buildLiveStreamURL ?? buildLiveStreamURL;
+    this.setIntervalFn =
+      deps.setInterval ??
+      (typeof setInterval !== 'undefined' ? (fn, ms) => setInterval(fn, ms) : null);
+    this.clearIntervalFn =
+      deps.clearInterval ??
+      (typeof clearInterval !== 'undefined' ? (id) => clearInterval(id) : null);
+
     this.engine.addEventListener('change', (e) => {
       const snap = (e as CustomEvent<PlaybackSnapshot>).detail;
       if (snap.playing && !this._wasPlaying) {
@@ -268,10 +324,17 @@ export class PlayerController extends EventTarget {
     return this.initPromise;
   }
 
+  public destroy(): void {
+    this.stopLiveStatusPolling();
+    this.timelineAC?.abort();
+    this.transcriptAC?.abort();
+    this.engine.destroy();
+  }
+
   public async refreshStations(force = false): Promise<void> {
     const st = force
-      ? await queryCache.refetch(queryKeys.status, fetchStatus)
-      : await queryCache.fetch(queryKeys.status, fetchStatus);
+      ? await this.cache.refetch(queryKeys.status, this.fetchStatusFn)
+      : await this.cache.fetch(queryKeys.status, this.fetchStatusFn);
     this._stations = st.Stations || [];
     if (st.Timezone) this._timezone = st.Timezone;
     this.syncMediaSession();
@@ -280,8 +343,8 @@ export class PlayerController extends EventTarget {
 
   private startLiveStatusPolling(): void {
     this.stopLiveStatusPolling();
-    if (typeof setInterval === 'undefined') return;
-    this.liveStatusTimer = setInterval(() => {
+    if (!this.setIntervalFn) return;
+    this.liveStatusTimer = this.setIntervalFn(() => {
       if (this.mode !== 'live') {
         this.stopLiveStatusPolling();
         return;
@@ -292,7 +355,7 @@ export class PlayerController extends EventTarget {
 
   private stopLiveStatusPolling(): void {
     if (this.liveStatusTimer !== null) {
-      clearInterval(this.liveStatusTimer);
+      this.clearIntervalFn?.(this.liveStatusTimer);
       this.liveStatusTimer = null;
     }
   }
@@ -441,7 +504,7 @@ export class PlayerController extends EventTarget {
     }
 
     try {
-      const tl = await fetchTimeline(station, date, ac.signal);
+      const tl = await this.fetchTimelineFn(station, date, ac.signal);
       if (ac.signal.aborted) return;
 
       if (tl.chunks.length === 0 && !date && tl.available_dates.length > 0) {
@@ -504,7 +567,7 @@ export class PlayerController extends EventTarget {
     this.emitTranscript();
 
     try {
-      const res = await fetchTranscript(station, date, ac.signal);
+      const res = await this.fetchTranscriptFn(station, date, ac.signal);
       if (ac.signal.aborted) return;
 
       this._segments = (res.segments || []).map((seg, index) => ({
@@ -558,7 +621,7 @@ export class PlayerController extends EventTarget {
     }
     const stView = this.getSelectedStationView();
     const label = stView ? stView.Name : target;
-    this.engine.startLive(buildLiveStreamURL(target), `Connecting live: ${label}…`);
+    this.engine.startLive(this.buildLiveStreamURLFn(target), `Connecting live: ${label}…`);
     this.emitState();
     this.startLiveStatusPolling();
     void this.refreshStations(true).catch(() => {});
@@ -907,4 +970,7 @@ export class PlayerController extends EventTarget {
   }
 }
 
-export const playerController = new PlayerController();
+export const playerController: PlayerController =
+  typeof Audio !== 'undefined'
+    ? new PlayerController()
+    : (undefined as unknown as PlayerController);

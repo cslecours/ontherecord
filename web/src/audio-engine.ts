@@ -16,6 +16,54 @@ export interface PlaybackSnapshot {
   notice: string;
 }
 
+export interface AudioElementLike {
+  src: string;
+  readonly currentSrc: string;
+  preload: '' | 'none' | 'metadata' | 'auto';
+  readonly paused: boolean;
+  currentTime: number;
+  readonly duration: number;
+  playbackRate: number;
+  readonly readyState: number;
+  readonly error: { readonly code: number; readonly message?: string } | null;
+  load(): void;
+  play(): Promise<void>;
+  pause(): void;
+  canPlayType(type: string): string;
+  getAttribute(name: string): string | null;
+  removeAttribute(name: string): void;
+  addEventListener(
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    options?: boolean | AddEventListenerOptions,
+  ): void;
+  removeEventListener(
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    options?: boolean | EventListenerOptions,
+  ): void;
+}
+
+export interface AudioDvrEngineDeps {
+  createAudio?: () => AudioElementLike;
+  now?: () => number;
+  setInterval?: (fn: () => void, ms: number) => number;
+  clearInterval?: (id: number) => void;
+  setTimeout?: (fn: () => void, ms: number) => number;
+  clearTimeout?: (id: number) => void;
+  headFetch?: (url: string) => Promise<{ status: number }>;
+}
+
+interface ResolvedAudioDvrEngineDeps {
+  createAudio: () => AudioElementLike;
+  now: () => number;
+  setInterval: (fn: () => void, ms: number) => number;
+  clearInterval: (id: number) => void;
+  setTimeout: (fn: () => void, ms: number) => number;
+  clearTimeout: (id: number) => void;
+  headFetch: (url: string) => Promise<{ status: number }>;
+}
+
 interface IndexedChunk {
   chunk: TimelineChunk;
   startMs: number;
@@ -27,7 +75,7 @@ const MEDIA_ERR_NETWORK = 2;
 const MEDIA_ERR_DECODE = 3;
 const MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
 
-function supportsOggOpus(el: HTMLAudioElement): boolean {
+function supportsOggOpus(el: AudioElementLike): boolean {
   return el.canPlayType('audio/ogg; codecs="opus"') !== '' || el.canPlayType('audio/ogg') !== '';
 }
 
@@ -60,9 +108,10 @@ export function describeMediaError(
  * from the Web Component UI layer.
  */
 export class AudioDvrEngine extends EventTarget {
-  private audioA = new Audio();
-  private audioB = new Audio();
-  private liveAudio = new Audio();
+  private readonly deps: ResolvedAudioDvrEngineDeps;
+  private audioA: AudioElementLike;
+  private audioB: AudioElementLike;
+  private liveAudio: AudioElementLike;
   private activeSlot: 'A' | 'B' = 'A';
 
   private mode: PlaybackMode = 'dvr';
@@ -83,8 +132,20 @@ export class AudioDvrEngine extends EventTarget {
   private tickTimer: number | null = null;
   private seekAC: AbortController | null = null;
 
-  constructor() {
+  constructor(deps: AudioDvrEngineDeps = {}) {
     super();
+    this.deps = {
+      createAudio: deps.createAudio ?? (() => new Audio()),
+      now: deps.now ?? (() => Date.now()),
+      setInterval: deps.setInterval ?? ((fn, ms) => window.setInterval(fn, ms)),
+      clearInterval: deps.clearInterval ?? ((id) => window.clearInterval(id)),
+      setTimeout: deps.setTimeout ?? ((fn, ms) => window.setTimeout(fn, ms)),
+      clearTimeout: deps.clearTimeout ?? ((id) => window.clearTimeout(id)),
+      headFetch: deps.headFetch ?? ((url) => fetch(url, { method: 'HEAD' })),
+    };
+    this.audioA = this.deps.createAudio();
+    this.audioB = this.deps.createAudio();
+    this.liveAudio = this.deps.createAudio();
     this.audioA.preload = 'auto';
     this.audioB.preload = 'auto';
     this.liveAudio.preload = 'none';
@@ -95,7 +156,7 @@ export class AudioDvrEngine extends EventTarget {
 
   public startTicker(): void {
     if (this.tickTimer == null) {
-      this.tickTimer = window.setInterval(() => this.onTick(), 200);
+      this.tickTimer = this.deps.setInterval(() => this.onTick(), 200);
     }
   }
 
@@ -103,7 +164,7 @@ export class AudioDvrEngine extends EventTarget {
     this.cancelPendingSeek();
     this.clearLiveReconnect();
     if (this.tickTimer != null) {
-      window.clearInterval(this.tickTimer);
+      this.deps.clearInterval(this.tickTimer);
       this.tickTimer = null;
     }
     this.audioA.pause();
@@ -116,11 +177,11 @@ export class AudioDvrEngine extends EventTarget {
     this.seekAC = null;
   }
 
-  private get active(): HTMLAudioElement {
+  private get active(): AudioElementLike {
     return this.activeSlot === 'A' ? this.audioA : this.audioB;
   }
 
-  private get standby(): HTMLAudioElement {
+  private get standby(): AudioElementLike {
     return this.activeSlot === 'A' ? this.audioB : this.audioA;
   }
 
@@ -135,7 +196,7 @@ export class AudioDvrEngine extends EventTarget {
           this.liveState === 'reconnecting'
         : !this.active.paused,
       previewing: !isLive && this.previewEndMs != null && !this.active.paused,
-      playheadMs: isLive ? Date.now() : this.playheadMs,
+      playheadMs: isLive ? this.deps.now() : this.playheadMs,
       chunkIdx: isLive ? -1 : this.currentIdx,
       currentChunk:
         !isLive && this.currentIdx >= 0 ? (this.chunks[this.currentIdx]?.chunk ?? null) : null,
@@ -187,7 +248,7 @@ export class AudioDvrEngine extends EventTarget {
   private openLiveConnection(baseURL: string): void {
     this.disconnectLiveAudio();
     const sep = baseURL.includes('?') ? '&' : '?';
-    this.liveAudio.src = `${baseURL}${sep}t=${Date.now()}`;
+    this.liveAudio.src = `${baseURL}${sep}t=${this.deps.now()}`;
     this.liveAudio.load();
     void this.liveAudio.play().catch((err) => {
       if (this.mode !== 'live' || this.liveStreamURL !== baseURL) return;
@@ -208,7 +269,7 @@ export class AudioDvrEngine extends EventTarget {
 
   private clearLiveReconnect(): void {
     if (this.liveReconnectTimer != null) {
-      window.clearTimeout(this.liveReconnectTimer);
+      this.deps.clearTimeout(this.liveReconnectTimer);
       this.liveReconnectTimer = null;
     }
   }
@@ -248,7 +309,7 @@ export class AudioDvrEngine extends EventTarget {
       this.emitChange();
       this.clearLiveReconnect();
       const targetURL = this.liveStreamURL;
-      this.liveReconnectTimer = window.setTimeout(() => {
+      this.liveReconnectTimer = this.deps.setTimeout(() => {
         this.liveReconnectTimer = null;
         if (this.mode === 'live' && this.liveStreamURL === targetURL) {
           this.openLiveConnection(targetURL);
@@ -466,7 +527,7 @@ export class AudioDvrEngine extends EventTarget {
     return { idx: lastIdx, clampedMs: clamped, jumpedGap: true };
   }
 
-  private bindSlot(el: HTMLAudioElement, slot: 'A' | 'B'): void {
+  private bindSlot(el: AudioElementLike, slot: 'A' | 'B'): void {
     el.addEventListener('play', () => {
       if (this.activeSlot === slot) this.emitChange();
     });
@@ -491,7 +552,8 @@ export class AudioDvrEngine extends EventTarget {
 
       if (code === MEDIA_ERR_SRC_NOT_SUPPORTED && canPlay && src) {
         const expectedIdx = this.currentIdx;
-        void fetch(src, { method: 'HEAD' })
+        void this.deps
+          .headFetch(src)
           .then((res) => {
             if (this.activeSlot !== slot || this.currentIdx !== expectedIdx) return;
             const msg = describeMediaError(code, canPlay, res.status);
@@ -543,7 +605,7 @@ export class AudioDvrEngine extends EventTarget {
 
   private onTick(): void {
     if (this.mode === 'live') {
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = Math.floor(this.deps.now() / 1000);
       if (nowSec !== this.lastLiveClockTickSec) {
         this.lastLiveClockTickSec = nowSec;
         this.emitChange();
