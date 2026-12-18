@@ -54,6 +54,8 @@ export class OtrMentions extends OtrElement {
   private data: MentionsResponse | null = null;
   private filteredHits: WatchlistHit[] | null = null;
   private storiesData: StoriesResponse | null = null;
+  private storiesError = '';
+  private expandedStorySpans = new Set<string>();
   private loading = false;
   private loadingHits = false;
   private loadingStories = false;
@@ -248,7 +250,7 @@ export class OtrMentions extends OtrElement {
 
     this.$('#story-scope-group').addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-story-min]');
-      if (!btn) return;
+      if (!btn || btn.disabled) return;
       const nextMin = Number(btn.dataset.storyMin) === 1 ? 1 : 2;
       if (nextMin === this.storyMinStations) return;
       this.storyMinStations = nextMin;
@@ -265,6 +267,7 @@ export class OtrMentions extends OtrElement {
 
     this.stationSelect.addEventListener('change', () => {
       this.stationFilter = this.stationSelect.value;
+      this.syncFilterButtons();
       this.expandedKey = '';
       this.occurrences.clear();
       void this.loadMentions();
@@ -299,6 +302,24 @@ export class OtrMentions extends OtrElement {
         });
         playerController.unlockAudio();
         void playerController.openFromRouteSearch(params.toString());
+        return;
+      }
+
+      const retryStoriesBtn = target.closest<HTMLButtonElement>('[data-retry-stories]');
+      if (retryStoriesBtn) {
+        void this.loadStories();
+        return;
+      }
+
+      const toggleSpansBtn = target.closest<HTMLButtonElement>('[data-toggle-story-spans]');
+      if (toggleSpansBtn) {
+        const storyId = toggleSpansBtn.dataset.toggleStorySpans!;
+        if (this.expandedStorySpans.has(storyId)) {
+          this.expandedStorySpans.delete(storyId);
+        } else {
+          this.expandedStorySpans.add(storyId);
+        }
+        this.renderStories();
         return;
       }
 
@@ -343,9 +364,14 @@ export class OtrMentions extends OtrElement {
     for (const btn of this.$all<HTMLButtonElement>('#type-group [data-type]')) {
       btn.classList.toggle('active', (btn.dataset.type || '') === this.typeFilter);
     }
-    const effectiveMin = this.stationFilter ? 1 : this.storyMinStations;
+    const singleStation = Boolean(this.stationFilter);
+    const effectiveMin = singleStation ? 1 : this.storyMinStations;
     for (const btn of this.$all<HTMLButtonElement>('#story-scope-group [data-story-min]')) {
-      btn.classList.toggle('active', Number(btn.dataset.storyMin) === effectiveMin);
+      const btnMin = Number(btn.dataset.storyMin);
+      btn.classList.toggle('active', btnMin === effectiveMin);
+      const disabled = singleStation && btnMin > 1;
+      btn.disabled = disabled;
+      btn.title = disabled ? 'Clear station filter to compare across 2+ stations' : '';
     }
   }
 
@@ -465,6 +491,8 @@ export class OtrMentions extends OtrElement {
   private async loadStories(): Promise<void> {
     const signal = this.nextRequestSignal('stories');
     this.loadingStories = true;
+    this.storiesError = '';
+    this.expandedStorySpans.clear();
     this.renderStories();
 
     const minStations = this.stationFilter ? 1 : this.storyMinStations;
@@ -481,10 +509,12 @@ export class OtrMentions extends OtrElement {
       );
       if (signal.aborted) return;
       this.storiesData = res;
+      this.storiesError = '';
       this.timezone = res.timezone || this.timezone;
     } catch (err) {
       if (signal.aborted || isAbortError(err)) return;
       this.storiesData = null;
+      this.storiesError = (err as Error).message || 'Request failed';
     } finally {
       if (!signal.aborted) {
         this.loadingStories = false;
@@ -563,12 +593,26 @@ export class OtrMentions extends OtrElement {
 
     const data = this.storiesData;
     const stories: StoryCluster[] = data?.stories || [];
-    this.storiesCountEl.textContent = String(stories.length);
 
-    if (this.loadingStories && !data) {
+    if (this.loadingStories) {
+      this.storiesCountEl.textContent = '…';
       this.renderLit(html`<div class="meta">Clustering embedded coverage…</div>`, this.storiesEl);
       return;
     }
+
+    if (this.storiesError) {
+      this.storiesCountEl.textContent = '—';
+      this.renderLit(
+        html`<div class="empty-inline story-error">
+          <span>Failed to load Story Radar: ${this.storiesError}</span>
+          <button type="button" class="btn sm" data-retry-stories>Retry</button>
+        </div>`,
+        this.storiesEl,
+      );
+      return;
+    }
+
+    this.storiesCountEl.textContent = String(stories.length);
 
     if (data && !data.semantic_available) {
       this.renderLit(
@@ -635,30 +679,54 @@ export class OtrMentions extends OtrElement {
             }
 
             <div class="story-spans" role="list" aria-label="Station coverage timestamps">
-              ${story.spans.slice(0, 8).map((sp) => {
-                const ms = Date.parse(sp.started_at_utc);
-                const clock = Number.isFinite(ms) ? formatClock(ms, this.timezone, false) : '';
-                const dateLabel =
-                  this.days > 1 && Number.isFinite(ms)
-                    ? `${formatDateISO(ms, this.timezone).slice(5)} `
-                    : '';
-                const stName = this.stationNames.get(sp.station_id) || sp.station_id;
-                const tip = [stName, sp.show_name, sp.excerpt].filter(Boolean).join(' · ');
+              ${(() => {
+                const maxCollapsedSpans = 8;
+                const spansExpanded = this.expandedStorySpans.has(story.id);
+                const visibleSpans = spansExpanded
+                  ? story.spans
+                  : story.spans.slice(0, maxCollapsedSpans);
+                const hiddenCount = story.spans.length - visibleSpans.length;
                 return html`
-                  <button
-                    type="button"
-                    class="story-span-btn"
-                    title=${tip}
-                    data-play-station=${sp.station_id}
-                    data-play-at=${sp.started_at_utc}
-                  >
-                    ${iconPlay}
-                    <strong>${stName}</strong>
-                    ${sp.show_name ? html`<span class="story-span-show">${sp.show_name}</span>` : null}
-                    <span class="story-span-time">${dateLabel}${clock}</span>
-                  </button>
+                  ${visibleSpans.map((sp) => {
+                    const ms = Date.parse(sp.started_at_utc);
+                    const clock = Number.isFinite(ms) ? formatClock(ms, this.timezone, false) : '';
+                    const dateLabel =
+                      this.days > 1 && Number.isFinite(ms)
+                        ? `${formatDateISO(ms, this.timezone).slice(5)} `
+                        : '';
+                    const stName = this.stationNames.get(sp.station_id) || sp.station_id;
+                    const tip = [stName, sp.show_name, sp.excerpt].filter(Boolean).join(' · ');
+                    return html`
+                      <button
+                        type="button"
+                        class="story-span-btn"
+                        title=${tip}
+                        data-play-station=${sp.station_id}
+                        data-play-at=${sp.started_at_utc}
+                      >
+                        ${iconPlay}
+                        <strong>${stName}</strong>
+                        ${sp.show_name ? html`<span class="story-span-show">${sp.show_name}</span>` : null}
+                        <span class="story-span-time">${dateLabel}${clock}</span>
+                      </button>
+                    `;
+                  })}
+                  ${
+                    story.spans.length > maxCollapsedSpans
+                      ? html`
+                          <button
+                            type="button"
+                            class="story-span-btn story-span-more"
+                            data-toggle-story-spans=${story.id}
+                            aria-expanded=${spansExpanded ? 'true' : 'false'}
+                          >
+                            ${spansExpanded ? 'Show fewer' : `+${hiddenCount} more`}
+                          </button>
+                        `
+                      : null
+                  }
                 `;
-              })}
+              })()}
             </div>
           </article>
         `;

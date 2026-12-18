@@ -574,3 +574,45 @@ func buildEntitySpeakerIndex(speakers []Speaker, aliases []SearchAlias) map[stri
 	}
 	return idx
 }
+
+// sampleUniformByStation downsamples a chronologically ordered slice to at most limit items
+// while preserving proportional representation for every station across the full time range
+// (so later hours/days are never truncated).
+func sampleUniformByStation[T any](items []T, limit int, stationOf func(T) string) []T {
+	total := len(items)
+	if limit <= 0 || total <= limit {
+		return items
+	}
+	totals := make(map[string]int)
+	for _, it := range items {
+		totals[stationOf(it)]++
+	}
+	quotas := make(map[string]int, len(totals))
+	for st, stTotal := range totals {
+		q := int((int64(stTotal) * int64(limit)) / int64(total))
+		if q < 1 {
+			q = 1
+		}
+		if q > stTotal {
+			q = stTotal
+		}
+		quotas[st] = q
+	}
+	seen := make(map[string]int, len(totals))
+	out := make([]T, 0, limit)
+	for _, it := range items {
+		if len(out) >= limit {
+			break
+		}
+		st := stationOf(it)
+		idx := seen[st]
+		seen[st] = idx + 1
+		stTotal := totals[st]
+		stLimit := quotas[st]
+		if stLimit >= stTotal || idx == 0 ||
+			(int64(idx)*int64(stLimit))/int64(stTotal) > (int64(idx-1)*int64(stLimit))/int64(stTotal) {
+			out = append(out, it)
+		}
+	}
+	return out
+}

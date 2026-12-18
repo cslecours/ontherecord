@@ -661,8 +661,10 @@ func (p *PostgresStore) ListEmbeddedWindows(ctx context.Context, model string, f
 	if !p.vectorReady {
 		return nil, nil
 	}
-	if limit <= 0 || limit > 5000 {
-		limit = 3000
+	if limit <= 0 {
+		limit = 8000
+	} else if limit > 20000 {
+		limit = 20000
 	}
 	conds := []string{
 		"embedding IS NOT NULL",
@@ -682,19 +684,63 @@ func (p *PostgresStore) ListEmbeddedWindows(ctx context.Context, model string, f
 		args = append(args, st)
 		nextArg++
 	}
-	args = append(args, limit)
+	whereClause := strings.Join(conds, " AND ")
 
-	query := fmt.Sprintf(`
-		SELECT id, chunk_id, station_id, show_id, show_name,
-		       started_at_utc, ended_at_utc, first_segment_id, last_segment_id,
-		       text, embedding_model, embedding_dim, embedding::text
-		FROM transcript_windows
-		WHERE %s
-		ORDER BY started_at_utc ASC, id ASC
-		LIMIT $%d
-	`, strings.Join(conds, " AND "), nextArg)
+	var total int64
+	if err := p.pool.QueryRow(ctx, "SELECT COUNT(*) FROM transcript_windows WHERE "+whereClause, args...).Scan(&total); err != nil {
+		return nil, err
+	}
+	if total == 0 {
+		return nil, nil
+	}
 
-	rows, err := p.pool.Query(ctx, query, args...)
+	var (
+		query     string
+		queryArgs []any
+	)
+	if total <= int64(limit) {
+		queryArgs = append(append([]any(nil), args...), limit)
+		query = fmt.Sprintf(`
+			SELECT id, chunk_id, station_id, show_id, show_name,
+			       started_at_utc, ended_at_utc, first_segment_id, last_segment_id,
+			       text, embedding_model, embedding_dim, embedding::text
+			FROM transcript_windows
+			WHERE %s
+			ORDER BY started_at_utc ASC, id ASC
+			LIMIT $%d
+		`, whereClause, nextArg)
+	} else {
+		limitArg := nextArg
+		totalArg := nextArg + 1
+		queryArgs = append(append([]any(nil), args...), int64(limit), total)
+		query = fmt.Sprintf(`
+			WITH ranked AS (
+				SELECT id, chunk_id, station_id, show_id, show_name,
+				       started_at_utc, ended_at_utc, first_segment_id, last_segment_id,
+				       text, embedding_model, embedding_dim, embedding::text AS vec_text,
+				       ROW_NUMBER() OVER (PARTITION BY station_id ORDER BY started_at_utc ASC, id ASC) AS rn,
+				       COUNT(*) OVER (PARTITION BY station_id) AS st_total
+				FROM transcript_windows
+				WHERE %s
+			),
+			sampled AS (
+				SELECT *,
+				       GREATEST(1::bigint, (st_total * $%d::bigint) / $%d::bigint) AS st_limit
+				FROM ranked
+			)
+			SELECT id, chunk_id, station_id, show_id, show_name,
+			       started_at_utc, ended_at_utc, first_segment_id, last_segment_id,
+			       text, embedding_model, embedding_dim, vec_text
+			FROM sampled
+			WHERE st_limit >= st_total
+			   OR rn = 1
+			   OR (((rn - 1) * st_limit) / st_total) > (((rn - 2) * st_limit) / st_total)
+			ORDER BY started_at_utc ASC, id ASC
+			LIMIT $%d
+		`, whereClause, limitArg, totalArg, limitArg)
+	}
+
+	rows, err := p.pool.Query(ctx, query, queryArgs...)
 	if err != nil {
 		return nil, err
 	}

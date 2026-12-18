@@ -527,8 +527,10 @@ func (p *PostgresStore) ListEntityOccurrences(ctx context.Context, f OccurrenceF
 }
 
 func (p *PostgresStore) ListEntitiesInRange(ctx context.Context, fromUTC, toUTC time.Time, stationID string, limit int) ([]TranscriptEntity, error) {
-	if limit <= 0 || limit > 10000 {
-		limit = 5000
+	if limit <= 0 {
+		limit = 25000
+	} else if limit > 100000 {
+		limit = 100000
 	}
 	conds := []string{
 		"started_at_utc >= $1",
@@ -541,18 +543,60 @@ func (p *PostgresStore) ListEntitiesInRange(ctx context.Context, fromUTC, toUTC 
 		args = append(args, st)
 		nextArg++
 	}
-	args = append(args, limit)
+	whereClause := strings.Join(conds, " AND ")
 
-	sqlQuery := fmt.Sprintf(`
-		SELECT id, chunk_id, segment_id, station_id, show_id, show_name,
-		       started_at_utc, ended_at_utc, entity_text, entity_norm, entity_type, source, snippet
-		FROM transcript_entities
-		WHERE %s
-		ORDER BY started_at_utc ASC, id ASC
-		LIMIT $%d
-	`, strings.Join(conds, " AND "), nextArg)
+	var total int64
+	if err := p.pool.QueryRow(ctx, "SELECT COUNT(*) FROM transcript_entities WHERE "+whereClause, args...).Scan(&total); err != nil {
+		return nil, err
+	}
+	if total == 0 {
+		return nil, nil
+	}
 
-	rows, err := p.pool.Query(ctx, sqlQuery, args...)
+	var (
+		sqlQuery  string
+		queryArgs []any
+	)
+	if total <= int64(limit) {
+		queryArgs = append(append([]any(nil), args...), limit)
+		sqlQuery = fmt.Sprintf(`
+			SELECT id, chunk_id, segment_id, station_id, show_id, show_name,
+			       started_at_utc, ended_at_utc, entity_text, entity_norm, entity_type, source, snippet
+			FROM transcript_entities
+			WHERE %s
+			ORDER BY started_at_utc ASC, id ASC
+			LIMIT $%d
+		`, whereClause, nextArg)
+	} else {
+		limitArg := nextArg
+		totalArg := nextArg + 1
+		queryArgs = append(append([]any(nil), args...), int64(limit), total)
+		sqlQuery = fmt.Sprintf(`
+			WITH ranked AS (
+				SELECT id, chunk_id, segment_id, station_id, show_id, show_name,
+				       started_at_utc, ended_at_utc, entity_text, entity_norm, entity_type, source, snippet,
+				       ROW_NUMBER() OVER (PARTITION BY station_id ORDER BY started_at_utc ASC, id ASC) AS rn,
+				       COUNT(*) OVER (PARTITION BY station_id) AS st_total
+				FROM transcript_entities
+				WHERE %s
+			),
+			sampled AS (
+				SELECT *,
+				       GREATEST(1::bigint, (st_total * $%d::bigint) / $%d::bigint) AS st_limit
+				FROM ranked
+			)
+			SELECT id, chunk_id, segment_id, station_id, show_id, show_name,
+			       started_at_utc, ended_at_utc, entity_text, entity_norm, entity_type, source, snippet
+			FROM sampled
+			WHERE st_limit >= st_total
+			   OR rn = 1
+			   OR (((rn - 1) * st_limit) / st_total) > (((rn - 2) * st_limit) / st_total)
+			ORDER BY started_at_utc ASC, id ASC
+			LIMIT $%d
+		`, whereClause, limitArg, totalArg, limitArg)
+	}
+
+	rows, err := p.pool.Query(ctx, sqlQuery, queryArgs...)
 	if err != nil {
 		return nil, err
 	}

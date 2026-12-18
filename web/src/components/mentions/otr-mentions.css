@@ -45,6 +45,13 @@
   color: var(--color-text-strong);
   font-weight: var(--font-weight-semibold);
 }
+.seg-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.seg-btn:disabled:hover {
+  color: var(--color-text-muted);
+}
 .feedback {
   min-height: 1.2rem;
   margin-top: var(--space-2);
@@ -285,4 +292,14 @@
 .story-span-time {
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
+}
+.story-span-more {
+  color: var(--color-text-muted);
+  border-style: dashed;
+}
+.story-span-more:hover {
+  color: var(--color-text-primary);
+}
+.story-error {
+  color: var(--color-status-danger);
 }

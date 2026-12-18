@@ -1580,8 +1580,10 @@ func (m *MemStore) ListEntityOccurrences(_ context.Context, f OccurrenceFilter) 
 }
 
 func (m *MemStore) ListEntitiesInRange(_ context.Context, fromUTC, toUTC time.Time, stationID string, limit int) ([]TranscriptEntity, error) {
-	if limit <= 0 || limit > 10000 {
-		limit = 5000
+	if limit <= 0 {
+		limit = 25000
+	} else if limit > 100000 {
+		limit = 100000
 	}
 	from := fromUTC.UTC()
 	to := toUTC.UTC()
@@ -1606,10 +1608,7 @@ func (m *MemStore) ListEntitiesInRange(_ context.Context, fromUTC, toUTC time.Ti
 		}
 		return out[i].ID < out[j].ID
 	})
-	if len(out) > limit {
-		out = out[:limit]
-	}
-	return out, nil
+	return sampleUniformByStation(out, limit, func(e TranscriptEntity) string { return e.StationID }), nil
 }
 
 func (m *MemStore) ReplaceChunkWatchlistHits(_ context.Context, chunkID string, hits []WatchlistHit) error {

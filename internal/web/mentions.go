@@ -46,6 +46,10 @@ type watchlistHitsResponse struct {
 }
 
 func (s *Server) parseMentionWindow(r *http.Request) (dateStr string, days int, fromUTC, toUTC time.Time, err error) {
+	return s.parseMentionWindowClamped(r, 90)
+}
+
+func (s *Server) parseMentionWindowClamped(r *http.Request, maxDays int) (dateStr string, days int, fromUTC, toUTC time.Time, err error) {
 	q := r.URL.Query()
 	dateStr = strings.TrimSpace(q.Get("date"))
 	var dayLocal time.Time
@@ -64,6 +68,9 @@ func (s *Server) parseMentionWindow(r *http.Request) (dateStr string, days int, 
 	days = 1
 	if raw := strings.TrimSpace(q.Get("days")); raw != "" {
 		if n, convErr := strconv.Atoi(raw); convErr == nil && n >= 1 && n <= 90 {
+			if maxDays > 0 && n > maxDays {
+				n = maxDays
+			}
 			days = n
 		}
 	}
@@ -340,6 +347,9 @@ func (s *Server) reindexEntities(ctx context.Context, days int) (int, int, error
 	if err != nil {
 		return 0, 0, err
 	}
+	if s.storiesCache != nil && len(chunks) > 0 {
+		defer s.storiesCache.invalidate()
+	}
 
 	totalEntities := 0
 	for _, c := range chunks {
@@ -379,6 +389,8 @@ func (s *Server) processChunkIntelligence(ctx context.Context, chunk store.Audio
 	entities := intel.ExtractEntities(segs, glossary, aliases, workerEntities)
 	if err := s.store.ReplaceChunkEntities(ctx, chunk.ID, entities); err != nil {
 		s.log.Warn("intel: failed to persist transcript entities", "chunk_id", chunk.ID, "err", err)
+	} else if s.storiesCache != nil {
+		s.storiesCache.invalidate()
 	}
 
 	ruleMatches := intel.EvaluateWatchlist(chunk, segs, rules, aliases)

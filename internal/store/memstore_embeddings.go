@@ -434,8 +434,10 @@ func (m *MemStore) FindRelatedWindows(_ context.Context, filter RelatedFilter) (
 }
 
 func (m *MemStore) ListEmbeddedWindows(_ context.Context, model string, fromUTC, toUTC time.Time, stationID string, limit int) ([]TranscriptWindow, error) {
-	if limit <= 0 || limit > 5000 {
-		limit = 3000
+	if limit <= 0 {
+		limit = 8000
+	} else if limit > 20000 {
+		limit = 20000
 	}
 	wantModel := strings.TrimSpace(model)
 	wantStation := strings.TrimSpace(stationID)
@@ -469,10 +471,7 @@ func (m *MemStore) ListEmbeddedWindows(_ context.Context, model string, fromUTC,
 		}
 		return out[i].ID < out[j].ID
 	})
-	if len(out) > limit {
-		out = out[:limit]
-	}
-	return out, nil
+	return sampleUniformByStation(out, limit, func(w TranscriptWindow) string { return w.StationID }), nil
 }
 
 func segmentInWindow(w TranscriptWindow, s TranscriptSegment) bool {

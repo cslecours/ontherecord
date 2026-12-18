@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -12,48 +13,91 @@ import (
 	"github.com/cslecours/ontherecord/internal/intel"
 )
 
-const storiesCacheTTL = 60 * time.Second
+const (
+	storiesCacheTTL      = 60 * time.Second
+	storiesMaxDays       = 7
+	storiesWindowLimit   = 8000
+	storiesEntityLimit   = 50000
+	storiesComputeWindow = 30 * time.Second
+)
 
 type storiesCacheEntry struct {
 	resp      storiesResponse
 	expiresAt time.Time
 }
 
+type storiesInflight struct {
+	done chan struct{}
+	resp storiesResponse
+	err  error
+}
+
 type storiesCache struct {
-	mu      sync.RWMutex
-	entries map[string]storiesCacheEntry
+	mu       sync.Mutex
+	gen      uint64
+	entries  map[string]storiesCacheEntry
+	inflight map[string]*storiesInflight
 }
 
 func newStoriesCache() *storiesCache {
-	return &storiesCache{entries: make(map[string]storiesCacheEntry)}
+	return &storiesCache{
+		entries:  make(map[string]storiesCacheEntry),
+		inflight: make(map[string]*storiesInflight),
+	}
 }
 
-func (c *storiesCache) get(key string) (storiesResponse, bool) {
+func (c *storiesCache) getOrCompute(
+	ctx context.Context,
+	key string,
+	compute func(context.Context) (storiesResponse, error),
+) (storiesResponse, error) {
 	if c == nil {
-		return storiesResponse{}, false
+		return compute(ctx)
 	}
-	c.mu.RLock()
-	ent, ok := c.entries[key]
-	c.mu.RUnlock()
-	if !ok || time.Now().After(ent.expiresAt) {
-		return storiesResponse{}, false
-	}
-	return ent.resp, true
-}
 
-func (c *storiesCache) set(key string, resp storiesResponse) {
-	if c == nil {
-		return
-	}
 	c.mu.Lock()
-	if len(c.entries) >= 32 {
-		c.entries = make(map[string]storiesCacheEntry)
+	if ent, ok := c.entries[key]; ok && !time.Now().After(ent.expiresAt) {
+		c.mu.Unlock()
+		return ent.resp, nil
 	}
-	c.entries[key] = storiesCacheEntry{
-		resp:      resp,
-		expiresAt: time.Now().Add(storiesCacheTTL),
+	if call, ok := c.inflight[key]; ok {
+		c.mu.Unlock()
+		select {
+		case <-call.done:
+			return call.resp, call.err
+		case <-ctx.Done():
+			return storiesResponse{}, ctx.Err()
+		}
 	}
+	startGen := c.gen
+	call := &storiesInflight{done: make(chan struct{})}
+	c.inflight[key] = call
 	c.mu.Unlock()
+
+	computeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storiesComputeWindow)
+	defer cancel()
+
+	resp, err := compute(computeCtx)
+
+	c.mu.Lock()
+	call.resp = resp
+	call.err = err
+	if cur, ok := c.inflight[key]; ok && cur == call {
+		delete(c.inflight, key)
+	}
+	if err == nil && c.gen == startGen {
+		if len(c.entries) >= 32 {
+			c.entries = make(map[string]storiesCacheEntry)
+		}
+		c.entries[key] = storiesCacheEntry{
+			resp:      resp,
+			expiresAt: time.Now().Add(storiesCacheTTL),
+		}
+	}
+	close(call.done)
+	c.mu.Unlock()
+
+	return resp, err
 }
 
 func (c *storiesCache) invalidate() {
@@ -61,7 +105,9 @@ func (c *storiesCache) invalidate() {
 		return
 	}
 	c.mu.Lock()
+	c.gen++
 	c.entries = make(map[string]storiesCacheEntry)
+	c.inflight = make(map[string]*storiesInflight)
 	c.mu.Unlock()
 }
 
@@ -80,13 +126,10 @@ type storiesResponse struct {
 }
 
 func (s *Server) handleAPIStories(w http.ResponseWriter, r *http.Request) {
-	dateStr, days, fromUTC, toUTC, err := s.parseMentionWindow(r)
+	dateStr, days, fromUTC, toUTC, err := s.parseMentionWindowClamped(r, storiesMaxDays)
 	if err != nil {
 		http.Error(w, "invalid date (expected YYYY-MM-DD)", http.StatusBadRequest)
 		return
-	}
-	if days > 7 {
-		days = 7
 	}
 
 	q := r.URL.Query()
@@ -136,46 +179,44 @@ func (s *Server) handleAPIStories(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cacheKey := fmt.Sprintf("%s|%d|%s|%d|%d|%.2f|%s", dateStr, days, stationID, minStations, limit, threshold, model)
-	if cached, ok := s.storiesCache.get(cacheKey); ok {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(cached)
-		return
-	}
+	resp, err := s.storiesCache.getOrCompute(r.Context(), cacheKey, func(ctx context.Context) (storiesResponse, error) {
+		windows, err := s.store.ListEmbeddedWindows(ctx, model, fromUTC, toUTC, stationID, storiesWindowLimit)
+		if err != nil {
+			return storiesResponse{}, err
+		}
+		entities, err := s.store.ListEntitiesInRange(ctx, fromUTC, toUTC, stationID, storiesEntityLimit)
+		if err != nil {
+			s.log.Warn("stories: failed to load entities for labeling", "err", err)
+		}
 
-	windows, err := s.store.ListEmbeddedWindows(r.Context(), model, fromUTC, toUTC, stationID, 3000)
+		stories := intel.ClusterStories(windows, entities, intel.StoryClusterOptions{
+			ClusterThreshold: threshold,
+			MergeThreshold:   min(0.95, threshold+0.06),
+			MinStations:      minStations,
+			Limit:            limit,
+		})
+		if stories == nil {
+			stories = []intel.StoryCluster{}
+		}
+
+		return storiesResponse{
+			Timezone:          s.cfg.Timezone,
+			Date:              dateStr,
+			Days:              days,
+			WindowFromUTC:     fromUTC,
+			WindowToUTC:       toUTC,
+			SemanticAvailable: true,
+			Model:             model,
+			MinStations:       minStations,
+			AnalyzedWindows:   len(windows),
+			Count:             len(stories),
+			Stories:           stories,
+		}, nil
+	})
 	if err != nil {
 		http.Error(w, "failed to load embedded windows: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	entities, err := s.store.ListEntitiesInRange(r.Context(), fromUTC, toUTC, stationID, 5000)
-	if err != nil {
-		s.log.Warn("stories: failed to load entities for labeling", "err", err)
-	}
-
-	stories := intel.ClusterStories(windows, entities, intel.StoryClusterOptions{
-		ClusterThreshold: threshold,
-		MergeThreshold:   min(0.95, threshold+0.06),
-		MinStations:      minStations,
-		Limit:            limit,
-	})
-	if stories == nil {
-		stories = []intel.StoryCluster{}
-	}
-
-	resp := storiesResponse{
-		Timezone:          s.cfg.Timezone,
-		Date:              dateStr,
-		Days:              days,
-		WindowFromUTC:     fromUTC,
-		WindowToUTC:       toUTC,
-		SemanticAvailable: true,
-		Model:             model,
-		MinStations:       minStations,
-		AnalyzedWindows:   len(windows),
-		Count:             len(stories),
-		Stories:           stories,
-	}
-	s.storiesCache.set(cacheKey, resp)
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)
