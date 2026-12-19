@@ -14,10 +14,7 @@ import {
 } from '../../icons';
 import { OtrElement } from '../../lib/element';
 import { formatClock } from '../../lib/format';
-import {
-  describePlaybackDisplay,
-  type PlaybackDotState,
-} from '../../player/playback-display';
+import { describePlaybackDisplay, type PlaybackDotState } from '../../player/playback-display';
 import { playerController } from '../../player-controller';
 import { createSheet, sharedStyles } from '../../shared-styles';
 import playerViewCSS from './otr-player.css?inline';
@@ -276,7 +273,12 @@ export class OtrPlayer extends OtrElement {
     window.addEventListener(
       'keydown',
       (e) => {
-        if (e.key === 'Escape' && !e.defaultPrevented && !this.speedMenuEl.isOpen && this.jumpOpen) {
+        if (
+          e.key === 'Escape' &&
+          !e.defaultPrevented &&
+          !this.speedMenuEl.isOpen &&
+          this.jumpOpen
+        ) {
           this.jumpOpen = false;
           this.syncJumpDrawer();
         }

@@ -3,10 +3,7 @@ import type { PlaybackSnapshot } from '../../audio-engine';
 import { navigateTo, onOtrEvent } from '../../dom';
 import { iconLink, iconMore, iconPause, iconPlay, iconRadio, iconScissors } from '../../icons';
 import { OtrElement } from '../../lib/element';
-import {
-  describePlaybackDisplay,
-  type PlaybackDotState,
-} from '../../player/playback-display';
+import { describePlaybackDisplay, type PlaybackDotState } from '../../player/playback-display';
 import { playerController } from '../../player-controller';
 import { createSheet, sharedStyles } from '../../shared-styles';
 import dockCSS from './otr-player-dock.css?inline';
@@ -240,7 +237,12 @@ export class OtrPlayerDock extends OtrElement {
     window.addEventListener(
       'keydown',
       (e) => {
-        if (e.key === 'Escape' && !e.defaultPrevented && !this.speedMenuEl.isOpen && this.toolsOpen) {
+        if (
+          e.key === 'Escape' &&
+          !e.defaultPrevented &&
+          !this.speedMenuEl.isOpen &&
+          this.toolsOpen
+        ) {
           this.toolsOpen = false;
           this.syncTools();
         }

@@ -229,7 +229,8 @@ export class OtrSpeedMenu extends OtrElement {
     this.triggerBtn.classList.toggle('active', this.menuOpen);
     this.triggerBtn.setAttribute('aria-expanded', String(this.menuOpen));
     if (this.menuOpen && focusActive) {
-      const current = this.optionBtns.find((b) => b.classList.contains('active')) ?? this.optionBtns[0];
+      const current =
+        this.optionBtns.find((b) => b.classList.contains('active')) ?? this.optionBtns[0];
       current?.focus();
     }
   }

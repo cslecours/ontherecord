@@ -1,10 +1,5 @@
 import { html, render, type TemplateResult } from 'lit-html';
-import {
-  fetchSpeakers,
-  mergeSpeaker,
-  type Speaker,
-  type SpeakerDetail,
-} from '../../api';
+import { fetchSpeakers, mergeSpeaker, type Speaker, type SpeakerDetail } from '../../api';
 import { iconClose } from '../../icons';
 import { formatHumanDuration } from '../../lib/format';
 import { queryCache, queryKeys } from '../../lib/query';

@@ -4,7 +4,7 @@ import type { ThemePreference } from './lib/theme';
 
 export type MarkedPart = string | TemplateResult;
 
-export type SettingsDirtyTab = 'stations' | 'intel' | 'glossary';
+export type SettingsDirtyTab = 'stations' | 'watchlist' | 'aliases' | 'glossary';
 
 /** Compile-time map of all custom DOM events dispatched across component boundaries. */
 export interface OtrEventMap {

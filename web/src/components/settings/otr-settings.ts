@@ -7,13 +7,15 @@ import { isAbortError } from '../../lib/http';
 import { type SettingsTab, settingsTabForSearch } from '../../lib/nav';
 import { queryCache, queryKeys } from '../../lib/query';
 import { sharedStyles } from '../../shared-styles';
+import type { OtrSettingsAliases } from './otr-settings-aliases';
 import type { OtrSettingsBackup } from './otr-settings-backup';
 import type { OtrSettingsGlossary } from './otr-settings-glossary';
-import type { OtrSettingsIntel } from './otr-settings-intel';
 import type { OtrSettingsStations } from './otr-settings-stations';
+import type { OtrSettingsWatchlist } from './otr-settings-watchlist';
 import { settingsStyles } from './settings-styles';
 import './otr-settings-stations';
-import './otr-settings-intel';
+import './otr-settings-watchlist';
+import './otr-settings-aliases';
 import './otr-settings-glossary';
 import './otr-settings-backup';
 
@@ -21,7 +23,12 @@ type DirtyTabs = Record<SettingsDirtyTab, boolean>;
 
 export class OtrSettings extends OtrElement {
   private activeTab: SettingsTab = 'stations';
-  private dirtyTabs: DirtyTabs = { stations: false, intel: false, glossary: false };
+  private dirtyTabs: DirtyTabs = {
+    stations: false,
+    watchlist: false,
+    aliases: false,
+    glossary: false,
+  };
   private loadError = '';
 
   constructor() {
@@ -32,8 +39,12 @@ export class OtrSettings extends OtrElement {
     return this.$<OtrSettingsStations>('otr-settings-stations');
   }
 
-  private get intelEl(): OtrSettingsIntel {
-    return this.$<OtrSettingsIntel>('otr-settings-intel');
+  private get watchlistEl(): OtrSettingsWatchlist {
+    return this.$<OtrSettingsWatchlist>('otr-settings-watchlist');
+  }
+
+  private get aliasesEl(): OtrSettingsAliases {
+    return this.$<OtrSettingsAliases>('otr-settings-aliases');
   }
 
   private get glossaryEl(): OtrSettingsGlossary {
@@ -44,8 +55,12 @@ export class OtrSettings extends OtrElement {
     return this.$<OtrSettingsBackup>('otr-settings-backup');
   }
 
+  private get intelDirty(): boolean {
+    return this.dirtyTabs.watchlist || this.dirtyTabs.aliases;
+  }
+
   private get hasUnsavedChanges(): boolean {
-    return this.dirtyTabs.stations || this.dirtyTabs.intel || this.dirtyTabs.glossary;
+    return this.dirtyTabs.stations || this.intelDirty || this.dirtyTabs.glossary;
   }
 
   protected onConnect(): void {
@@ -63,8 +78,8 @@ export class OtrSettings extends OtrElement {
     const exampleRequested =
       new URLSearchParams(window.location.search).get('example') === 'watchlist';
     void this.load().then((loaded) => {
-      if (loaded && exampleRequested && this.intelEl.watchlistCount === 0) {
-        this.intelEl.addExampleWatchlistRule();
+      if (loaded && exampleRequested && this.watchlistEl.watchlistCount === 0) {
+        this.watchlistEl.addExampleWatchlistRule();
       }
       if (exampleRequested) {
         const url = new URL(window.location.href);
@@ -140,17 +155,17 @@ export class OtrSettings extends OtrElement {
         }
       }
 
-      this.dirtyTabs = { stations: false, intel: false, glossary: false };
+      this.dirtyTabs = { stations: false, watchlist: false, aliases: false, glossary: false };
       this.renderView();
       this.stationsEl.setData(data.stations || []);
-      this.intelEl.setData({
+      this.watchlistEl.setData({
         watchlist: data.watchlist || [],
-        aliases: data.aliases || [],
         namedSpeakers,
         extraSpeakerLabels,
         semanticAvailable: Boolean(data.semantic_available),
         speakersEnabled: data.speakers_enabled !== false,
       });
+      this.aliasesEl.setData(data.aliases || []);
       this.glossaryEl.setData(data.glossary || []);
       return true;
     } catch (err) {
@@ -180,7 +195,7 @@ export class OtrSettings extends OtrElement {
         id: 'intel',
         label: 'Watchlist & Aliases',
         icon: iconBell,
-        dirty: this.dirtyTabs.intel,
+        dirty: this.intelDirty,
       },
       {
         id: 'glossary',
@@ -226,9 +241,12 @@ export class OtrSettings extends OtrElement {
         </div>
 
         <div class=${`tab-panel ${this.activeTab === 'intel' ? '' : 'hidden'}`}>
-          <otr-settings-intel
+          <otr-settings-watchlist
             @dirty-change=${(e: OtrCustomEvent<'dirty-change'>) => this.onDirtyChange(e)}
-          ></otr-settings-intel>
+          ></otr-settings-watchlist>
+          <otr-settings-aliases
+            @dirty-change=${(e: OtrCustomEvent<'dirty-change'>) => this.onDirtyChange(e)}
+          ></otr-settings-aliases>
         </div>
 
         <div class=${`tab-panel ${this.activeTab === 'glossary' ? '' : 'hidden'}`}>
