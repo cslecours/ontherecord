@@ -11,7 +11,6 @@
     linear-gradient(155deg, var(--color-glass-specular-soft) 0%, transparent 55%),
     var(--color-status-warning-bg-subtle);
   backdrop-filter: blur(var(--blur-sm)) saturate(160%);
-  -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(160%);
   border: 1px solid var(--color-status-warning-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-glass-card);

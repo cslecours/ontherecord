@@ -100,7 +100,6 @@
     linear-gradient(180deg, var(--color-glass-specular-soft) 0%, transparent 75%),
     var(--color-bg-header-glass);
   backdrop-filter: blur(var(--blur-lg)) saturate(185%);
-  -webkit-backdrop-filter: blur(var(--blur-lg)) saturate(185%);
   border-bottom: 1px solid var(--color-glass-rim);
 }
 .tx-title-wrap {
@@ -226,14 +225,12 @@
     linear-gradient(155deg, var(--color-glass-specular-soft) 0%, transparent 45%),
     var(--color-glass-floating);
   backdrop-filter: blur(var(--blur-lg)) saturate(190%);
-  -webkit-backdrop-filter: blur(var(--blur-lg)) saturate(190%);
   color: var(--color-text-primary);
   box-shadow: var(--shadow-glass-floating);
 }
 .spk-dialog::backdrop {
   background: color-mix(in srgb, var(--color-bg-canvas) 54%, transparent);
   backdrop-filter: blur(var(--blur-sm)) saturate(140%);
-  -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(140%);
 }
 .spk-dialog h3 {
   margin: 0 0 var(--space-3);
@@ -275,7 +272,6 @@
     linear-gradient(155deg, var(--color-glass-specular-soft) 0%, transparent 45%),
     var(--color-glass-floating);
   backdrop-filter: blur(var(--blur-lg)) saturate(190%);
-  -webkit-backdrop-filter: blur(var(--blur-lg)) saturate(190%);
   border: 1px solid var(--color-glass-rim-strong);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-glass-floating);

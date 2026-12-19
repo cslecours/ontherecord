@@ -28,7 +28,6 @@
     linear-gradient(180deg, var(--color-glass-specular-soft) 0%, transparent 100%),
     var(--color-glass-surface-raised);
   backdrop-filter: blur(var(--blur-sm)) saturate(155%);
-  -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(155%);
   border: 1px solid var(--color-border-control);
   border-radius: var(--radius-full);
   min-height: var(--size-control-sm);
@@ -191,7 +190,6 @@
   padding: var(--space-1-5) var(--space-2-5);
   background: color-mix(in srgb, var(--color-bg-tooltip) 84%, transparent);
   backdrop-filter: blur(var(--blur-md)) saturate(180%);
-  -webkit-backdrop-filter: blur(var(--blur-md)) saturate(180%);
   border: 1px solid var(--color-glass-rim-strong);
   border-radius: var(--radius-lg);
   color: var(--color-text-tooltip);

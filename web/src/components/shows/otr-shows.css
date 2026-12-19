@@ -130,7 +130,6 @@
   display: grid;
   gap: var(--space-4);
   backdrop-filter: blur(var(--blur-md)) saturate(175%);
-  -webkit-backdrop-filter: blur(var(--blur-md)) saturate(175%);
   box-shadow: var(--shadow-glass-floating);
 }
 
@@ -246,7 +245,6 @@
     linear-gradient(180deg, var(--color-glass-specular-soft) 0%, transparent 100%),
     var(--color-glass-surface-raised);
   backdrop-filter: blur(var(--blur-sm)) saturate(155%);
-  -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(155%);
   color: var(--color-text-soft);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
@@ -346,7 +344,6 @@
     linear-gradient(180deg, var(--color-glass-specular-soft) 0%, transparent 100%),
     var(--color-glass-surface-raised);
   backdrop-filter: blur(var(--blur-sm)) saturate(155%);
-  -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(155%);
   color: var(--color-text-soft);
   cursor: pointer;
   box-shadow: var(--shadow-glass-control);
@@ -396,7 +393,6 @@
     linear-gradient(155deg, var(--color-glass-specular-soft) 0%, transparent 48%),
     var(--color-glass-surface);
   backdrop-filter: blur(var(--blur-md)) saturate(170%);
-  -webkit-backdrop-filter: blur(var(--blur-md)) saturate(170%);
   box-shadow: var(--shadow-glass-card);
   overflow: hidden;
   cursor: pointer;
@@ -472,7 +468,6 @@
   color: var(--color-text-soft);
   background: var(--color-glass-floating);
   backdrop-filter: blur(var(--blur-sm)) saturate(160%);
-  -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(160%);
   border: 1px solid var(--color-glass-rim);
   padding: var(--space-0-5) var(--space-2);
   border-radius: var(--radius-full);
@@ -496,7 +491,6 @@
   color: var(--color-text-strong);
   background: var(--color-glass-floating);
   backdrop-filter: blur(var(--blur-sm)) saturate(160%);
-  -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(160%);
   border: 1px solid var(--color-glass-rim);
   padding: var(--space-0-5) var(--space-2);
   border-radius: var(--radius-full);
@@ -576,7 +570,6 @@
     linear-gradient(155deg, var(--color-glass-specular-soft) 0%, transparent 48%),
     var(--color-glass-surface);
   backdrop-filter: blur(var(--blur-md)) saturate(170%);
-  -webkit-backdrop-filter: blur(var(--blur-md)) saturate(170%);
   box-shadow: var(--shadow-glass-card);
   overflow: hidden;
   transition:
@@ -672,7 +665,6 @@
   border-radius: var(--radius-full);
   background: var(--color-glass-floating);
   backdrop-filter: blur(var(--blur-sm)) saturate(160%);
-  -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(160%);
   border: 1px solid var(--color-glass-rim);
   font-size: var(--font-size-xs);
   color: var(--color-text-soft);
