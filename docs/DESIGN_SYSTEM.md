@@ -86,8 +86,9 @@ Strict token usage is **automatically enforced** by [`web/tests/tokens.test.ts`]
 1. **No raw color literals** (`#hex`, `rgb()`, `rgba()`, `hsl()`, `hsla()`, `oklch()`, etc.) in any file under `web/src/` outside `tokens.generated.css` and `tokens-preview.generated.css`.
 2. **No fallback values on design tokens** inside `var(--...)` (e.g. write `var(--color-text-muted)`, never `var(--color-text-muted, #8c96ad)`). Only runtime-measured layout variables (`--header-height`, `--dock-height`) may carry fallbacks.
 3. **No undefined CSS variables**: Every `var(--...)` used in `web/src/` must exist in `tokens.generated.css` or the runtime layout allowlist.
-4. **No raw `font-family` or `z-index` literals**: Always use `--font-family-*` and `--z-*`.
-5. **No hardcoded color arrays in TypeScript**: Dynamic visual categories (such as timeline show segments in `otr-timeline.ts`) reference semantic CSS variables (`var(--color-timeline-show-1)` .. `var(--color-timeline-show-6)`) so theme switches apply instantaneously without re-rendering.
+4. **No raw `font-family`, `font-weight`, `line-height`, `border-radius`, `blur()`, `z-index`, spacing (`padding`/`margin`/`gap`), or duration literals**: Always use `--font-*`, `--radius-*`, `--blur-*`, `--z-*`, `--space-*`, `--size-*`, and `--duration-*`.
+5. **No dead design tokens**: Every emitted CSS custom property must be actively referenced in `web/src/`.
+6. **No hardcoded color arrays in TypeScript**: Dynamic visual categories (such as timeline show segments in `otr-timeline.ts`) reference semantic CSS variables (`var(--color-timeline-show-1)` .. `var(--color-timeline-show-6)`) so theme switches apply instantaneously without re-rendering.
 
 ---
 

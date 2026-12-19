@@ -61,7 +61,7 @@
 }
 .related-item-text {
   font-size: var(--font-size-sm);
-  line-height: 1.5;
+  line-height: var(--font-line-height-relaxed);
   color: var(--color-text-primary);
 }
 .related-sim {

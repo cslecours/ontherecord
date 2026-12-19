@@ -66,10 +66,10 @@
   font-size: var(--font-size-2xs);
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-muted);
-  background: var(--color-bg-surface-raised);
-  border: 1px solid var(--color-border-default);
+  background: var(--color-glass-surface-raised);
+  border: 1px solid var(--color-glass-rim);
   border-radius: var(--radius-full);
-  padding: 1px var(--space-2);
+  padding: var(--space-0-5) var(--space-2);
   max-width: 140px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -109,19 +109,19 @@
   gap: var(--space-2);
 }
 .tx-chip svg {
-  width: 11px;
-  height: 11px;
+  width: var(--size-icon-xs);
+  height: var(--size-icon-xs);
   vertical-align: -1px;
 }
 .tx-speaker-pill svg {
-  width: 11px;
-  height: 11px;
+  width: var(--size-icon-xs);
+  height: var(--size-icon-xs);
   flex-shrink: 0;
   opacity: 0.8;
 }
 .tx-head h2 svg {
-  width: 15px;
-  height: 15px;
+  width: var(--size-icon-md);
+  height: var(--size-icon-md);
 }
 .tx-counts {
   font-size: var(--font-size-sm);
@@ -133,8 +133,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
-  background: var(--color-bg-surface-deep);
-  border: 1px solid var(--color-border-default);
+  background: var(--color-glass-surface-inner);
+  border: 1px solid var(--color-glass-rim);
   border-radius: var(--radius-md);
   padding: var(--space-0-5) var(--space-2);
   font-size: var(--font-size-xs);
@@ -152,7 +152,7 @@
   gap: var(--space-0-5);
   min-height: var(--size-target-min);
   min-width: var(--size-target-min);
-  background: var(--color-bg-surface-raised);
+  background: var(--color-glass-surface-raised);
   border: 1px solid var(--color-border-control);
   color: var(--color-status-warning-soft);
   border-radius: var(--radius-sm);
@@ -189,10 +189,10 @@
   gap: var(--space-1);
   min-height: var(--size-target-min);
   max-width: 170px;
-  padding: 2px var(--space-2);
+  padding: var(--space-0-5) var(--space-2);
   border-radius: var(--radius-full);
   border: 1px solid var(--color-border-control);
-  background: var(--color-bg-surface-raised);
+  background: var(--color-glass-surface-raised);
   color: var(--color-text-primary);
   font: inherit;
   font-size: var(--font-size-2xs);

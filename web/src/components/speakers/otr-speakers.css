@@ -36,8 +36,8 @@
   padding: var(--space-2-5) var(--space-3);
   margin-bottom: var(--space-3);
   border-radius: var(--radius-lg);
-  border: 1px solid var(--color-border-default);
-  background: var(--color-bg-surface-deep);
+  border: 1px solid var(--color-glass-rim);
+  background: var(--color-glass-surface-inner);
   font-size: var(--font-size-sm);
 }
 .spk-progress-row {
@@ -67,8 +67,8 @@
   padding: var(--space-2-5) var(--space-3);
   margin-bottom: var(--space-3);
   border-radius: var(--radius-lg);
-  border: 1px solid var(--color-border-default);
-  background: var(--color-bg-surface-deep);
+  border: 1px solid var(--color-glass-rim);
+  background: var(--color-glass-surface-inner);
   font-size: var(--font-size-sm);
 }
 
@@ -170,8 +170,8 @@
   flex-shrink: 0;
 }
 .spk-avatar {
-  width: 34px;
-  height: 34px;
+  width: var(--size-avatar);
+  height: var(--size-avatar);
   border-radius: var(--radius-full);
   display: inline-flex;
   align-items: center;
@@ -202,9 +202,9 @@
   background: var(--color-timeline-show-6);
 }
 .spk-avatar.unnamed {
-  background: var(--color-bg-surface-hover);
+  background: var(--color-glass-surface-raised);
   color: var(--color-text-muted);
-  border: 1px solid var(--color-border-default);
+  border: 1px solid var(--color-glass-rim);
 }
 
 .spk-card-main {
@@ -255,11 +255,11 @@
 }
 .spk-icon-btn:hover {
   color: var(--color-text-primary);
-  background: var(--color-bg-surface-hover);
+  background: var(--color-glass-surface-hover);
 }
 .spk-icon-btn svg {
-  width: 14px;
-  height: 14px;
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
 }
 
 .spk-notes {
@@ -276,10 +276,10 @@
   font-variant-numeric: tabular-nums;
 }
 .spk-station-pill {
-  padding: 1px var(--space-1-5);
+  padding: var(--space-0-5) var(--space-1-5);
   border-radius: var(--radius-full);
-  border: 1px solid var(--color-border-chip);
-  background: var(--color-bg-surface-pill);
+  border: 1px solid var(--color-glass-rim);
+  background: var(--color-glass-surface-inner);
   color: var(--color-text-soft);
   font-size: var(--font-size-2xs);
 }
@@ -374,7 +374,7 @@
 .spk-show-track {
   height: 5px;
   border-radius: var(--radius-full);
-  background: var(--color-bg-surface);
+  background: var(--color-glass-surface);
   overflow: hidden;
 }
 .spk-show-fill {
@@ -405,8 +405,8 @@
   gap: var(--space-2);
   padding: var(--space-1-5) var(--space-2);
   border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border-subtle);
-  background: var(--color-bg-surface);
+  border: 1px solid var(--color-glass-rim);
+  background: var(--color-glass-surface);
   font-size: var(--font-size-xs);
 }
 .spk-quote-body {
@@ -523,8 +523,8 @@
   margin: var(--space-3) 0;
   padding: var(--space-2-5);
   border-radius: var(--radius-lg);
-  border: 1px solid var(--color-border-default);
-  background: var(--color-bg-surface-deep);
+  border: 1px solid var(--color-glass-rim);
+  background: var(--color-glass-surface-inner);
 }
 .spk-similar-lbl {
   font-size: var(--font-size-2xs);
@@ -544,8 +544,8 @@
   gap: var(--space-1-5);
   padding: var(--space-2-5);
   border-radius: var(--radius-lg);
-  border: 1px solid var(--color-border-default);
-  background: var(--color-bg-surface-raised);
+  border: 1px solid var(--color-glass-rim);
+  background: var(--color-glass-surface-raised);
 }
 .spk-merge-dir-row {
   display: flex;
@@ -567,8 +567,8 @@
   overflow-y: auto;
   padding: var(--space-1-5);
   border-radius: var(--radius-lg);
-  border: 1px solid var(--color-border-default);
-  background: var(--color-bg-surface-deep);
+  border: 1px solid var(--color-glass-rim);
+  background: var(--color-glass-surface-inner);
 }
 .spk-picker-item {
   display: flex;
@@ -587,7 +587,7 @@
   cursor: pointer;
 }
 .spk-picker-item:hover {
-  background: var(--color-bg-surface-hover);
+  background: var(--color-glass-surface-hover);
 }
 .spk-picker-item.selected {
   border-color: var(--color-accent-default);
@@ -613,6 +613,6 @@
   gap: var(--space-1);
   padding: var(--space-2);
   border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border-subtle);
-  background: var(--color-bg-surface);
+  border: 1px solid var(--color-glass-rim);
+  background: var(--color-glass-surface);
 }

@@ -27,18 +27,12 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 | `--color-bg-surface-raised` | `color.bg.surfaceRaised` | `#1b2230` (`palette.slate.800`) | `#eef2f9` (`palette.slate.75`) | Secondary controls, buttons, and station pills. |
 | `--color-bg-surface-hover` | `color.bg.surfaceHover` | `#232d40` (`palette.slate.750`) | `#e2e8f0` (`palette.slate.200`) | Hover state for raised controls. |
 | `--color-bg-surface-deep` | `color.bg.surfaceDeep` | `#0e131d` (`palette.slate.925`) | `#f1f5f9` (`palette.slate.100`) | Recessed containers such as form inputs, timeline track, and speed group. |
-| `--color-bg-surface-inner` | `color.bg.surfaceInner` | `#0f141e` (`palette.slate.900`) | `#f6f8fc` (`palette.slate.25`) | Nested cards inside primary cards (search hits, station config cards). |
-| `--color-bg-surface-pill` | `color.bg.surfacePill` | `#101520` (`palette.slate.875`) | `#f1f5f9` (`palette.slate.100`) | Subtle pills, filter tabs, and legend strips. |
 | `--color-bg-bar-track` | `color.bg.barTrack` | `#1f2737` (`palette.slate.775`) | `#e2e8f0` (`palette.slate.200`) | Unfilled progress bar track. |
 | `--color-bg-header-glass` | `color.bg.headerGlass` | `rgb(20 25 35 / 0.62)` | `rgb(255 255 255 / 0.66)` | Translucent sticky header and transcript toolbar background. |
 | `--color-bg-dock-glass` | `color.bg.dockGlass` | `rgb(15 20 30 / 0.68)` | `rgb(255 255 255 / 0.72)` | Translucent fixed bottom player dock background. |
 | `--color-bg-tooltip` | `color.bg.tooltip` | `#0b0e14` (`palette.slate.975`) | `#0f172a` (`palette.slate.910`) | Floating timeline hover tooltip background. |
 | `--color-border-default` | `color.border.default` | `#262f42` (`palette.slate.700`) | `#cbd5e1` (`palette.slate.300`) | Default structural border for cards, tables, and inputs. |
 | `--color-border-subtle` | `color.border.subtle` | `rgb(38 47 66 / 0.65)` | `rgb(203 213 225 / 0.7)` | Low-emphasis internal dividers (show bar, transcript legend). |
-| `--color-border-button` | `color.border.button` | `#2a354b` (`palette.slate.675`) | `#cbd5e1` (`palette.slate.300`) | Default button border. |
-| `--color-border-hover` | `color.border.hover` | `#3b4c6e` (`palette.slate.575`) | `#94a3b8` (`palette.slate.450`) | Interactive border hover state. |
-| `--color-border-chip` | `color.border.chip` | `#2e3b52` (`palette.slate.650`) | `#cbd5e1` (`palette.slate.300`) | Compact clip chip border. |
-| `--color-border-tooltip` | `color.border.tooltip` | `#334155` (`palette.slate.600`) | `#334155` (`palette.slate.600`) | Timeline tooltip border. |
 | `--color-border-tick` | `color.border.tick` | `#334155` (`palette.slate.600`) | `#94a3b8` (`palette.slate.450`) | Timeline axis tick mark. |
 | `--color-border-control` | `color.border.control` | `rgb(148 168 201 / 0.68)` | `rgb(82 99 125 / 0.78)` | WCAG 2.2 AA (>=3:1) translucent boundary border for interactive controls and form inputs. |
 | `--color-text-primary` | `color.text.primary` | `#e8ecf5` (`palette.slate.150`) | `#1e293b` (`palette.slate.825`) | Default UI body and control text. |
@@ -119,18 +113,12 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 | `--color-bg-surface-raised` | `#251d1a` | `#20163b` | `#112216` | `#ebe3d5` | `#e8eadb` | `#fce7f3` |
 | `--color-bg-surface-hover` | `#312622` | `#2c1f50` | `#18301f` | `#dfd5c3` | `#dce0cc` | `#fbcfe8` |
 | `--color-bg-surface-deep` | `#140f0e` | `#100a1f` | `#07100a` | `#eee7da` | `#edf0e4` | `#faf0f6` |
-| `--color-bg-surface-inner` | `#171210` | `#130c24` | `#09130c` | `#f6f1e7` | `#f6f7ef` | `#fef7fb` |
-| `--color-bg-surface-pill` | `#1e1715` | `#1a1230` | `#0e1c12` | `#ece5d8` | `#ebeee1` | `#fbe9f4` |
 | `--color-bg-bar-track` | `#2c221e` | `#281c47` | `#162b1c` | `#dfd5c3` | `#dce0cc` | `#f5d0e6` |
 | `--color-bg-header-glass` | `rgb(27 21 19 / 0.62)` | `rgb(22 15 41 / 0.62)` | `rgb(11 22 14 / 0.62)` | `rgb(252 249 242 / 0.66)` | `rgb(253 252 247 / 0.66)` | `rgb(255 255 255 / 0.66)` |
 | `--color-bg-dock-glass` | `rgb(23 18 16 / 0.68)` | `rgb(19 12 36 / 0.68)` | `rgb(9 19 12 / 0.68)` | `rgb(252 249 242 / 0.72)` | `rgb(253 252 247 / 0.72)` | `rgb(255 255 255 / 0.72)` |
 | `--color-bg-tooltip` | `#0d0a09` | `#090512` | `#030804` | `#1f1b16` | `#18261c` | `#2e1036` |
 | `--color-border-default` | `#382b26` | `#35255e` | `#1c3b25` | `#cfc4b0` | `#c5ccb9` | `#ebb8d6` |
 | `--color-border-subtle` | `rgb(56 43 38 / 0.65)` | `rgb(53 37 94 / 0.65)` | `rgb(28 59 37 / 0.65)` | `rgb(207 196 176 / 0.7)` | `rgb(197 204 185 / 0.7)` | `rgb(235 184 214 / 0.7)` |
-| `--color-border-button` | `#41322c` | `#402d70` | `#23472d` | `#c7baa4` | `#bdc5b0` | `#e6a8cc` |
-| `--color-border-hover` | `#5e483f` | `#6647ad` | `#367047` | `#9c8d74` | `#8c997c` | `#c773a6` |
-| `--color-border-chip` | `#473630` | `#48337d` | `#285234` | `#c7baa4` | `#bdc5b0` | `#e6a8cc` |
-| `--color-border-tooltip` | `#523e36` | `#583e99` | `#2f613e` | `#4a4137` | `#384f3f` | `#5c2869` |
 | `--color-border-tick` | `#523e36` | `#583e99` | `#2f613e` | `#9c8d74` | `#8c997c` | `#c773a6` |
 | `--color-border-control` | `rgb(174 150 138 / 0.68)` | `rgb(168 145 219 / 0.68)` | `rgb(102 176 122 / 0.7)` | `rgb(100 89 74 / 0.78)` | `rgb(82 104 88 / 0.78)` | `rgb(128 69 115 / 0.75)` |
 | `--color-text-primary` | `#f5ede8` | `#f2ebff` | `#d8f7e0` | `#26211b` | `#1f2e24` | `#2e1036` |
@@ -206,7 +194,6 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 
 | CSS Variable | DTCG Token | Dark | Light | Description |
 | --- | --- | --- | --- | --- |
-| `--shadow-dock` | `shadow.dock` | `0 -10px 30px 0 rgb(0 0 0 / 0.45)` | `0 -8px 24px 0 rgb(15 23 42 / 0.1)` | Upward elevation shadow for the fixed bottom player dock. |
 | `--shadow-trim-handle` | `shadow.trimHandle` | `0 2px 8px 0 rgb(0 0 0 / 0.45)` | `0 2px 6px 0 rgb(15 23 42 / 0.2)` | Shadow beneath draggable timeline trim handles. |
 | `--shadow-playhead` | `shadow.playhead` | `0 0 8px 0 rgb(248 250 252 / 0.8)` | `0 0 6px 0 rgb(15 23 42 / 0.35)` | Halo glow around the timeline playhead. |
 | `--shadow-dot-success` | `shadow.dotSuccess` | `0 0 8px 0 rgb(34 197 94 / 0.75)` | `0 0 6px 0 rgb(22 163 74 / 0.45)` | Glow around active recording and playing status dots. |
@@ -222,7 +209,6 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 
 | CSS Variable | On Air | Synthwave | Phosphor | Newsprint | Matcha | Bubblegum |
 | --- | --- | --- | --- | --- | --- | --- |
-| `--shadow-dock` | `0 -10px 30px 0 rgb(0 0 0 / 0.5)` | `0 -10px 30px 0 rgb(0 0 0 / 0.5)` | `0 -10px 30px 0 rgb(0 0 0 / 0.5)` | `0 -8px 24px 0 rgb(31 27 22 / 0.12)` | `0 -8px 24px 0 rgb(24 38 28 / 0.12)` | `0 -8px 24px 0 rgb(46 16 54 / 0.12)` |
 | `--shadow-trim-handle` | `0 2px 8px 0 rgb(0 0 0 / 0.48)` | `0 2px 8px 0 rgb(0 0 0 / 0.48)` | `0 2px 8px 0 rgb(0 0 0 / 0.48)` | `0 2px 6px 0 rgb(31 27 22 / 0.2)` | `0 2px 6px 0 rgb(24 38 28 / 0.2)` | `0 2px 6px 0 rgb(46 16 54 / 0.2)` |
 | `--shadow-playhead` | `0 0 10px 0 rgb(255 107 74 / 0.8)` | `0 0 10px 0 rgb(255 92 214 / 0.8)` | `0 0 10px 0 rgb(57 229 119 / 0.8)` | `0 0 6px 0 rgb(20 17 14 / 0.35)` | `0 0 6px 0 rgb(17 28 21 / 0.35)` | `0 0 6px 0 rgb(29 8 36 / 0.35)` |
 | `--shadow-dot-success` | `0 0 9px 0 rgb(52 211 153 / 0.8)` | `0 0 9px 0 rgb(46 232 154 / 0.8)` | `0 0 9px 0 rgb(74 222 128 / 0.8)` | `0 0 6px 0 rgb(31 122 76 / 0.45)` | `0 0 6px 0 rgb(35 122 69 / 0.45)` | `0 0 6px 0 rgb(13 138 88 / 0.45)` |
@@ -245,7 +231,6 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 | `--radius-md` | `10px` | `5px` | `4px` | `0` | `2px` | `11px` | `16px` |
 | `--radius-lg` | `14px` | `6px` | `5px` | `0` | `3px` | `14px` | `20px` |
 | `--radius-xl` | `20px` | `8px` | `6px` | `0` | `4px` | `18px` | `24px` |
-| `--radius-2xl` | `26px` | `26px` | `26px` | `0` | `6px` | `26px` | `28px` |
 | `--radius-full` | `999px` | `6px` | `4px` | `2px` | `3px` | `999px` | `999px` |
 
 ## Typography
@@ -267,6 +252,7 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 | `--font-weight-semibold` | `font.weight.semibold` | `fontWeight` | `600` | Navigation links, highlighted marks, field labels, and show names. |
 | `--font-weight-bold` | `font.weight.bold` | `fontWeight` | `700` | KPI values, badges, primary actions, and active titles. |
 | `--font-weight-extrabold` | `font.weight.extrabold` | `fontWeight` | `800` | Application brand wordmark. |
+| `--font-line-height-none` | `font.lineHeight.none` | `number` | `1` | Unitless 1 line-height for icon-only close buttons and decorative watermarks. |
 | `--font-line-height-tight` | `font.lineHeight.tight` | `number` | `1.15` | Compact readouts and wall-clock displays. |
 | `--font-line-height-snug` | `font.lineHeight.snug` | `number` | `1.25` | Buttons, chips, and compact controls. |
 | `--font-line-height-normal` | `font.lineHeight.normal` | `number` | `1.45` | Default UI body copy and tables. |
@@ -282,7 +268,6 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 
 | CSS Variable | DTCG Token | Type | Value | Description |
 | --- | --- | --- | --- | --- |
-| `--space-0` | `space.0` | `dimension` | `0` |  |
 | `--space-1` | `space.1` | `dimension` | `0.25rem` | 4px tight gap. |
 | `--space-2` | `space.2` | `dimension` | `0.5rem` | 8px compact spacing. |
 | `--space-3` | `space.3` | `dimension` | `0.75rem` | 12px standard group gap. |
@@ -299,10 +284,15 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 
 | CSS Variable | DTCG Token | Type | Value | Description |
 | --- | --- | --- | --- | --- |
+| `--size-icon-xs` | `size.iconXs` | `dimension` | `12px` | Micro icons inside compact chips, pills, and scroll-hint chevrons. |
+| `--size-icon-sm` | `size.iconSm` | `dimension` | `14px` | Standard inline button and summary icons. |
+| `--size-icon-md` | `size.iconMd` | `dimension` | `16px` | Navigation, heading, and icon-button SVGs. |
 | `--size-checkbox` | `size.checkbox` | `dimension` | `18px` | Standard checkbox control dimension. |
+| `--size-step-badge` | `size.stepBadge` | `dimension` | `22px` | Circular pipeline step number badge dimension. |
 | `--size-target-min` | `size.targetMin` | `dimension` | `24px` | WCAG 2.2 AA (2.5.8) minimum interactive target size for chips, icon actions, close buttons, and segmented options. |
 | `--size-control-sm` | `size.controlSm` | `dimension` | `28px` | Compact control height for small buttons, tabs, station pills, show pills, and inline help triggers. |
 | `--size-control-md` | `size.controlMd` | `dimension` | `32px` | Standard square icon button and toolbar control size. |
+| `--size-avatar` | `size.avatar` | `dimension` | `34px` | Circular speaker avatar and poster play badge size. |
 | `--size-control-lg` | `size.controlLg` | `dimension` | `36px` | Large compact pill/trigger dimension (such as sidebar scroll-hint width). |
 
 ## Border Radius
@@ -315,7 +305,6 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 | `--radius-md` | `radius.md` | `dimension` | `10px` | Buttons, inputs, selects, tabs, nav links, and segmented trays. |
 | `--radius-lg` | `radius.lg` | `dimension` | `14px` | Nested cards, popovers, recessed wells, timeline track, and trim drawer. |
 | `--radius-xl` | `radius.xl` | `dimension` | `20px` | Top-level glass surfaces (cards, floating sidebar, dock, hero, dialogs). |
-| `--radius-2xl` | `radius.2xl` | `dimension` | `26px` | Floating glass chrome such as the player dock island, sidebar rail, and modal dialogs. |
 | `--radius-full` | `radius.full` | `dimension` | `999px` | Pills, badges, progress bars, and status dots. |
 
 ## Glass Blur
@@ -333,6 +322,7 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 | `--duration-fast` | `duration.fast` | `duration` | `100ms` | Immediate hover and tooltip opacity transitions. |
 | `--duration-normal` | `duration.normal` | `duration` | `140ms` | Standard control background, border, and turn transitions. |
 | `--duration-slow` | `duration.slow` | `duration` | `300ms` | Progress bar width transitions. |
+| `--duration-pulse` | `duration.pulse` | `duration` | `1500ms` | Live on-air indicator pulse cycle duration. |
 
 ## Z-Index Layers
 

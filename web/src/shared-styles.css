@@ -765,6 +765,10 @@ dialog.otr-dialog[open] {
   .icon-btn {
     background: var(--color-bg-surface-raised);
   }
+  .btn:hover:not(:disabled),
+  .icon-btn:hover {
+    background: var(--color-bg-surface-hover);
+  }
 }
 
 @media (forced-colors: active) {

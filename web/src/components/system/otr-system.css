@@ -40,7 +40,7 @@
   box-shadow: var(--shadow-glass-control);
 }
 .subtab svg {
-  width: 15px;
-  height: 15px;
+  width: var(--size-icon-md);
+  height: var(--size-icon-md);
   flex-shrink: 0;
 }

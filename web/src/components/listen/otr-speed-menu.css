@@ -55,7 +55,7 @@
 }
 
 .speed-opt:hover {
-  background: var(--color-bg-surface-hover);
+  background: var(--color-glass-surface-hover);
 }
 
 .speed-opt.active {

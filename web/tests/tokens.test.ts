@@ -125,9 +125,18 @@ describe('DTCG 2025.10 design tokens', () => {
     const rawColorRe = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\s*\(/g;
     const varCallRe = /var\(\s*(--[a-z0-9-]+)(\s*,[^)]+)?\)/g;
     const fontFamilyRe = /font-family\s*:\s*([^;]+);/g;
+    const fontWeightRe = /font-weight\s*:\s*([^;]+);/g;
+    const lineHeightRe = /line-height\s*:\s*([^;]+);/g;
+    const borderRadiusRe = /border-radius\s*:\s*([^;]+);/g;
+    const blurRe = /blur\(\s*([^)]+)\)/g;
     const zIndexRe = /z-index\s*:\s*([^;]+);/g;
+    const spacingPropRe =
+      /(?:^|[{;\n])\s*(?:padding|margin|gap|row-gap|column-gap)(?:-[a-z]+)?\s*:\s*([^;{}]+);/g;
+    const timingPropRe =
+      /(?:^|[{;\n])\s*(?:transition|transition-duration|animation|animation-duration)\s*:\s*([^;{}]+);/g;
 
     const violations: string[] = [];
+    const usedVars = new Set<string>();
 
     for (const file of cssFiles) {
       const rel = relative(webDir, file);
@@ -140,6 +149,7 @@ describe('DTCG 2025.10 design tokens', () => {
       for (const m of text.matchAll(varCallRe)) {
         const varName = m[1];
         const fallback = m[2];
+        usedVars.add(varName);
         if (!artifacts.cssVars.has(varName) && !RUNTIME_LAYOUT_VARS.has(varName)) {
           violations.push(`${rel}: undefined CSS token "${varName}"`);
         }
@@ -155,11 +165,71 @@ describe('DTCG 2025.10 design tokens', () => {
         }
       }
 
+      for (const m of text.matchAll(fontWeightRe)) {
+        const val = m[1].trim();
+        if (!val.startsWith('var(--font-weight-') && val !== 'inherit') {
+          violations.push(`${rel}: raw font-weight "${val}" (use var(--font-weight-*))`);
+        }
+      }
+
+      for (const m of text.matchAll(lineHeightRe)) {
+        const val = m[1].trim();
+        if (!val.startsWith('var(--font-line-height-') && val !== 'inherit') {
+          violations.push(`${rel}: raw line-height "${val}" (use var(--font-line-height-*))`);
+        }
+      }
+
+      for (const m of text.matchAll(borderRadiusRe)) {
+        const val = m[1].trim();
+        const stripped = val.replace(/var\(--radius-[a-z0-9-]+\)/g, '').trim();
+        if (stripped && !/^(?:0\s*)+$/.test(stripped)) {
+          violations.push(`${rel}: raw border-radius "${val}" (use var(--radius-*))`);
+        }
+      }
+
+      for (const m of text.matchAll(blurRe)) {
+        const val = m[1].trim();
+        if (!val.startsWith('var(--blur-')) {
+          violations.push(`${rel}: raw blur(${val}) (use var(--blur-*))`);
+        }
+      }
+
       for (const m of text.matchAll(zIndexRe)) {
         const val = m[1].trim();
         if (!val.startsWith('var(--z-') && val !== 'auto') {
           violations.push(`${rel}: raw z-index "${val}" (use var(--z-*))`);
         }
+      }
+
+      for (const m of text.matchAll(spacingPropRe)) {
+        const val = m[1].trim();
+        const stripped = val.replace(/var\([^)]+\)/g, '');
+        const rawDims = stripped.match(/-?\d*\.?\d+(?:px|rem)\b/g);
+        if (rawDims?.some((d) => !/^0(?:px|rem)?$/.test(d))) {
+          violations.push(`${rel}: raw spacing "${val}" (use var(--space-*) or var(--size-*))`);
+        }
+      }
+
+      for (const m of text.matchAll(timingPropRe)) {
+        const val = m[1].trim();
+        const stripped = val.replace(/var\([^)]+\)/g, '');
+        if (/\b\d*\.?\d+m?s\b/.test(stripped)) {
+          violations.push(`${rel}: raw duration in "${val}" (use var(--duration-*))`);
+        }
+      }
+    }
+
+    // Collect TS var() references too before checking for unused tokens
+    for (const file of collectFiles(srcDir, ['.ts'])) {
+      const text = readFileSync(file, 'utf8');
+      for (const m of text.matchAll(varCallRe)) {
+        usedVars.add(m[1]);
+      }
+    }
+
+    for (const cssVar of artifacts.cssVars as Set<string>) {
+      if (!usedVars.has(cssVar)) {
+        violations.push(`unused design token "${cssVar}" (remove or reference in web/src/)`);
       }
     }
 

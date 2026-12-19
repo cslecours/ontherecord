@@ -104,7 +104,7 @@
   margin-right: var(--space-0-5);
 }
 .tx-export-lbl svg {
-  width: 12px;
-  height: 12px;
+  width: var(--size-icon-xs);
+  height: var(--size-icon-xs);
   flex-shrink: 0;
 }

@@ -39,8 +39,8 @@
   box-shadow: var(--shadow-glass-control);
 }
 .subtab svg {
-  width: 15px;
-  height: 15px;
+  width: var(--size-icon-md);
+  height: var(--size-icon-md);
   flex-shrink: 0;
 }
 .dirty-dot {
@@ -153,7 +153,7 @@ textarea.glossary-box {
 .shows-box {
   margin-top: var(--space-2-5);
   padding-top: var(--space-2-5);
-  border-top: 1px solid var(--color-border-default);
+  border-top: 1px solid var(--color-glass-rim);
 }
 .shows-table input[type="text"],
 .shows-table input[type="time"] {
@@ -269,8 +269,8 @@ input[type="file"] {
   font-weight: var(--font-weight-medium);
 }
 .watch-chip svg {
-  width: 12px;
-  height: 12px;
+  width: var(--size-icon-xs);
+  height: var(--size-icon-xs);
   color: var(--color-accent-default);
 }
 .watch-chip-rm {
@@ -286,7 +286,7 @@ input[type="file"] {
   cursor: pointer;
   padding: 0;
   font: inherit;
-  line-height: 1;
+  line-height: var(--font-line-height-none);
 }
 .watch-chip-rm:hover {
   color: var(--color-text-strong);
