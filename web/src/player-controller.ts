@@ -22,7 +22,15 @@ import {
   type VisibilityPollerDocument,
   type VisibilityPollerWindow,
 } from './lib/query';
-import { findSegmentAtMs, foldAccentLower, type IndexedSegment } from './transcript-layout';
+import {
+  PlayerTranscriptStore,
+  type TimelineMarker,
+  type TranscriptStatus,
+} from './player/transcript-store';
+import { PlayerTrimState, type TrimShowMeta } from './player/trim-state';
+import type { IndexedSegment } from './transcript-layout';
+
+export type { TimelineMarker, TranscriptStatus, TrimShowMeta };
 
 export interface RoutePlayerParams {
   station?: string;
@@ -30,17 +38,10 @@ export interface RoutePlayerParams {
   atMs?: number;
 }
 
-export interface TimelineMarker {
-  ms: number;
-  label: string;
-}
-
 export interface LocateSegmentDetail {
   segmentId: number | null;
   smooth: boolean;
 }
-
-export type TranscriptStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export interface PlayerEventMap {
   state: undefined;
@@ -93,16 +94,14 @@ export class PlayerController extends EventTarget {
     date?: string,
     signal?: AbortSignal,
   ) => Promise<TimelineResponse>;
-  private fetchTranscriptFn: (
-    station: string,
-    date?: string,
-    signal?: AbortSignal,
-  ) => Promise<TranscriptResponse>;
   private buildLiveStreamURLFn: (station: string) => string;
   private setIntervalFn?: (fn: () => void, ms: number) => ReturnType<typeof setInterval>;
   private clearIntervalFn?: (id: ReturnType<typeof setInterval>) => void;
   private documentDep?: VisibilityPollerDocument | null;
   private windowDep?: VisibilityPollerWindow | null;
+
+  private readonly trim = new PlayerTrimState();
+  private readonly transcript: PlayerTranscriptStore;
 
   private _stations: StationView[] = [];
   private _timezone = 'UTC';
@@ -110,25 +109,11 @@ export class PlayerController extends EventTarget {
   private _selectedStation = '';
   private _selectedDate = '';
   private _zoomed = true;
-
-  private _trimEnabled = false;
-  private _trimStartMs: number | null = null;
-  private _trimEndMs: number | null = null;
-
-  private _segments: IndexedSegment[] = [];
-  private _transcriptStatus: TranscriptStatus = 'idle';
-  private _transcriptError = '';
-  private _autoFollow = true;
-  private _transcriptFilter = '';
-  private _searchHighlightQuery = '';
-  private _activeSegment: IndexedSegment | null = null;
-  private _activeSegmentId: number | null = null;
   private _wasPlaying = false;
 
   private initialized = false;
   private initPromise: Promise<void> | null = null;
   private timelineAC: AbortController | null = null;
-  private transcriptAC: AbortController | null = null;
   private pendingLocateOnTranscriptLoad = false;
   private liveStatusPollAC: AbortController | null = null;
   private keysBound = false;
@@ -141,7 +126,7 @@ export class PlayerController extends EventTarget {
     this.cache = deps.queryCache ?? (deps.fetchStatus ? new QueryCache() : queryCache);
     this.fetchStatusFn = deps.fetchStatus ?? fetchStatus;
     this.fetchTimelineFn = deps.fetchTimeline ?? fetchTimeline;
-    this.fetchTranscriptFn = deps.fetchTranscript ?? fetchTranscript;
+    this.transcript = new PlayerTranscriptStore(deps.fetchTranscript ?? fetchTranscript);
     this.buildLiveStreamURLFn = deps.buildLiveStreamURL ?? buildLiveStreamURL;
     this.setIntervalFn = deps.setInterval;
     this.clearIntervalFn = deps.clearInterval;
@@ -158,7 +143,7 @@ export class PlayerController extends EventTarget {
         this.stopLiveStatusPolling();
       }
       this._wasPlaying = snap.playing;
-      this.updateActiveSegment(snap.mode === 'live' ? null : snap.playheadMs);
+      this.transcript.updateActiveSegment(snap.mode === 'live' ? null : snap.playheadMs);
       this.syncMediaSession(snap);
       this.dispatchEvent(new CustomEvent<PlaybackSnapshot>('playback', { detail: snap }));
     });
@@ -188,7 +173,7 @@ export class PlayerController extends EventTarget {
   private syncMediaSession(snap: PlaybackSnapshot = this.engine.getSnapshot()): void {
     const st = this.getSelectedStationView();
     const stationName = st?.Name || this._timeline?.station.name || this._selectedStation || '';
-    const activeSpeaker = this._activeSegment?.seg.speaker_name || '';
+    const activeSpeaker = this.transcript.activeSegment?.seg.speaker_name || '';
     this.mediaSession.sync({
       snapshot: snap,
       stationName,
@@ -217,40 +202,40 @@ export class PlayerController extends EventTarget {
     return this._zoomed;
   }
   public get trimEnabled(): boolean {
-    return this._trimEnabled;
+    return this.trim.enabled;
   }
   public get trimStartMs(): number | null {
-    return this._trimStartMs;
+    return this.trim.startMs;
   }
   public get trimEndMs(): number | null {
-    return this._trimEndMs;
+    return this.trim.endMs;
   }
   public get segments(): readonly IndexedSegment[] {
-    return this._segments;
+    return this.transcript.segments;
   }
   public get transcriptStatus(): TranscriptStatus {
-    return this._transcriptStatus;
+    return this.transcript.status;
   }
   public get transcriptError(): string {
-    return this._transcriptError;
+    return this.transcript.error;
   }
   public get autoFollow(): boolean {
-    return this._autoFollow;
+    return this.transcript.autoFollow;
   }
   public get transcriptFilter(): string {
-    return this._transcriptFilter;
+    return this.transcript.filter;
   }
   public get searchHighlightQuery(): string {
-    return this._searchHighlightQuery;
+    return this.transcript.searchHighlightQuery;
   }
   public get mode(): PlaybackMode {
     return this.engine.getSnapshot().mode;
   }
   public get activeSegment(): IndexedSegment | null {
-    return this._activeSegment;
+    return this.transcript.activeSegment;
   }
   public get activeSegmentId(): number | null {
-    return this._activeSegmentId;
+    return this.transcript.activeSegmentId;
   }
 
   public getSelectedStationView(): StationView | null {
@@ -259,20 +244,7 @@ export class PlayerController extends EventTarget {
 
   /** Computes timeline hit markers from the active transcript filter or search highlight query. */
   public getTimelineMarkers(): TimelineMarker[] {
-    const raw = (this._transcriptFilter.trim() || this._searchHighlightQuery.trim()).trim();
-    if (!raw || this._segments.length === 0) return [];
-    const tokens = foldAccentLower(raw).split(/\s+/).filter(Boolean);
-    if (tokens.length === 0) return [];
-
-    const markers: TimelineMarker[] = [];
-    for (const item of this._segments) {
-      const matched = tokens.every((tok) => item.normText.includes(tok));
-      if (!matched) continue;
-      const snippet =
-        item.seg.text.length > 72 ? `${item.seg.text.slice(0, 71).trimEnd()}…` : item.seg.text;
-      markers.push({ ms: item.startMs, label: snippet });
-    }
-    return markers;
+    return this.transcript.getTimelineMarkers();
   }
 
   /** Subscribes to a strongly-typed controller event; pass an AbortSignal for automatic cleanup. */
@@ -304,7 +276,7 @@ export class PlayerController extends EventTarget {
   }
 
   public getActiveSegment(): IndexedSegment | null {
-    return this._activeSegment;
+    return this.transcript.activeSegment;
   }
 
   public async ensureInitialized(): Promise<void> {
@@ -336,7 +308,7 @@ export class PlayerController extends EventTarget {
   public destroy(): void {
     this.stopLiveStatusPolling();
     this.timelineAC?.abort();
-    this.transcriptAC?.abort();
+    this.transcript.abort();
     this.engine.destroy();
   }
 
@@ -397,15 +369,7 @@ export class PlayerController extends EventTarget {
 
   /** Updates speaker labels on currently loaded transcript segments after a rename on /speakers. */
   public syncSpeakerRename(speakerId: string, label: string): void {
-    if (!speakerId) return;
-    let changed = false;
-    for (const item of this._segments) {
-      if (item.seg.speaker_id === speakerId && item.seg.speaker_name !== label) {
-        item.seg.speaker_name = label;
-        changed = true;
-      }
-    }
-    if (changed) {
+    if (this.transcript.syncSpeakerRename(speakerId, label)) {
       this.emitTranscript();
       this.syncMediaSession();
     }
@@ -413,16 +377,7 @@ export class PlayerController extends EventTarget {
 
   /** Rewrites speaker IDs and labels on currently loaded transcript segments after a merge on /speakers. */
   public syncSpeakerMerge(sourceId: string, targetId: string, targetLabel: string): void {
-    if (!sourceId || !targetId) return;
-    let changed = false;
-    for (const item of this._segments) {
-      if (item.seg.speaker_id === sourceId) {
-        item.seg.speaker_id = targetId;
-        item.seg.speaker_name = targetLabel;
-        changed = true;
-      }
-    }
-    if (changed) {
+    if (this.transcript.syncSpeakerMerge(sourceId, targetId, targetLabel)) {
       this.emitTranscript();
       this.syncMediaSession();
     }
@@ -446,8 +401,7 @@ export class PlayerController extends EventTarget {
       if (!Number.isNaN(parsed)) atMs = parsed;
     }
 
-    if (queryHighlight !== this._searchHighlightQuery) {
-      this._searchHighlightQuery = queryHighlight;
+    if (this.transcript.setSearchHighlightQuery(queryHighlight)) {
       this.emitTranscript();
       this.emitState();
     }
@@ -537,9 +491,7 @@ export class PlayerController extends EventTarget {
       this._timezone = tl.timezone || this._timezone;
       this._selectedStation = tl.station.id;
       this._selectedDate = tl.date;
-      this._trimEnabled = false;
-      this._trimStartMs = null;
-      this._trimEndMs = null;
+      this.trim.reset();
 
       this.engine.loadChunks(tl.chunks, tl.timezone, { preserveLive });
       this.pendingLocateOnTranscriptLoad = Boolean(opts.locateAfterLoad);
@@ -574,51 +526,25 @@ export class PlayerController extends EventTarget {
   }
 
   private async loadTranscript(station: string, date: string): Promise<void> {
-    this.transcriptAC?.abort();
-    const ac = new AbortController();
-    this.transcriptAC = ac;
-
-    this._segments = [];
-    this._activeSegment = null;
-    this._activeSegmentId = null;
-    this._transcriptStatus = 'loading';
-    this._transcriptError = '';
-    this.emitTranscript();
-
-    try {
-      const res = await this.fetchTranscriptFn(station, date, ac.signal);
-      if (ac.signal.aborted) return;
-
-      this._segments = (res.segments || []).map((seg, index) => ({
-        seg,
-        startMs: Date.parse(seg.started_at_utc),
-        endMs: Date.parse(seg.ended_at_utc),
-        normText: foldAccentLower(seg.text),
-        index,
-      }));
-      this._transcriptStatus = 'ready';
-      this.updateActiveSegment(this.engine.getSnapshot().playheadMs);
-      this.syncMediaSession();
-      this.emitTranscript();
-      this.emitState();
-
-      if (this.pendingLocateOnTranscriptLoad) {
+    await this.transcript.load(station, date, {
+      getPlayheadMs: () => this.engine.getSnapshot().playheadMs,
+      onStart: () => {
+        this.emitTranscript();
+      },
+      onLoaded: () => {
+        this.syncMediaSession();
+        this.emitTranscript();
+        this.emitState();
+        if (this.pendingLocateOnTranscriptLoad) {
+          this.pendingLocateOnTranscriptLoad = false;
+          this.emitLocate(this.transcript.activeSegmentId, true);
+        }
+      },
+      onError: () => {
         this.pendingLocateOnTranscriptLoad = false;
-        this.emitLocate(this._activeSegmentId, true);
-      }
-    } catch (err) {
-      if (ac.signal.aborted || isAbortError(err)) return;
-      this._transcriptStatus = 'error';
-      this._transcriptError = (err as Error).message;
-      this.pendingLocateOnTranscriptLoad = false;
-      this.emitTranscript();
-    }
-  }
-
-  private updateActiveSegment(playheadMs: number | null): void {
-    const match = findSegmentAtMs(this._segments, playheadMs);
-    this._activeSegment = match;
-    this._activeSegmentId = match ? match.seg.id : null;
+        this.emitTranscript();
+      },
+    });
   }
 
   public togglePlay(): void {
@@ -634,8 +560,7 @@ export class PlayerController extends EventTarget {
     if (!target) return;
     const stationChanged = target !== this._selectedStation;
     this._selectedStation = target;
-    if (this._trimEnabled) {
-      this._trimEnabled = false;
+    if (this.trim.disable()) {
       this.emitTrim();
     }
     const stView = this.getSelectedStationView();
@@ -686,7 +611,7 @@ export class PlayerController extends EventTarget {
       this.emitState();
     }
     if (opts.locate) {
-      this.emitLocate(this._activeSegmentId, true);
+      this.emitLocate(this.transcript.activeSegmentId, true);
     }
   }
 
@@ -701,59 +626,28 @@ export class PlayerController extends EventTarget {
   }
 
   public setAutoFollow(enabled: boolean): void {
-    this._autoFollow = enabled;
+    this.transcript.setAutoFollow(enabled);
     this.emitState();
   }
 
   public setTranscriptFilter(filter: string): void {
-    this._transcriptFilter = filter;
+    this.transcript.setFilter(filter);
     this.emitTranscript();
     this.emitState();
   }
 
   public setSearchHighlightQuery(query: string): void {
-    this._searchHighlightQuery = query.trim();
+    this.transcript.setSearchHighlightQuery(query);
     this.emitTranscript();
     this.emitState();
   }
 
   public getTrimTranscriptExcerpt(): string {
-    if (this._trimStartMs == null || this._trimEndMs == null || this._segments.length === 0) {
-      return '';
-    }
-    const start = this._trimStartMs;
-    const end = this._trimEndMs;
-    const parts: string[] = [];
-    for (const item of this._segments) {
-      if (item.startMs > end) break;
-      if (item.endMs >= start) {
-        const txt = item.seg.text.trim();
-        if (txt) parts.push(txt);
-      }
-    }
-    return parts.join(' ');
+    return this.trim.getTranscriptExcerpt(this.transcript.segments);
   }
 
-  public getTrimShowMeta(): { showId: string; showName: string } {
-    if (!this._timeline || this._trimStartMs == null || this._trimEndMs == null) {
-      return { showId: '', showName: '' };
-    }
-    const mid = (this._trimStartMs + this._trimEndMs) / 2;
-    for (const blk of this._timeline.show_blocks) {
-      const s = Date.parse(blk.started_at_utc);
-      const e = Date.parse(blk.ended_at_utc);
-      if (mid >= s && mid <= e) {
-        return { showId: blk.show_id || '', showName: blk.show_name || '' };
-      }
-    }
-    for (const ch of this._timeline.chunks) {
-      const s = Date.parse(ch.started_at_utc);
-      const e = Date.parse(ch.ended_at_utc);
-      if (e >= this._trimStartMs && s <= this._trimEndMs && ch.show_name) {
-        return { showId: ch.show_id || '', showName: ch.show_name };
-      }
-    }
-    return { showId: '', showName: '' };
+  public getTrimShowMeta(): TrimShowMeta {
+    return this.trim.getShowMeta(this._timeline);
   }
 
   public async copyQuoteText(opts: {
@@ -788,7 +682,7 @@ export class PlayerController extends EventTarget {
   }
 
   public locatePlayhead(): void {
-    this.emitLocate(this._activeSegmentId, true);
+    this.emitLocate(this.transcript.activeSegmentId, true);
   }
 
   public stepDate(deltaDays: number): void {
@@ -808,100 +702,35 @@ export class PlayerController extends EventTarget {
   }
 
   public toggleTrimMode(): void {
-    if (!this._timeline || this._timeline.chunks.length === 0) return;
-    this._trimEnabled = !this._trimEnabled;
-    if (this._trimEnabled) {
-      const firstMs = Date.parse(this._timeline.chunks[0].started_at_utc);
-      const lastMs = Date.parse(
-        this._timeline.chunks[this._timeline.chunks.length - 1].ended_at_utc,
-      );
-      const center = this.engine.getSnapshot().playheadMs ?? firstMs;
-      this._trimStartMs = Math.max(firstMs, center - 30_000);
-      this._trimEndMs = Math.min(lastMs, this._trimStartMs + 120_000);
-      if (this._trimEndMs - this._trimStartMs < 5_000) {
-        this._trimStartMs = firstMs;
-        this._trimEndMs = Math.min(lastMs, firstMs + 60_000);
-      }
+    if (this.trim.toggle(this._timeline, this.engine.getSnapshot().playheadMs)) {
+      this.emitTrim();
     }
-    this.emitTrim();
   }
 
   public setTrimRange(startMs: number, endMs: number): void {
-    this._trimStartMs = startMs;
-    this._trimEndMs = endMs;
+    this.trim.setRange(startMs, endMs);
     this.emitTrim();
   }
 
   public markTrimToPlayhead(which: 'start' | 'end'): void {
-    const p = this.engine.getSnapshot().playheadMs;
-    if (p == null) return;
-    if (which === 'start' && this._trimEndMs != null) {
-      this._trimStartMs = Math.min(p, this._trimEndMs - 5_000);
-      this.emitTrim();
-    } else if (which === 'end' && this._trimStartMs != null) {
-      this._trimEndMs = Math.max(p, this._trimStartMs + 5_000);
+    if (this.trim.markToPlayhead(which, this.engine.getSnapshot().playheadMs)) {
       this.emitTrim();
     }
   }
 
   public nudgeTrim(which: 'start' | 'end', deltaSec: number): void {
-    if (this._trimStartMs == null || this._trimEndMs == null || !this._timeline) return;
-    const minMs = Date.parse(this._timeline.day_start_utc);
-    const maxMs = Date.parse(this._timeline.day_end_utc);
-    const maxSpan = 60 * 60_000;
-
-    if (which === 'start') {
-      let s = Math.max(
-        minMs,
-        Math.min(this._trimStartMs + deltaSec * 1000, this._trimEndMs - 5_000),
-      );
-      if (this._trimEndMs - s > maxSpan) s = this._trimEndMs - maxSpan;
-      this._trimStartMs = s;
-    } else {
-      let e = Math.min(
-        maxMs,
-        Math.max(this._trimEndMs + deltaSec * 1000, this._trimStartMs + 5_000),
-      );
-      if (e - this._trimStartMs > maxSpan) e = this._trimStartMs + maxSpan;
-      this._trimEndMs = e;
+    if (this.trim.nudge(which, deltaSec, this._timeline)) {
+      this.emitTrim();
     }
-    this.emitTrim();
   }
 
   public snapTrimToRange(which: 'start' | 'end', startMs: number, endMs: number): void {
-    if (!this._timeline || this._timeline.chunks.length === 0) return;
-    const minMs = Date.parse(this._timeline.day_start_utc);
-    const maxMs = Date.parse(this._timeline.day_end_utc);
-    const maxSpan = 60 * 60_000;
-
-    if (!this._trimEnabled) {
-      this._trimEnabled = true;
-      this._trimStartMs = Math.max(minMs, startMs);
-      this._trimEndMs = Math.min(maxMs, Math.max(endMs, startMs + 15_000));
-    }
-
-    if (which === 'start') {
-      this._trimStartMs = Math.max(minMs, startMs);
-      if (this._trimEndMs == null || this._trimEndMs < this._trimStartMs + 5_000) {
-        this._trimEndMs = Math.min(maxMs, Math.max(endMs, this._trimStartMs + 15_000));
-      }
-      if (this._trimEndMs - this._trimStartMs > maxSpan) {
-        this._trimEndMs = this._trimStartMs + maxSpan;
-      }
-    } else {
-      this._trimEndMs = Math.min(maxMs, endMs);
-      if (this._trimStartMs == null || this._trimStartMs > this._trimEndMs - 5_000) {
-        this._trimStartMs = Math.max(minMs, Math.min(startMs, this._trimEndMs - 15_000));
-      }
-      if (this._trimEndMs - this._trimStartMs > maxSpan) {
-        this._trimStartMs = this._trimEndMs - maxSpan;
-      }
-    }
-
+    const snappedMs = this.trim.snapToRange(which, startMs, endMs, this._timeline);
+    if (snappedMs == null || !this._timeline) return;
     this.emitTrim();
     this.engine.setNotice(
       `Clip ${which === 'start' ? 'In' : 'Out'} snapped to ${formatClock(
-        which === 'start' ? this._trimStartMs! : this._trimEndMs!,
+        snappedMs,
         this._timeline.timezone,
         true,
       )}`,
@@ -909,14 +738,14 @@ export class PlayerController extends EventTarget {
   }
 
   public previewClip(): void {
-    if (this._trimStartMs != null && this._trimEndMs != null) {
-      this.engine.previewRange(this._trimStartMs, this._trimEndMs);
+    if (this.trim.startMs != null && this.trim.endMs != null) {
+      this.engine.previewRange(this.trim.startMs, this.trim.endMs);
     }
   }
 
   public downloadClip(format: 'ogg' | 'mp3'): void {
-    if (!this._timeline || this._trimStartMs == null || this._trimEndMs == null) return;
-    const url = buildClipURL(this._timeline.station.id, this._trimStartMs, this._trimEndMs, format);
+    if (!this._timeline || this.trim.startMs == null || this.trim.endMs == null) return;
+    const url = buildClipURL(this._timeline.station.id, this.trim.startMs, this.trim.endMs, format);
     const a = document.createElement('a');
     a.href = url;
     a.download = '';
