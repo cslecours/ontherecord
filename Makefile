@@ -5,7 +5,7 @@ DATE    ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS := -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.date=$(DATE)
 PY_BIN  ?= $(shell if [ -x services/transcriber/.venv-mlx/bin/python ]; then echo services/transcriber/.venv-mlx/bin/python; else echo python3; fi)
 
-.PHONY: dev-mock lint test-web test-e2e test-go test-py test build-web build build-linux-amd64 clean
+.PHONY: dev-mock lint test-web test-e2e test-go test-py test build-web build build-linux-amd64 desktop-test desktop-build desktop-run desktop-app-macos clean
 
 dev-mock:
 	cd web && npm run dev:mock
@@ -39,6 +39,18 @@ build: build-web
 
 build-linux-amd64: build-web
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-linux-amd64 ./cmd/ontherecord
+
+desktop-test:
+	cd desktop && go vet ./... && go test -race -v ./...
+
+desktop-build: build
+	cd desktop && go build -tags production -trimpath -ldflags "$(LDFLAGS)" -o ../dist/$(BINARY)-desktop .
+
+desktop-run: desktop-build
+	./dist/$(BINARY)-desktop
+
+desktop-app-macos:
+	./desktop/scripts/bundle-macos.sh
 
 clean:
 	rm -rf dist samples internal/web/dist/*

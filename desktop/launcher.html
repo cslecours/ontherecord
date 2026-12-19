@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>OnTheRecord — Desktop Launcher</title>
+<link rel="stylesheet" href="/launcher.css" />
+</head>
+<body>
+  <main class="card">
+    <div class="header">
+      <div class="brand">
+        <span class="dot" aria-hidden="true"></span>
+        <div>
+          <h1>OnTheRecord Desktop</h1>
+          <p class="sub">Wails v3 launcher &amp; local archive supervisor</p>
+        </div>
+      </div>
+      <span id="state-pill" class="pill">Idle</span>
+    </div>
+
+    <div class="tabs" role="tablist">
+      <button id="tab-local" class="tab active" type="button" onclick="selectMode('local')">Local All-in-One</button>
+      <button id="tab-remote" class="tab" type="button" onclick="selectMode('remote')">Remote Server</button>
+    </div>
+
+    <section id="panel-local" class="panel active">
+      <div class="checks" id="checks"></div>
+      <div class="row">
+        <div>
+          <label for="db-dsn">PostgreSQL 18 DSN (optional if bundled/installed)</label>
+          <input id="db-dsn" class="mono" placeholder="postgres://ontherecord:ontherecord@127.0.0.1:5432/ontherecord?sslmode=disable" />
+        </div>
+        <div>
+          <label for="listen-port">Local Port</label>
+          <input id="listen-port" type="number" min="1024" max="65535" value="18080" />
+        </div>
+      </div>
+      <p class="hint">
+        Runs the embedded <code>ontherecord</code> server locally with audio &amp; config stored in your OS application data directory.
+        Closing the window keeps recording in the menu bar / system tray.
+      </p>
+    </section>
+
+    <section id="panel-remote" class="panel">
+      <label for="remote-url">Server URL</label>
+      <input id="remote-url" placeholder="https://ontherecord.example.lan" />
+      <p class="hint">
+        Connect to an existing <code>ontherecord</code> server (e.g. your NAS / homelab Compose stack) as a native desktop app without running local PostgreSQL or recording.
+      </p>
+    </section>
+
+    <div id="error-box" class="error-box"></div>
+
+    <div class="actions">
+      <button class="secondary" type="button" onclick="openDataDir()">Open Data Folder</button>
+      <div class="actions-right">
+        <button id="demo-btn" class="secondary" type="button" onclick="connectDemo()">Try Live Demo</button>
+        <button id="connect-btn" class="primary" type="button" onclick="connect()">Launch OnTheRecord</button>
+      </div>
+    </div>
+
+    <details id="logs-details">
+      <summary>Startup &amp; Backend Logs</summary>
+      <pre id="logs-pre">Waiting for status…</pre>
+    </details>
+  </main>
+
+<script>
+let mode = 'local';
+let hydrated = false;
+
+function selectMode(next) {
+  mode = next;
+  document.getElementById('tab-local').classList.toggle('active', mode === 'local');
+  document.getElementById('tab-remote').classList.toggle('active', mode === 'remote');
+  document.getElementById('panel-local').classList.toggle('active', mode === 'local');
+  document.getElementById('panel-remote').classList.toggle('active', mode === 'remote');
+  document.getElementById('connect-btn').textContent = mode === 'local' ? 'Start Local Server' : 'Connect to Server';
+}
+
+function escapeHtml(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function renderStatus(st) {
+  const pill = document.getElementById('state-pill');
+  pill.className = 'pill ' + (st.state || 'idle');
+  pill.textContent = st.state === 'starting' ? 'Starting…' :
+                     st.state === 'ready' ? 'Running' :
+                     st.state === 'error' ? 'Needs Attention' : 'Ready';
+
+  if (!hydrated && st.settings) {
+    hydrated = true;
+    selectMode(st.settings.mode || 'local');
+    document.getElementById('db-dsn').value = st.settings.database_dsn || '';
+    document.getElementById('listen-port').value = st.settings.listen_port || 18080;
+    document.getElementById('remote-url').value = st.settings.remote_url || '';
+  }
+
+  const bins = st.binaries || {};
+  const pgFound = Boolean(bins.postgres && bins.initdb && bins.pg_ctl);
+  const rows = [
+    ['ontherecord backend', Boolean(bins.ontherecord), bins.ontherecord || 'Not found (run make build)'],
+    ['ffmpeg / ffprobe', Boolean(bins.ffmpeg && bins.ffprobe), bins.ffmpeg || 'Not found on PATH or bundle'],
+    ['PostgreSQL 18', pgFound || !st.needs_db, pgFound ? bins.postgres : (st.needs_db ? 'Not bundled — supply DSN or bundle PG 18' : 'Using configured DSN')],
+  ];
+  document.getElementById('checks').innerHTML = rows.map(([label, ok, detail]) =>
+    '<div class="check">' +
+      '<span class="' + (ok ? 'badge-ok' : 'badge-miss') + '">' + (ok ? '✓ ' : '○ ') + escapeHtml(label) + '</span>' +
+      '<code title="' + escapeHtml(detail) + '">' + escapeHtml(detail) + '</code>' +
+    '</div>'
+  ).join('');
+
+  const errBox = document.getElementById('error-box');
+  if (st.last_error) {
+    errBox.textContent = st.last_error;
+    errBox.classList.add('visible');
+  } else {
+    errBox.classList.remove('visible');
+  }
+
+  const logs = st.logs || [];
+  document.getElementById('logs-pre').textContent = logs.length ? logs.join('\n') : 'No log output yet.';
+  document.getElementById('connect-btn').disabled = st.state === 'starting';
+}
+
+async function refresh() {
+  try {
+    const res = await fetch('/desktop-api/status', { cache: 'no-store' });
+    if (res.ok) renderStatus(await res.json());
+  } catch {}
+}
+
+async function connect(override) {
+  const payload = override || {
+    mode,
+    database_dsn: document.getElementById('db-dsn').value.trim(),
+    listen_port: Number(document.getElementById('listen-port').value) || 18080,
+    remote_url: document.getElementById('remote-url').value.trim(),
+  };
+  document.getElementById('connect-btn').disabled = true;
+  document.getElementById('error-box').classList.remove('visible');
+  try {
+    const res = await fetch('/desktop-api/connect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (data.status) renderStatus(data.status);
+    if (!res.ok && data.error) {
+      const errBox = document.getElementById('error-box');
+      errBox.textContent = data.error;
+      errBox.classList.add('visible');
+      document.getElementById('logs-details').open = true;
+    }
+  } catch (err) {
+    const errBox = document.getElementById('error-box');
+    errBox.textContent = String(err);
+    errBox.classList.add('visible');
+  } finally {
+    document.getElementById('connect-btn').disabled = false;
+  }
+}
+
+function connectDemo() {
+  selectMode('remote');
+  document.getElementById('remote-url').value = 'https://ontherecord.cslecours.dev';
+  void connect({ mode: 'remote', remote_url: 'https://ontherecord.cslecours.dev' });
+}
+
+async function openDataDir() {
+  await fetch('/desktop-api/open-data-dir', { method: 'POST' });
+}
+
+refresh();
+setInterval(refresh, 1500);
+</script>
+</body>
+</html>
