@@ -18,13 +18,14 @@
 .seg-group {
   display: inline-flex;
   background: var(--color-glass-surface-inner);
-  border: 1px solid var(--color-glass-rim);
+  border: 1px solid var(--color-border-control);
   border-radius: var(--radius-md);
   padding: var(--space-0-5);
   gap: var(--space-0-5);
   box-shadow: var(--shadow-glass-inset);
 }
 .seg-btn {
+  min-height: var(--size-target-min);
   border: 1px solid transparent;
   background: transparent;
   color: var(--color-text-muted);
@@ -320,5 +321,5 @@
   color: var(--color-text-primary);
 }
 .story-error {
-  color: var(--color-status-danger);
+  color: var(--color-status-danger-soft);
 }

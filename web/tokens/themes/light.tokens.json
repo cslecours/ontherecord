@@ -45,7 +45,11 @@
       "headerGlass": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [1, 1, 1],
+          "components": [
+            1,
+            1,
+            1
+          ],
           "alpha": 0.66
         },
         "$description": "Translucent sticky header and transcript toolbar background."
@@ -53,7 +57,11 @@
       "dockGlass": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [1, 1, 1],
+          "components": [
+            1,
+            1,
+            1
+          ],
           "alpha": 0.72
         },
         "$description": "Translucent fixed bottom player dock background."
@@ -71,30 +79,30 @@
       "subtle": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.7961, 0.8353, 0.8824],
+          "components": [
+            0.7961,
+            0.8353,
+            0.8824
+          ],
           "alpha": 0.7
         },
         "$description": "Low-emphasis internal dividers (show bar, transcript legend)."
       },
-      "button": {
-        "$value": "{palette.slate.300}",
-        "$description": "Default button border."
-      },
-      "hover": {
-        "$value": "{palette.slate.450}",
-        "$description": "Interactive border hover state."
-      },
-      "chip": {
-        "$value": "{palette.slate.300}",
-        "$description": "Compact clip chip border."
-      },
-      "tooltip": {
-        "$value": "{palette.slate.600}",
-        "$description": "Timeline tooltip border."
-      },
       "tick": {
         "$value": "{palette.slate.450}",
         "$description": "Timeline axis tick mark."
+      },
+      "control": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.3216,
+            0.3882,
+            0.4902
+          ],
+          "alpha": 0.78
+        },
+        "$description": "WCAG 2.2 AA (>=3:1) translucent boundary border for interactive controls and form inputs."
       }
     },
     "text": {
@@ -151,7 +159,11 @@
       "dim": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.1451, 0.3882, 0.9216],
+          "components": [
+            0.1451,
+            0.3882,
+            0.9216
+          ],
           "alpha": 0.2
         },
         "$description": "Medium translucent accent tint for active rings and highlights."
@@ -159,7 +171,11 @@
       "tintSubtle": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.1451, 0.3882, 0.9216],
+          "components": [
+            0.1451,
+            0.3882,
+            0.9216
+          ],
           "alpha": 0.06
         },
         "$description": "Subtle hover tint for clickable table rows and dock links."
@@ -167,7 +183,11 @@
       "tint": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.1451, 0.3882, 0.9216],
+          "components": [
+            0.1451,
+            0.3882,
+            0.9216
+          ],
           "alpha": 0.12
         },
         "$description": "Active selection fill for tabs, station pills, speed controls, and badges."
@@ -175,7 +195,11 @@
       "tintStrong": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.1451, 0.3882, 0.9216],
+          "components": [
+            0.1451,
+            0.3882,
+            0.9216
+          ],
           "alpha": 0.2
         },
         "$description": "Active spoken transcript segment highlight."
@@ -187,13 +211,17 @@
         "$description": "Success/recording indicator, progress fill, and positive KPI values."
       },
       "successSoft": {
-        "$value": "{palette.green.700}",
+        "$value": "{palette.green.800}",
         "$description": "Success feedback copy (.ok)."
       },
       "successBg": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.0863, 0.6392, 0.2902],
+          "components": [
+            0.0863,
+            0.6392,
+            0.2902
+          ],
           "alpha": 0.13
         },
         "$description": "Success badge surface."
@@ -203,13 +231,17 @@
         "$description": "Warning, preview, trim selection, and reconnecting indicator."
       },
       "warningSoft": {
-        "$value": "{palette.amber.700}",
+        "$value": "{palette.amber.800}",
         "$description": "Amber button text, trim drawer labels, and clip chips."
       },
       "warningBgSubtle": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.851, 0.4667, 0.0235],
+          "components": [
+            0.851,
+            0.4667,
+            0.0235
+          ],
           "alpha": 0.08
         },
         "$description": "Active job card and trim drawer surface."
@@ -217,7 +249,11 @@
       "warningBg": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.851, 0.4667, 0.0235],
+          "components": [
+            0.851,
+            0.4667,
+            0.0235
+          ],
           "alpha": 0.14
         },
         "$description": "Amber badge, active toggle button, and trimmed transcript segment fill."
@@ -225,7 +261,11 @@
       "warningBgStrong": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.851, 0.4667, 0.0235],
+          "components": [
+            0.851,
+            0.4667,
+            0.0235
+          ],
           "alpha": 0.22
         },
         "$description": "Timeline trim selection fill and chip hover fill."
@@ -233,7 +273,11 @@
       "warningBorder": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.851, 0.4667, 0.0235],
+          "components": [
+            0.851,
+            0.4667,
+            0.0235
+          ],
           "alpha": 0.45
         },
         "$description": "Active job card, trim drawer, and trimmed segment underline border."
@@ -249,7 +293,11 @@
       "dangerBg": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.8627, 0.149, 0.149],
+          "components": [
+            0.8627,
+            0.149,
+            0.149
+          ],
           "alpha": 0.11
         },
         "$description": "Danger button and error badge fill."
@@ -257,7 +305,11 @@
       "dangerBgHover": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.8627, 0.149, 0.149],
+          "components": [
+            0.8627,
+            0.149,
+            0.149
+          ],
           "alpha": 0.18
         },
         "$description": "Danger button hover fill."
@@ -265,7 +317,11 @@
       "dangerBorder": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.8627, 0.149, 0.149],
+          "components": [
+            0.8627,
+            0.149,
+            0.149
+          ],
           "alpha": 0.4
         },
         "$description": "Danger button border."
@@ -273,7 +329,11 @@
       "mutedBg": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.3922, 0.4549, 0.5451],
+          "components": [
+            0.3922,
+            0.4549,
+            0.5451
+          ],
           "alpha": 0.13
         },
         "$description": "Neutral/muted badge background."
@@ -285,7 +345,11 @@
       "markBg": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.9608, 0.6196, 0.0431],
+          "components": [
+            0.9608,
+            0.6196,
+            0.0431
+          ],
           "alpha": 0.34
         },
         "$description": "Search match highlight background inside <mark>."
@@ -299,7 +363,11 @@
       "bandABg": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.1451, 0.3882, 0.9216],
+          "components": [
+            0.1451,
+            0.3882,
+            0.9216
+          ],
           "alpha": 0.04
         },
         "$description": "Speaker band A resting turn surface."
@@ -307,7 +375,11 @@
       "bandABgActive": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.1451, 0.3882, 0.9216],
+          "components": [
+            0.1451,
+            0.3882,
+            0.9216
+          ],
           "alpha": 0.1
         },
         "$description": "Speaker band A active turn surface."
@@ -315,7 +387,11 @@
       "bandABorder": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.1451, 0.3882, 0.9216],
+          "components": [
+            0.1451,
+            0.3882,
+            0.9216
+          ],
           "alpha": 0.6
         },
         "$description": "Speaker band A turn-change left accent bar."
@@ -323,7 +399,11 @@
       "bandABorderCont": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.1451, 0.3882, 0.9216],
+          "components": [
+            0.1451,
+            0.3882,
+            0.9216
+          ],
           "alpha": 0.25
         },
         "$description": "Speaker band A continuation left accent bar."
@@ -331,7 +411,11 @@
       "bandASwatch": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.1451, 0.3882, 0.9216],
+          "components": [
+            0.1451,
+            0.3882,
+            0.9216
+          ],
           "alpha": 0.78
         },
         "$description": "Speaker band A legend swatch."
@@ -347,7 +431,11 @@
       "bandBBg": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.0196, 0.5882, 0.4118],
+          "components": [
+            0.0196,
+            0.5882,
+            0.4118
+          ],
           "alpha": 0.05
         },
         "$description": "Speaker band B resting turn surface."
@@ -355,7 +443,11 @@
       "bandBBgActive": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.0196, 0.5882, 0.4118],
+          "components": [
+            0.0196,
+            0.5882,
+            0.4118
+          ],
           "alpha": 0.11
         },
         "$description": "Speaker band B active turn surface."
@@ -363,7 +455,11 @@
       "bandBBorder": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.0196, 0.5882, 0.4118],
+          "components": [
+            0.0196,
+            0.5882,
+            0.4118
+          ],
           "alpha": 0.6
         },
         "$description": "Speaker band B turn-change left accent bar."
@@ -371,7 +467,11 @@
       "bandBBorderCont": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.0196, 0.5882, 0.4118],
+          "components": [
+            0.0196,
+            0.5882,
+            0.4118
+          ],
           "alpha": 0.25
         },
         "$description": "Speaker band B continuation left accent bar."
@@ -379,7 +479,11 @@
       "bandBSegActive": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.0196, 0.5882, 0.4118],
+          "components": [
+            0.0196,
+            0.5882,
+            0.4118
+          ],
           "alpha": 0.2
         },
         "$description": "Speaker band B active spoken segment highlight."
@@ -387,7 +491,11 @@
       "bandBSegRing": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.0196, 0.5882, 0.4118],
+          "components": [
+            0.0196,
+            0.5882,
+            0.4118
+          ],
           "alpha": 0.18
         },
         "$description": "Speaker band B active spoken segment outer ring."
@@ -395,7 +503,11 @@
       "bandBSwatch": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.0196, 0.5882, 0.4118],
+          "components": [
+            0.0196,
+            0.5882,
+            0.4118
+          ],
           "alpha": 0.78
         },
         "$description": "Speaker band B legend swatch."
@@ -403,7 +515,11 @@
       "showDivider": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.1451, 0.3882, 0.9216],
+          "components": [
+            0.1451,
+            0.3882,
+            0.9216
+          ],
           "alpha": 0.24
         },
         "$description": "Horizontal rule beside transcript show headers."
@@ -411,7 +527,11 @@
       "breakDivider": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.5804, 0.6392, 0.7216],
+          "components": [
+            0.5804,
+            0.6392,
+            0.7216
+          ],
           "alpha": 0.45
         },
         "$description": "Horizontal rule beside transcript gap dividers."
@@ -425,7 +545,11 @@
       "hoverLine": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.0588, 0.0902, 0.1647],
+          "components": [
+            0.0588,
+            0.0902,
+            0.1647
+          ],
           "alpha": 0.35
         },
         "$description": "Timeline pointer hover vertical hairline."
@@ -463,7 +587,11 @@
       "surface": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [1, 1, 1],
+          "components": [
+            1,
+            1,
+            1
+          ],
           "alpha": 0.66
         },
         "$description": "Translucent liquid glass fill for primary cards and panels."
@@ -471,7 +599,11 @@
       "surfaceRaised": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [1, 1, 1],
+          "components": [
+            1,
+            1,
+            1
+          ],
           "alpha": 0.76
         },
         "$description": "Translucent raised glass fill for interactive buttons, pills, and controls."
@@ -479,7 +611,11 @@
       "surfaceHover": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [1, 1, 1],
+          "components": [
+            1,
+            1,
+            1
+          ],
           "alpha": 0.9
         },
         "$description": "Luminous frosted glass hover fill for interactive controls."
@@ -487,7 +623,11 @@
       "surfaceInner": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.9647, 0.9725, 0.9882],
+          "components": [
+            0.9647,
+            0.9725,
+            0.9882
+          ],
           "alpha": 0.54
         },
         "$description": "Recessed translucent glass fill for nested cards, inputs, and wells."
@@ -495,7 +635,11 @@
       "floating": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [1, 1, 1],
+          "components": [
+            1,
+            1,
+            1
+          ],
           "alpha": 0.8
         },
         "$description": "High-clarity frosted glass fill for floating chrome, dialogs, and popovers."
@@ -503,7 +647,11 @@
       "specular": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [1, 1, 1],
+          "components": [
+            1,
+            1,
+            1
+          ],
           "alpha": 0.92
         },
         "$description": "Crisp top-edge specular light reflection tint for liquid glass rims."
@@ -511,7 +659,11 @@
       "specularSoft": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [1, 1, 1],
+          "components": [
+            1,
+            1,
+            1
+          ],
           "alpha": 0.52
         },
         "$description": "Soft liquid glass surface sheen gradient highlight."
@@ -519,7 +671,11 @@
       "rim": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.42, 0.5, 0.64],
+          "components": [
+            0.42,
+            0.5,
+            0.64
+          ],
           "alpha": 0.2
         },
         "$description": "Luminous refractive glass border for cards and controls."
@@ -527,7 +683,11 @@
       "rimStrong": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.36, 0.45, 0.62],
+          "components": [
+            0.36,
+            0.45,
+            0.62
+          ],
           "alpha": 0.3
         },
         "$description": "Stronger refractive glass rim for floating chrome, dialogs, and hovered surfaces."
@@ -536,37 +696,15 @@
   },
   "shadow": {
     "$type": "shadow",
-    "dock": {
-      "$value": {
-        "color": {
-          "colorSpace": "srgb",
-          "components": [0.0588, 0.0902, 0.1647],
-          "alpha": 0.1
-        },
-        "offsetX": {
-          "value": 0,
-          "unit": "px"
-        },
-        "offsetY": {
-          "value": -8,
-          "unit": "px"
-        },
-        "blur": {
-          "value": 24,
-          "unit": "px"
-        },
-        "spread": {
-          "value": 0,
-          "unit": "px"
-        }
-      },
-      "$description": "Upward elevation shadow for the fixed bottom player dock."
-    },
     "trimHandle": {
       "$value": {
         "color": {
           "colorSpace": "srgb",
-          "components": [0.0588, 0.0902, 0.1647],
+          "components": [
+            0.0588,
+            0.0902,
+            0.1647
+          ],
           "alpha": 0.2
         },
         "offsetX": {
@@ -592,7 +730,11 @@
       "$value": {
         "color": {
           "colorSpace": "srgb",
-          "components": [0.0588, 0.0902, 0.1647],
+          "components": [
+            0.0588,
+            0.0902,
+            0.1647
+          ],
           "alpha": 0.35
         },
         "offsetX": {
@@ -618,7 +760,11 @@
       "$value": {
         "color": {
           "colorSpace": "srgb",
-          "components": [0.0863, 0.6392, 0.2902],
+          "components": [
+            0.0863,
+            0.6392,
+            0.2902
+          ],
           "alpha": 0.45
         },
         "offsetX": {
@@ -644,7 +790,11 @@
       "$value": {
         "color": {
           "colorSpace": "srgb",
-          "components": [0.851, 0.4667, 0.0235],
+          "components": [
+            0.851,
+            0.4667,
+            0.0235
+          ],
           "alpha": 0.45
         },
         "offsetX": {
@@ -670,7 +820,11 @@
       "$value": {
         "color": {
           "colorSpace": "srgb",
-          "components": [0.8627, 0.149, 0.149],
+          "components": [
+            0.8627,
+            0.149,
+            0.149
+          ],
           "alpha": 0.5
         },
         "offsetX": {
@@ -698,7 +852,11 @@
           "inset": true,
           "color": {
             "colorSpace": "srgb",
-            "components": [1, 1, 1],
+            "components": [
+              1,
+              1,
+              1
+            ],
             "alpha": 0.92
           },
           "offsetX": {
@@ -722,7 +880,11 @@
           "inset": true,
           "color": {
             "colorSpace": "srgb",
-            "components": [0.42, 0.5, 0.64],
+            "components": [
+              0.42,
+              0.5,
+              0.64
+            ],
             "alpha": 0.14
           },
           "offsetX": {
@@ -745,7 +907,11 @@
         {
           "color": {
             "colorSpace": "srgb",
-            "components": [0.0588, 0.0902, 0.1647],
+            "components": [
+              0.0588,
+              0.0902,
+              0.1647
+            ],
             "alpha": 0.1
           },
           "offsetX": {
@@ -768,7 +934,11 @@
         {
           "color": {
             "colorSpace": "srgb",
-            "components": [0.0588, 0.0902, 0.1647],
+            "components": [
+              0.0588,
+              0.0902,
+              0.1647
+            ],
             "alpha": 0.04
           },
           "offsetX": {
@@ -797,7 +967,11 @@
           "inset": true,
           "color": {
             "colorSpace": "srgb",
-            "components": [1, 1, 1],
+            "components": [
+              1,
+              1,
+              1
+            ],
             "alpha": 0.96
           },
           "offsetX": {
@@ -821,7 +995,11 @@
           "inset": true,
           "color": {
             "colorSpace": "srgb",
-            "components": [1, 1, 1],
+            "components": [
+              1,
+              1,
+              1
+            ],
             "alpha": 0.55
           },
           "offsetX": {
@@ -845,7 +1023,11 @@
           "inset": true,
           "color": {
             "colorSpace": "srgb",
-            "components": [0.42, 0.5, 0.64],
+            "components": [
+              0.42,
+              0.5,
+              0.64
+            ],
             "alpha": 0.18
           },
           "offsetX": {
@@ -868,7 +1050,11 @@
         {
           "color": {
             "colorSpace": "srgb",
-            "components": [0.0588, 0.0902, 0.1647],
+            "components": [
+              0.0588,
+              0.0902,
+              0.1647
+            ],
             "alpha": 0.16
           },
           "offsetX": {
@@ -891,7 +1077,11 @@
         {
           "color": {
             "colorSpace": "srgb",
-            "components": [0.0588, 0.0902, 0.1647],
+            "components": [
+              0.0588,
+              0.0902,
+              0.1647
+            ],
             "alpha": 0.07
           },
           "offsetX": {
@@ -920,7 +1110,11 @@
           "inset": true,
           "color": {
             "colorSpace": "srgb",
-            "components": [1, 1, 1],
+            "components": [
+              1,
+              1,
+              1
+            ],
             "alpha": 0.9
           },
           "offsetX": {
@@ -943,7 +1137,11 @@
         {
           "color": {
             "colorSpace": "srgb",
-            "components": [0.0588, 0.0902, 0.1647],
+            "components": [
+              0.0588,
+              0.0902,
+              0.1647
+            ],
             "alpha": 0.08
           },
           "offsetX": {
@@ -972,7 +1170,11 @@
           "inset": true,
           "color": {
             "colorSpace": "srgb",
-            "components": [1, 1, 1],
+            "components": [
+              1,
+              1,
+              1
+            ],
             "alpha": 0.98
           },
           "offsetX": {
@@ -995,7 +1197,11 @@
         {
           "color": {
             "colorSpace": "srgb",
-            "components": [0.0588, 0.0902, 0.1647],
+            "components": [
+              0.0588,
+              0.0902,
+              0.1647
+            ],
             "alpha": 0.13
           },
           "offsetX": {
@@ -1024,7 +1230,11 @@
           "inset": true,
           "color": {
             "colorSpace": "srgb",
-            "components": [0.0588, 0.0902, 0.1647],
+            "components": [
+              0.0588,
+              0.0902,
+              0.1647
+            ],
             "alpha": 0.09
           },
           "offsetX": {
@@ -1048,7 +1258,11 @@
           "inset": true,
           "color": {
             "colorSpace": "srgb",
-            "components": [1, 1, 1],
+            "components": [
+              1,
+              1,
+              1
+            ],
             "alpha": 0.78
           },
           "offsetX": {

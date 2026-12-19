@@ -545,6 +545,7 @@ export function buildArtifacts(path = resolverPath) {
   const groupLabels = [
     ['font.', 'Typography'],
     ['space.', 'Spacing'],
+    ['size.', 'Control & Target Sizes'],
     ['radius.', 'Border Radius'],
     ['blur.', 'Glass Blur'],
     ['duration.', 'Motion'],

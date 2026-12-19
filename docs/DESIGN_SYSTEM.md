@@ -11,7 +11,7 @@ For the full generated table of every token, CSS variable, and dark/light value,
 1. **Broadcast & Studio Clarity**: Information density favors rapid scanning of live stream status, wall-clock timestamps, and long-form transcripts without visual clutter.
 2. **Tabular Numerals Everywhere**: All clocks, durations, percentages, byte sizes, and queue metrics use `font-variant-numeric: tabular-nums` so live updates never jitter.
 3. **Semantic-First Theming**: Components consume *purpose-named* semantic tokens (`--color-bg-surface`, `--color-text-muted`, `--color-status-warning`)—never raw palette values—so dark and light themes stay coherent automatically.
-4. **Accessible by Default**: High-contrast text and badges in both themes, consistent `:focus-visible` outlines (`2px solid var(--color-accent-default)`), keyboard-navigable timelines and trim handles, and `aria-live` status regions.
+4. **WCAG 2.2 AA Accessible by Default**: Every theme is automatically tested in `web/tests/tokens.test.ts` for WCAG 2.2 AA text contrast (≥ 4.5:1 across composited glass surfaces and status badges) and non-text UI contrast (≥ 3.0:1 for `--color-border-control`, focus rings, and status graphics). Controls maintain ≥ 24×24 CSS px target sizes (`2.5.8`), skip-to-content navigation (`2.4.1`), `scroll-padding` focus clearance above the fixed dock (`2.4.11`), single-pointer alternatives for dragging (`2.5.7`), plus `prefers-reduced-motion`, `prefers-reduced-transparency`, and `forced-colors` support.
 5. **Zero Runtime Dependencies**: Tokens compile at build time via a small Node script into a single static stylesheet (`web/src/tokens.generated.css`) inherited cleanly across every Shadow DOM boundary.
 
 ---
@@ -98,6 +98,7 @@ Strict token usage is **automatically enforced** by [`web/tests/tokens.test.ts`]
   - Transcript prose: `--font-size-base`, `--font-line-height-prose` (`1.72`), capped at `--layout-prose-max` (`46rem` / ~74ch).
   - Monospace inputs (e.g. glossary editor): `--font-family-mono`.
 - **Spacing**: Use the 4px-based `--space-*` scale (`--space-0-5` = 2px, `--space-1` = 4px, `--space-2` = 8px, `--space-4` = 16px, `--space-5` = 20px, etc.).
+- **Control & Target Sizes**: Use `--size-target-min` (`24px`, WCAG 2.2 AA minimum target), `--size-control-sm` (`28px`, compact buttons/tabs/pills), `--size-control-md` (`32px`, icon buttons), `--size-control-lg` (`36px`), and `--size-checkbox` (`18px`).
 - **Border Radius**:
   - Top-level cards: `--radius-xl` (`12px`)
   - Nested cards / timeline track / trim drawer: `--radius-lg` (`10px`)

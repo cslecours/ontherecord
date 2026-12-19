@@ -4,6 +4,11 @@
   box-sizing: border-box;
 }
 
+html {
+  scroll-padding-top: calc(var(--header-height, 0px) + var(--space-6));
+  scroll-padding-bottom: calc(var(--dock-height, 64px) + var(--space-6));
+}
+
 html,
 body {
   margin: 0;

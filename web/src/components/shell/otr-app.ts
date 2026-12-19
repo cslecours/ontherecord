@@ -87,6 +87,8 @@ export class OtrApp extends OtrElement {
   private syncChromeVars: (() => void) | null = null;
 
   private outletEl!: HTMLElement;
+  private mainEl!: HTMLElement;
+  private skipLinkEl!: HTMLAnchorElement;
   private dockEl!: HTMLElement;
   private sectionLinks: HTMLAnchorElement[] = [];
   private topbarEl!: HTMLElement;
@@ -132,6 +134,7 @@ export class OtrApp extends OtrElement {
       );
 
     this.renderLit(html`
+      <a class="skip-link" href="#main-content" id="skip-link">Skip to main content</a>
       <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
         <div class="sidebar-head">
           <a class="brand sidebar-brand" href="/" data-route="/">on<span>the</span>record</a>
@@ -227,13 +230,15 @@ export class OtrApp extends OtrElement {
         </nav>
       </header>
 
-      <main>
+      <main id="main-content" tabindex="-1">
         <div class="outlet" id="outlet"></div>
       </main>
       <otr-player-dock></otr-player-dock>
     `);
 
     this.outletEl = this.$('#outlet');
+    this.mainEl = this.$('#main-content');
+    this.skipLinkEl = this.$<HTMLAnchorElement>('#skip-link');
     this.dockEl = this.$<HTMLElement>('otr-player-dock');
     this.topbarEl = this.$('#topbar');
     this.mobileRouteLabelEl = this.$('#mobile-route-label');
@@ -273,14 +278,24 @@ export class OtrApp extends OtrElement {
       this.syncSidebarState();
     });
 
+    this.skipLinkEl.addEventListener('click', (e) => {
+      e.preventDefault();
+      this.mainEl.focus();
+    });
+
     this.sidebarScrollEl.addEventListener('scroll', () => this.syncSidebarScrollHints(), {
       passive: true,
     });
+    const scrollBehavior = (): ScrollBehavior =>
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        ? 'auto'
+        : 'smooth';
     this.sidebarScrollUpBtn.addEventListener('click', () => {
-      this.sidebarScrollEl.scrollBy({ top: -140, behavior: 'smooth' });
+      this.sidebarScrollEl.scrollBy({ top: -140, behavior: scrollBehavior() });
     });
     this.sidebarScrollDownBtn.addEventListener('click', () => {
-      this.sidebarScrollEl.scrollBy({ top: 140, behavior: 'smooth' });
+      this.sidebarScrollEl.scrollBy({ top: 140, behavior: scrollBehavior() });
     });
 
     this.mobileMenuBtn.addEventListener('click', () => {

@@ -84,7 +84,7 @@
 .spk-info {
   margin-top: var(--space-2);
   font-size: var(--font-size-sm);
-  color: var(--color-status-success);
+  color: var(--color-status-success-soft);
 }
 
 .spk-list-bar {
@@ -162,9 +162,10 @@
   flex: 1;
 }
 .spk-check {
-  margin-top: var(--space-1-5);
-  width: 15px;
-  height: 15px;
+  margin-top: var(--space-1);
+  width: var(--size-checkbox);
+  height: var(--size-checkbox);
+  accent-color: var(--color-accent-default);
   cursor: pointer;
   flex-shrink: 0;
 }
@@ -243,6 +244,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-width: var(--size-target-min);
+  min-height: var(--size-target-min);
   padding: var(--space-0-5);
   border: none;
   border-radius: var(--radius-sm);

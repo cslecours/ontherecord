@@ -190,4 +190,100 @@ describe('DTCG 2025.10 design tokens', () => {
 
     assert.deepEqual(violations, [], `Strict TS token violations:\n${violations.join('\n')}`);
   });
+
+  it('meets WCAG 2.2 AA contrast minimums across every theme', () => {
+    interface ColorVal {
+      components: [number, number, number];
+      alpha?: number;
+    }
+    const composite = (fg: ColorVal, bg: ColorVal): ColorVal => {
+      const a = fg.alpha ?? 1;
+      return {
+        components: [
+          fg.components[0] * a + bg.components[0] * (1 - a),
+          fg.components[1] * a + bg.components[1] * (1 - a),
+          fg.components[2] * a + bg.components[2] * (1 - a),
+        ],
+        alpha: 1,
+      };
+    };
+    const relLum = ([r, g, b]: [number, number, number]): number => {
+      const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+    };
+    const contrast = (c1: ColorVal, c2: ColorVal): number => {
+      const l1 = relLum(c1.components);
+      const l2 = relLum(c2.components);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    };
+
+    const failures: string[] = [];
+    for (const theme of artifacts.themes as Array<{ id: string }>) {
+      const map = artifacts.themeMaps.get(theme.id);
+      const g = (key: string): ColorVal => map.get(key).value;
+      const canvas = g('color.bg.canvas');
+      const surf = composite(g('color.glass.surface'), canvas);
+      const raised = composite(g('color.glass.surfaceRaised'), surf);
+      const inner = composite(g('color.glass.surfaceInner'), surf);
+      const dock = composite(g('color.bg.dockGlass'), canvas);
+      const accent = g('color.accent.default');
+      const accentTint = composite(g('color.accent.tint'), surf);
+      const succBg = composite(g('color.status.successBg'), surf);
+      const warnBg = composite(g('color.status.warningBg'), surf);
+      const dangBg = composite(g('color.status.dangerBg'), surf);
+      const mutedBg = composite(g('color.status.mutedBg'), surf);
+      const markBg = composite(g('color.status.markBg'), surf);
+      const ctrlOnSurf = composite(g('color.border.control'), surf);
+      const ctrlOnInner = composite(g('color.border.control'), inner);
+
+      const checks: Array<[string, ColorVal, ColorVal, number]> = [
+        ['text.primary on glass.surface', g('color.text.primary'), surf, 4.5],
+        ['text.strong on glass.surface', g('color.text.strong'), surf, 4.5],
+        ['text.prose on glass.surface', g('color.text.prose'), surf, 4.5],
+        ['text.soft on glass.surface', g('color.text.soft'), surf, 4.5],
+        ['text.muted on glass.surface', g('color.text.muted'), surf, 4.5],
+        ['text.muted on glass.inner', g('color.text.muted'), inner, 4.5],
+        ['text.muted on glass.raised', g('color.text.muted'), raised, 4.5],
+        ['text.mutedDim on glass.surface', g('color.text.mutedDim'), surf, 4.5],
+        ['text.onAccent on accent.default', g('color.text.onAccent'), accent, 4.5],
+        ['accent.default on glass.surface', accent, surf, 4.5],
+        ['accent.soft on accent.tint', g('color.accent.soft'), accentTint, 4.5],
+        ['accent.soft on dock', g('color.accent.soft'), dock, 4.5],
+        ['status.successSoft on successBg', g('color.status.successSoft'), succBg, 4.5],
+        ['status.successSoft on glass.surface', g('color.status.successSoft'), surf, 4.5],
+        ['status.warningSoft on warnBg', g('color.status.warningSoft'), warnBg, 4.5],
+        ['status.warningSoft on glass.surface', g('color.status.warningSoft'), surf, 4.5],
+        ['status.dangerSoft on dangerBg', g('color.status.dangerSoft'), dangBg, 4.5],
+        ['status.dangerSoft on glass.surface', g('color.status.dangerSoft'), surf, 4.5],
+        ['text.muted on mutedBg', g('color.text.muted'), mutedBg, 4.5],
+        ['text.mark on markBg', g('color.text.mark'), markBg, 4.5],
+        ['text.tooltip on bg.tooltip', g('color.text.tooltip'), g('color.bg.tooltip'), 4.5],
+        ['status.success graphic on glass.surface', g('color.status.success'), surf, 3.0],
+        ['status.warning graphic on glass.surface', g('color.status.warning'), surf, 3.0],
+        ['status.danger graphic on glass.surface', g('color.status.danger'), surf, 3.0],
+        ['accent focus ring on canvas', accent, canvas, 3.0],
+        ['accent focus ring on glass.surface', accent, surf, 3.0],
+        ['border.control on glass.surface', ctrlOnSurf, surf, 3.0],
+        ['border.control on glass.inner', ctrlOnInner, inner, 3.0],
+      ];
+
+      for (const [label, fg, bg, min] of checks) {
+        const ratio = contrast(fg, bg);
+        if (ratio < min) {
+          failures.push(`${theme.id}: ${label} is ${ratio.toFixed(2)}:1 (requires >= ${min}:1)`);
+        }
+      }
+    }
+
+    assert.deepEqual(failures, [], `WCAG 2.2 AA contrast failures:\n${failures.join('\n')}`);
+
+    // WCAG 2.2 AA (2.5.8) minimum target size token must be >= 24px
+    const targetMin = artifacts.darkMap.get('size.targetMin');
+    assert.ok(targetMin, 'Expected size.targetMin token to be defined');
+    assert.equal(targetMin.value.unit, 'px');
+    assert.ok(
+      targetMin.value.value >= 24,
+      `size.targetMin must be >= 24px for WCAG 2.2 AA (got ${targetMin.value.value}px)`,
+    );
+  });
 });

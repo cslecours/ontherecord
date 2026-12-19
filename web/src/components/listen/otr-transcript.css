@@ -146,11 +146,17 @@
 }
 
 .tx-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-0-5);
+  min-height: var(--size-target-min);
+  min-width: var(--size-target-min);
   background: var(--color-bg-surface-raised);
-  border: 1px solid var(--color-border-chip);
+  border: 1px solid var(--color-border-control);
   color: var(--color-status-warning-soft);
   border-radius: var(--radius-sm);
-  padding: var(--space-0-5) var(--space-1-5);
+  padding: var(--space-0-5) var(--space-2);
   font: inherit;
   font-size: var(--font-size-2xs);
   font-weight: var(--font-weight-bold);
@@ -174,17 +180,18 @@
 .tx-chip.copied {
   background: var(--color-status-success-bg);
   border-color: var(--color-status-success);
-  color: var(--color-status-success);
+  color: var(--color-status-success-soft);
 }
 
 .tx-speaker-pill {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+  min-height: var(--size-target-min);
   max-width: 170px;
   padding: 2px var(--space-2);
   border-radius: var(--radius-full);
-  border: 1px solid var(--color-border-default);
+  border: 1px solid var(--color-border-control);
   background: var(--color-bg-surface-raised);
   color: var(--color-text-primary);
   font: inherit;

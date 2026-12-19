@@ -48,14 +48,20 @@
   text-overflow: ellipsis;
 }
 .toast-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--size-target-min);
+  min-height: var(--size-target-min);
   background: transparent;
   border: none;
+  border-radius: var(--radius-full);
   color: inherit;
-  opacity: 0.7;
+  opacity: 0.78;
   cursor: pointer;
-  padding: 0 var(--space-0-5);
+  padding: 0;
   font-size: var(--font-size-xs);
-  line-height: 1;
+  line-height: var(--font-line-height-none);
 }
 .toast-close:hover {
   opacity: 1;
@@ -117,13 +123,14 @@
   align-items: center;
   justify-self: center;
   background: var(--color-glass-surface-inner);
-  border: 1px solid var(--color-glass-rim);
+  border: 1px solid var(--color-border-control);
   border-radius: var(--radius-md);
   padding: var(--space-0-5);
-  gap: 2px;
+  gap: var(--space-0-5);
   box-shadow: var(--shadow-glass-inset);
 }
 .jump-btn {
+  min-height: var(--size-target-min);
   background: transparent;
   border: none;
   border-radius: var(--radius-sm);
@@ -145,8 +152,8 @@
 }
 .jump-sep {
   width: 1px;
-  height: 14px;
-  background: var(--color-border-default);
+  height: var(--size-icon-sm);
+  background: var(--color-glass-rim);
   margin: 0 var(--space-0-5);
 }
 .drawer-actions {
@@ -211,7 +218,7 @@
 .state-dot.live {
   background: var(--color-status-danger);
   box-shadow: var(--shadow-dot-danger);
-  animation: dock-live-pulse 1.5s ease-in-out infinite;
+  animation: dock-live-pulse var(--duration-pulse) ease-in-out infinite;
 }
 @keyframes dock-live-pulse {
   0%,
@@ -264,7 +271,7 @@
   left: 0;
   bottom: calc(100% + var(--space-2));
   display: grid;
-  gap: 2px;
+  gap: var(--space-0-5);
   padding: var(--space-1-5) var(--space-2-5);
   background: color-mix(in srgb, var(--color-bg-tooltip) 84%, transparent);
   backdrop-filter: blur(var(--blur-md)) saturate(180%);
@@ -366,6 +373,12 @@
   }
   #btn-play {
     min-width: 64px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .state-dot.live {
+    animation: none;
   }
 }
 

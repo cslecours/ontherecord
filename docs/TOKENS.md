@@ -40,13 +40,14 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 | `--color-border-chip` | `color.border.chip` | `#2e3b52` (`palette.slate.650`) | `#cbd5e1` (`palette.slate.300`) | Compact clip chip border. |
 | `--color-border-tooltip` | `color.border.tooltip` | `#334155` (`palette.slate.600`) | `#334155` (`palette.slate.600`) | Timeline tooltip border. |
 | `--color-border-tick` | `color.border.tick` | `#334155` (`palette.slate.600`) | `#94a3b8` (`palette.slate.450`) | Timeline axis tick mark. |
+| `--color-border-control` | `color.border.control` | `rgb(148 168 201 / 0.68)` | `rgb(82 99 125 / 0.78)` | WCAG 2.2 AA (>=3:1) translucent boundary border for interactive controls and form inputs. |
 | `--color-text-primary` | `color.text.primary` | `#e8ecf5` (`palette.slate.150`) | `#1e293b` (`palette.slate.825`) | Default UI body and control text. |
 | `--color-text-strong` | `color.text.strong` | `#f8fafc` (`palette.slate.50`) | `#0f172a` (`palette.slate.910`) | High-emphasis titles, clocks, and active values. |
 | `--color-text-emphasis` | `color.text.emphasis` | `#ffffff` (`palette.neutral.white`) | `#0f172a` (`palette.slate.910`) | Maximum-contrast text for active tabs, nav links, and active transcript segments. |
 | `--color-text-prose` | `color.text.prose` | `#e2e8f0` (`palette.slate.200`) | `#1e293b` (`palette.slate.825`) | Long-form transcript and search hit reading text. |
 | `--color-text-soft` | `color.text.soft` | `#cbd5e1` (`palette.slate.300`) | `#334155` (`palette.slate.600`) | Secondary body copy such as show pills, checkboxes, and timestamps. |
 | `--color-text-muted` | `color.text.muted` | `#8c96ad` (`palette.slate.400`) | `#475569` (`palette.slate.550`) | Labels, section headings, table headers, and metadata. |
-| `--color-text-muted-dim` | `color.text.mutedDim` | `#64748b` (`palette.slate.500`) | `#64748b` (`palette.slate.500`) | Lowest-emphasis decorative text such as pause tags and break dividers. |
+| `--color-text-muted-dim` | `color.text.mutedDim` | `#74849c` (`palette.slate.475`) | `#64748b` (`palette.slate.500`) | Lowest-emphasis decorative text such as pause tags and break dividers. |
 | `--color-text-on-accent` | `color.text.onAccent` | `#0b0e14` (`palette.slate.975`) | `#ffffff` (`palette.neutral.white`) | Text rendered on top of solid primary accent buttons. |
 | `--color-text-tooltip` | `color.text.tooltip` | `#f1f5f9` (`palette.slate.100`) | `#f8fafc` (`palette.slate.50`) | Timeline hover tooltip text. |
 | `--color-text-mark` | `color.text.mark` | `#fde68a` (`palette.amber.200`) | `#78350f` (`palette.amber.900`) | Highlighted search match text inside <mark>. |
@@ -57,10 +58,10 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 | `--color-accent-tint` | `color.accent.tint` | `rgb(96 165 250 / 0.18)` | `rgb(37 99 235 / 0.12)` | Active selection fill for tabs, station pills, speed controls, and badges. |
 | `--color-accent-tint-strong` | `color.accent.tintStrong` | `rgb(96 165 250 / 0.3)` | `rgb(37 99 235 / 0.2)` | Active spoken transcript segment highlight. |
 | `--color-status-success` | `color.status.success` | `#22c55e` (`palette.green.500`) | `#16a34a` (`palette.green.600`) | Success/recording indicator, progress fill, and positive KPI values. |
-| `--color-status-success-soft` | `color.status.successSoft` | `#4ade80` (`palette.green.400`) | `#15803d` (`palette.green.700`) | Success feedback copy (.ok). |
+| `--color-status-success-soft` | `color.status.successSoft` | `#4ade80` (`palette.green.400`) | `#166534` (`palette.green.800`) | Success feedback copy (.ok). |
 | `--color-status-success-bg` | `color.status.successBg` | `rgb(34 197 94 / 0.16)` | `rgb(22 163 74 / 0.13)` | Success badge surface. |
 | `--color-status-warning` | `color.status.warning` | `#f59e0b` (`palette.amber.500`) | `#d97706` (`palette.amber.600`) | Warning, preview, trim selection, and reconnecting indicator. |
-| `--color-status-warning-soft` | `color.status.warningSoft` | `#fbbf24` (`palette.amber.400`) | `#b45309` (`palette.amber.700`) | Amber button text, trim drawer labels, and clip chips. |
+| `--color-status-warning-soft` | `color.status.warningSoft` | `#fbbf24` (`palette.amber.400`) | `#92400e` (`palette.amber.800`) | Amber button text, trim drawer labels, and clip chips. |
 | `--color-status-warning-bg-subtle` | `color.status.warningBgSubtle` | `rgb(245 158 11 / 0.09)` | `rgb(217 119 6 / 0.08)` | Active job card and trim drawer surface. |
 | `--color-status-warning-bg` | `color.status.warningBg` | `rgb(245 158 11 / 0.18)` | `rgb(217 119 6 / 0.14)` | Amber badge, active toggle button, and trimmed transcript segment fill. |
 | `--color-status-warning-bg-strong` | `color.status.warningBgStrong` | `rgb(245 158 11 / 0.24)` | `rgb(217 119 6 / 0.22)` | Timeline trim selection fill and chip hover fill. |
@@ -131,13 +132,14 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 | `--color-border-chip` | `#473630` | `#48337d` | `#285234` | `#c7baa4` | `#bdc5b0` | `#e6a8cc` |
 | `--color-border-tooltip` | `#523e36` | `#583e99` | `#2f613e` | `#4a4137` | `#384f3f` | `#5c2869` |
 | `--color-border-tick` | `#523e36` | `#583e99` | `#2f613e` | `#9c8d74` | `#8c997c` | `#c773a6` |
+| `--color-border-control` | `rgb(174 150 138 / 0.68)` | `rgb(168 145 219 / 0.68)` | `rgb(102 176 122 / 0.7)` | `rgb(100 89 74 / 0.78)` | `rgb(82 104 88 / 0.78)` | `rgb(128 69 115 / 0.75)` |
 | `--color-text-primary` | `#f5ede8` | `#f2ebff` | `#d8f7e0` | `#26211b` | `#1f2e24` | `#2e1036` |
 | `--color-text-strong` | `#fff9f5` | `#fbf8ff` | `#edfff2` | `#14110e` | `#111c15` | `#1d0824` |
 | `--color-text-emphasis` | `#ffffff` | `#ffffff` | `#ffffff` | `#14110e` | `#111c15` | `#1d0824` |
 | `--color-text-prose` | `#efe5de` | `#e9dfff` | `#ccefd5` | `#26211b` | `#1f2e24` | `#2e1036` |
 | `--color-text-soft` | `#d6c6bc` | `#cbbce8` | `#a3d6b1` | `#473f35` | `#3b4f41` | `#542961` |
 | `--color-text-muted` | `#ad998e` | `#a38fd1` | `#6fab80` | `#63594b` | `#516657` | `#6e3e7d` |
-| `--color-text-muted-dim` | `#827066` | `#7a66ab` | `#4b7d59` | `#756a5b` | `#667a6c` | `#845594` |
+| `--color-text-muted-dim` | `#927f74` | `#8d78bf` | `#588f67` | `#756a5b` | `#5c7062` | `#845594` |
 | `--color-text-on-accent` | `#120e0d` | `#0d0818` | `#050c07` | `#ffffff` | `#ffffff` | `#ffffff` |
 | `--color-text-tooltip` | `#fff9f5` | `#fbf8ff` | `#edfff2` | `#fcf9f2` | `#fdfcf7` | `#fdf2f8` |
 | `--color-text-mark` | `#fef08a` | `#fef08a` | `#fef08a` | `#5c2808` | `#5c2808` | `#78350f` |
@@ -293,6 +295,16 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 | `--space-2-5` | `space.2-5` | `dimension` | `0.625rem` | 10px table cell and toolbar spacing. |
 | `--space-3-5` | `space.3-5` | `dimension` | `0.875rem` | 14px card inner padding. |
 
+## Control & Target Sizes
+
+| CSS Variable | DTCG Token | Type | Value | Description |
+| --- | --- | --- | --- | --- |
+| `--size-checkbox` | `size.checkbox` | `dimension` | `18px` | Standard checkbox control dimension. |
+| `--size-target-min` | `size.targetMin` | `dimension` | `24px` | WCAG 2.2 AA (2.5.8) minimum interactive target size for chips, icon actions, close buttons, and segmented options. |
+| `--size-control-sm` | `size.controlSm` | `dimension` | `28px` | Compact control height for small buttons, tabs, station pills, show pills, and inline help triggers. |
+| `--size-control-md` | `size.controlMd` | `dimension` | `32px` | Standard square icon button and toolbar control size. |
+| `--size-control-lg` | `size.controlLg` | `dimension` | `36px` | Large compact pill/trigger dimension (such as sidebar scroll-hint width). |
+
 ## Border Radius
 
 | CSS Variable | DTCG Token | Type | Value | Description |
@@ -362,6 +374,7 @@ Primitives live in [`web/tokens/primitives.tokens.json`](../web/tokens/primitive
 | `palette.slate.300` | `#cbd5e1` |
 | `palette.slate.400` | `#8c96ad` |
 | `palette.slate.450` | `#94a3b8` |
+| `palette.slate.475` | `#74849c` |
 | `palette.slate.500` | `#64748b` |
 | `palette.slate.550` | `#475569` |
 | `palette.slate.575` | `#3b4c6e` |
@@ -391,6 +404,7 @@ Primitives live in [`web/tokens/primitives.tokens.json`](../web/tokens/primitive
 | `palette.green.500` | `#22c55e` |
 | `palette.green.600` | `#16a34a` |
 | `palette.green.700` | `#15803d` |
+| `palette.green.800` | `#166534` |
 | `palette.emerald.300` | `#6ee7b7` |
 | `palette.emerald.400` | `#34d399` |
 | `palette.emerald.500` | `#10b981` |
@@ -402,6 +416,7 @@ Primitives live in [`web/tokens/primitives.tokens.json`](../web/tokens/primitive
 | `palette.amber.500` | `#f59e0b` |
 | `palette.amber.600` | `#d97706` |
 | `palette.amber.700` | `#b45309` |
+| `palette.amber.800` | `#92400e` |
 | `palette.amber.900` | `#78350f` |
 | `palette.red.300` | `#fca5a5` |
 | `palette.red.400` | `#f87171` |
@@ -423,6 +438,7 @@ Primitives live in [`web/tokens/primitives.tokens.json`](../web/tokens/primitive
 | `palette.espresso.150` | `#efe5de` |
 | `palette.espresso.200` | `#d6c6bc` |
 | `palette.espresso.300` | `#ad998e` |
+| `palette.espresso.350` | `#927f74` |
 | `palette.espresso.400` | `#827066` |
 | `palette.espresso.500` | `#5e483f` |
 | `palette.espresso.550` | `#523e36` |
@@ -445,6 +461,7 @@ Primitives live in [`web/tokens/primitives.tokens.json`](../web/tokens/primitive
 | `palette.plum.150` | `#e9dfff` |
 | `palette.plum.200` | `#cbbce8` |
 | `palette.plum.300` | `#a38fd1` |
+| `palette.plum.350` | `#8d78bf` |
 | `palette.plum.400` | `#7a66ab` |
 | `palette.plum.500` | `#6647ad` |
 | `palette.plum.550` | `#583e99` |
@@ -467,6 +484,7 @@ Primitives live in [`web/tokens/primitives.tokens.json`](../web/tokens/primitive
 | `palette.crt.150` | `#ccefd5` |
 | `palette.crt.200` | `#a3d6b1` |
 | `palette.crt.300` | `#6fab80` |
+| `palette.crt.350` | `#588f67` |
 | `palette.crt.400` | `#4b7d59` |
 | `palette.crt.500` | `#367047` |
 | `palette.crt.550` | `#2f613e` |
@@ -514,6 +532,7 @@ Primitives live in [`web/tokens/primitives.tokens.json`](../web/tokens/primitive
 | `palette.oat.350` | `#bdc5b0` |
 | `palette.oat.450` | `#8c997c` |
 | `palette.oat.500` | `#667a6c` |
+| `palette.oat.525` | `#5c7062` |
 | `palette.oat.550` | `#516657` |
 | `palette.oat.600` | `#3b4f41` |
 | `palette.oat.650` | `#384f3f` |

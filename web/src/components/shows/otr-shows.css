@@ -238,9 +238,10 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
+  min-height: var(--size-control-sm);
   padding: var(--space-1-5) var(--space-3);
   border-radius: var(--radius-full);
-  border: 1px solid var(--color-glass-rim);
+  border: 1px solid var(--color-border-control);
   background:
     linear-gradient(180deg, var(--color-glass-specular-soft) 0%, transparent 100%),
     var(--color-glass-surface-raised);
@@ -336,11 +337,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: var(--size-control-md);
+  height: var(--size-control-md);
   padding: 0;
   border-radius: var(--radius-full);
-  border: 1px solid var(--color-glass-rim);
+  border: 1px solid var(--color-border-control);
   background:
     linear-gradient(180deg, var(--color-glass-specular-soft) 0%, transparent 100%),
     var(--color-glass-surface-raised);
@@ -889,5 +890,20 @@
   .ep-thumb {
     width: 100%;
     max-width: 220px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-dot {
+    animation: none;
+  }
+  .carousel-track {
+    scroll-behavior: auto;
+  }
+  .show-card:hover,
+  .show-card:focus-visible,
+  .recent-card:hover,
+  .station-pill:hover {
+    transform: none;
   }
 }
