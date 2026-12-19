@@ -22,6 +22,7 @@ import {
   iconSearch,
   iconTrash,
 } from '../../icons';
+import { appPathname, withBase } from '../../lib/base';
 import { parseTagsInput } from '../../lib/editorial';
 import { OtrElement } from '../../lib/element';
 import { formatClock, formatDateISO, formatDuration } from '../../lib/format';
@@ -90,7 +91,7 @@ export class OtrClips extends OtrElement {
   }
 
   private parseDetailClipId(): string | null {
-    const m = window.location.pathname.match(/^\/clips\/([^/]+)\/?$/);
+    const m = appPathname().match(/^\/clips\/([^/]+)\/?$/);
     return m ? decodeURIComponent(m[1]) : null;
   }
 
@@ -707,7 +708,10 @@ export class OtrClips extends OtrElement {
   }
 
   private async copyPermalink(id: string): Promise<void> {
-    const url = new URL(`/clips/${encodeURIComponent(id)}`, window.location.origin).toString();
+    const url = new URL(
+      withBase(`/clips/${encodeURIComponent(id)}`),
+      window.location.origin,
+    ).toString();
     if (!navigator.clipboard) {
       playerController.setNotice('Clipboard unavailable in this context.');
       return;

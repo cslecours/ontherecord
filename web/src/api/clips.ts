@@ -1,3 +1,4 @@
+import { withBase } from '../lib/base';
 import { requestJSON, requestVoid } from '../lib/http';
 import type { ClipDetailResponse, ClipsListResponse } from './types';
 
@@ -68,5 +69,5 @@ export function buildSavedClipAudioURL(
 ): string {
   const params = new URLSearchParams({ format });
   if (download) params.set('download', '1');
-  return `/api/clips/${encodeURIComponent(id)}/audio?${params.toString()}`;
+  return withBase(`/api/clips/${encodeURIComponent(id)}/audio?${params.toString()}`);
 }

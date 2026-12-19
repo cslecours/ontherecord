@@ -15,6 +15,7 @@ import {
 } from '../../api';
 import { renderHeadline } from '../../dom';
 import { iconHelp, iconPlay, iconQuote, iconSearch } from '../../icons';
+import { withBase } from '../../lib/base';
 import { computeDatePreset, type DatePreset, detectDatePreset } from '../../lib/editorial';
 import { OtrElement } from '../../lib/element';
 import { formatClock, formatDateISO } from '../../lib/format';
@@ -203,7 +204,7 @@ export class OtrSearch extends OtrElement {
       params.set('mode', this.searchMode);
     }
     const qs = params.toString();
-    window.history.replaceState({}, '', qs ? `/search?${qs}` : '/search');
+    window.history.replaceState({}, '', withBase(qs ? `/search?${qs}` : '/search'));
   }
 
   private async runSearch(append: boolean): Promise<void> {

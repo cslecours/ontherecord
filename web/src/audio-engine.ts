@@ -1,4 +1,5 @@
 import type { TimelineChunk } from './api';
+import { withBase } from './lib/base';
 import { formatClock } from './lib/format';
 
 export type PlaybackMode = 'dvr' | 'live';
@@ -455,7 +456,8 @@ export class AudioDvrEngine extends EventTarget {
       : '';
 
     const audio = this.active;
-    const sameChunk = idx === this.currentIdx && audio.getAttribute('src') === chunk.audio_url;
+    const audioUrl = withBase(chunk.audio_url);
+    const sameChunk = idx === this.currentIdx && audio.getAttribute('src') === audioUrl;
 
     this.cancelPendingSeek();
     this.currentIdx = idx;
@@ -475,7 +477,7 @@ export class AudioDvrEngine extends EventTarget {
       }
     } else {
       audio.pause();
-      audio.src = chunk.audio_url;
+      audio.src = audioUrl;
       audio.playbackRate = this.playbackRate;
       const ac = new AbortController();
       this.seekAC = ac;
@@ -627,7 +629,7 @@ export class AudioDvrEngine extends EventTarget {
     const remaining = entry.chunk.duration_sec - this.active.currentTime;
     const nextIdx = this.currentIdx + 1;
     if (remaining <= 15 && nextIdx < this.chunks.length && this.preloadedIdx !== nextIdx) {
-      this.standby.src = this.chunks[nextIdx].chunk.audio_url;
+      this.standby.src = withBase(this.chunks[nextIdx].chunk.audio_url);
       this.standby.load();
       this.preloadedIdx = nextIdx;
     }

@@ -10,6 +10,7 @@ import {
   type TranscriptResponse,
 } from './api';
 import { AudioDvrEngine, type PlaybackMode, type PlaybackSnapshot } from './audio-engine';
+import { withBase } from './lib/base';
 import { formatQuoteCitation } from './lib/editorial';
 import { formatClock, formatDateISO, resolveLocalTimeMs } from './lib/format';
 import { isAbortError } from './lib/http';
@@ -758,7 +759,7 @@ export class PlayerController extends EventTarget {
   public copyDeepLink(): void {
     const playheadMs = this.engine.getSnapshot().playheadMs;
     if (!this._timeline || playheadMs == null) return;
-    const url = new URL('/listen', window.location.origin);
+    const url = new URL(withBase('/listen'), window.location.origin);
     url.searchParams.set('station', this._timeline.station.id);
     url.searchParams.set('at', new Date(playheadMs).toISOString());
     if (!navigator.clipboard) {

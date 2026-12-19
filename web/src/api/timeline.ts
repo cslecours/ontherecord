@@ -1,3 +1,4 @@
+import { withBase } from '../lib/base';
 import { requestJSON } from '../lib/http';
 import type { AudioChunkRow, TimelineResponse, TranscriptResponse } from './types';
 
@@ -62,5 +63,5 @@ export function buildTranscriptExportURL(opts: {
     params.set('date', opts.date);
   }
   if (opts.show) params.set('show', opts.show);
-  return `/api/transcript/export?${params.toString()}`;
+  return withBase(`/api/transcript/export?${params.toString()}`);
 }

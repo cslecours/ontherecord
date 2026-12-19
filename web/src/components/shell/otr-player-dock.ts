@@ -2,6 +2,7 @@ import { html } from 'lit-html';
 import type { PlaybackSnapshot } from '../../audio-engine';
 import { navigateTo, onOtrEvent } from '../../dom';
 import { iconLink, iconMore, iconPause, iconPlay, iconRadio, iconScissors } from '../../icons';
+import { appPathname } from '../../lib/base';
 import { OtrElement } from '../../lib/element';
 import { describePlaybackDisplay, type PlaybackDotState } from '../../player/playback-display';
 import { playerController } from '../../player-controller';
@@ -191,7 +192,8 @@ export class OtrPlayerDock extends OtrElement {
       }
 
       if (target.closest('#btn-open-listen')) {
-        if (window.location.pathname !== '/listen' && window.location.pathname !== '/') {
+        const cur = appPathname();
+        if (cur !== '/listen' && cur !== '/') {
           navigateTo(this, '/listen');
         } else {
           window.scrollTo({ top: 0, behavior: 'smooth' });

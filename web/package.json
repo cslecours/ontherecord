@@ -10,15 +10,20 @@
     "tokens:build": "node scripts/build-tokens.mjs",
     "tokens:check": "node scripts/build-tokens.mjs --check",
     "dev": "vite",
+    "dev:mock": "MOCK_API=1 vite",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/run-tests.mjs",
-    "lint": "biome check src tests scripts tokens",
-    "lint:fix": "biome check --write src tests scripts tokens",
-    "format": "biome format --write src tests scripts tokens",
-    "build": "node scripts/build-tokens.mjs && tsc --noEmit && vite build && node -e \"require('fs').writeFileSync('../internal/web/dist/.gitkeep', '')\""
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
+    "lint": "biome check src tests e2e mocks scripts tokens playwright.config.ts vite.config.ts",
+    "lint:fix": "biome check --write src tests e2e mocks scripts tokens playwright.config.ts vite.config.ts",
+    "format": "biome format --write src tests e2e mocks scripts tokens playwright.config.ts vite.config.ts",
+    "build": "node scripts/build-tokens.mjs && tsc --noEmit && vite build && node -e \"require('fs').writeFileSync('../internal/web/dist/.gitkeep', '')\"",
+    "build:demo": "node scripts/build-demo.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"

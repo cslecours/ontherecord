@@ -2,6 +2,7 @@ import { html, type TemplateResult } from 'lit-html';
 import { importSettingsYAML } from '../../api';
 import { emit } from '../../dom';
 import { iconDownload, iconUpload } from '../../icons';
+import { withBase } from '../../lib/base';
 import { OtrElement } from '../../lib/element';
 import { queryCache, queryKeys } from '../../lib/query';
 import { sharedStyles } from '../../shared-styles';
@@ -70,7 +71,7 @@ export class OtrSettingsBackup extends OtrElement {
         <div class="head-row">
           <h2>Backup &amp; Restore</h2>
           <div class="group">
-            <a class="btn sm" href="/api/settings/export.yaml" download="ontherecord-settings.yaml">
+            <a class="btn sm" href=${withBase('/api/settings/export.yaml')} download="ontherecord-settings.yaml">
               ${iconDownload} Export YAML
             </a>
             <button

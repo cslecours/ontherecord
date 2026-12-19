@@ -8,6 +8,7 @@ import {
   type ShowsCatalogResponse,
 } from '../../api';
 import { navigateTo } from '../../dom';
+import { appPathname } from '../../lib/base';
 import { OtrElement } from '../../lib/element';
 import { isAbortError } from '../../lib/http';
 import { queryCache, queryKeys } from '../../lib/query';
@@ -66,7 +67,7 @@ export class OtrShows extends OtrElement {
   }
 
   public syncRoute(): void {
-    const target = parseShowsPath(window.location.pathname);
+    const target = parseShowsPath(appPathname());
     this.activeTarget = target;
     if (target) {
       this.episodeFilter = '';

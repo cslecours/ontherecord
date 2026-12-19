@@ -21,6 +21,7 @@ import {
   iconSun,
   iconUsers,
 } from '../../icons';
+import { appPathname, withBase } from '../../lib/base';
 import { OtrElement } from '../../lib/element';
 import {
   NAV_ITEMS,
@@ -115,7 +116,7 @@ export class OtrApp extends OtrElement {
         (item) => html`
           <a
             class=${className}
-            href=${item.path}
+            href=${withBase(item.path)}
             data-route=${item.path}
             data-section=${item.section}
             title=${item.label}
@@ -159,14 +160,14 @@ export class OtrApp extends OtrElement {
         <div class="topbar-inner">
           <div class="topbar-left">
             <button type="button" class="icon-btn mobile-menu-btn" id="btn-mobile-menu" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Open navigation menu" title="Menu"></button>
-            <a class="brand" href="/" data-route="/">on<span>the</span>record</a>
+            <a class="brand" href=${withBase('/')} data-route="/">on<span>the</span>record</a>
             <button type="button" class="mobile-route-label" id="mobile-route-label" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Open navigation menu">Listen</button>
           </div>
 
           <nav class="topbar-nav" aria-label="Primary navigation">
             ${topbarPrimaryItems.map(
               (item) => html`
-                <a href=${item.path} data-route=${item.path} data-section=${item.section}>
+                <a href=${withBase(item.path)} data-route=${item.path} data-section=${item.section}>
                   ${item.label}
                 </a>
               `,
@@ -185,7 +186,7 @@ export class OtrApp extends OtrElement {
               >${iconGitHub}</a
             >
             <button type="button" class="icon-btn" id="btn-help-top" aria-label="Shortcuts and tips (?)" title="Shortcuts and tips (?)">${iconHelp}</button>
-            <a class="icon-btn" id="topbar-settings" href="/settings" data-route="/settings" data-section="settings" aria-label="Settings" title="Settings">${iconSettings}</a>
+            <a class="icon-btn" id="topbar-settings" href=${withBase('/settings')} data-route="/settings" data-section="settings" aria-label="Settings" title="Settings">${iconSettings}</a>
             <button type="button" class="theme-btn" id="btn-theme-top" aria-label="Theme: Auto" title="Choose theme"></button>
           </div>
         </div>
@@ -531,9 +532,10 @@ export class OtrApp extends OtrElement {
 
   private navigate(path: string): void {
     this.setMobileMenuOpen(false);
+    const fullPath = withBase(path);
     const current = window.location.pathname + window.location.search;
-    if (path !== current) {
-      window.history.pushState({}, '', path);
+    if (fullPath !== current) {
+      window.history.pushState({}, '', fullPath);
     }
     void this.renderRoute();
   }
@@ -549,7 +551,7 @@ export class OtrApp extends OtrElement {
   }
 
   private async renderRoute(): Promise<void> {
-    const section = sectionForPath(window.location.pathname);
+    const section = sectionForPath(appPathname());
     const prevSection = this.currentSection;
     const cfg = ROUTES[section];
     const seq = ++this.navSeq;

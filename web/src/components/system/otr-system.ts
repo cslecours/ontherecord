@@ -1,6 +1,7 @@
 import { html, type TemplateResult } from 'lit-html';
 import { navigateTo } from '../../dom';
 import { iconActivity, iconCpu, iconDatabase } from '../../icons';
+import { appPathname } from '../../lib/base';
 import { OtrElement } from '../../lib/element';
 import { type SystemTab, systemTabForPath } from '../../lib/nav';
 import { createSheet, sharedStyles } from '../../shared-styles';
@@ -109,7 +110,7 @@ export class OtrSystem extends OtrElement {
   }
 
   private async renderTab(): Promise<void> {
-    const tab = systemTabForPath(window.location.pathname);
+    const tab = systemTabForPath(appPathname());
     const cfg = SYSTEM_TABS[tab];
     const seq = ++this.loadSeq;
 

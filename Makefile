@@ -5,7 +5,10 @@ DATE    ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS := -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.date=$(DATE)
 PY_BIN  ?= $(shell if [ -x services/transcriber/.venv-mlx/bin/python ]; then echo services/transcriber/.venv-mlx/bin/python; else echo python3; fi)
 
-.PHONY: lint test-web test-go test-py test build-web build build-linux-amd64 clean
+.PHONY: dev-mock lint test-web test-e2e test-go test-py test build-web build build-linux-amd64 clean
+
+dev-mock:
+	cd web && npm run dev:mock
 
 lint:
 	cd web && npm run tokens:check && npm run lint && npm run typecheck
@@ -13,6 +16,9 @@ lint:
 
 test-web:
 	cd web && npm run tokens:check && npm run lint && npm run typecheck && npm test
+
+test-e2e:
+	cd web && npm run test:e2e
 
 test-go:
 	go vet ./...

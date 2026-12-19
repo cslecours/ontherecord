@@ -2,6 +2,7 @@ import { html, type TemplateResult } from 'lit-html';
 import { fetchSettings, fetchSpeakerDetail, fetchSpeakers } from '../../api';
 import type { OtrCustomEvent, SettingsDirtyTab } from '../../dom';
 import { iconBell, iconDownload, iconFileText, iconRadio } from '../../icons';
+import { withBase } from '../../lib/base';
 import { OtrElement } from '../../lib/element';
 import { isAbortError } from '../../lib/http';
 import { type SettingsTab, settingsTabForSearch } from '../../lib/nav';
@@ -97,7 +98,7 @@ export class OtrSettings extends OtrElement {
     this.activeTab = tab;
     this.renderView();
     if (updateURL) {
-      const next = tab === 'stations' ? '/settings' : `/settings?tab=${tab}`;
+      const next = withBase(tab === 'stations' ? '/settings' : `/settings?tab=${tab}`);
       if (window.location.pathname + window.location.search !== next) {
         window.history.replaceState({}, '', next);
       }

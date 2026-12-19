@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { stripBase, withBase } from '../src/lib/base';
 import {
   NAV_ITEMS,
   sectionForPath,
@@ -53,5 +54,18 @@ describe('navigation registry and routing helpers', () => {
     assert.equal(sectionLabel('system'), 'System');
     assert.equal(sectionLabel('settings'), 'Settings');
     assert.equal(sectionLabel('help'), 'Guide');
+  });
+
+  it('prefixes and strips subpath base URLs cleanly', () => {
+    assert.equal(withBase('/api/status', '/'), '/api/status');
+    assert.equal(withBase('/api/status', '/ontherecord/'), '/ontherecord/api/status');
+    assert.equal(withBase('/ontherecord/api/status', '/ontherecord/'), '/ontherecord/api/status');
+    assert.equal(withBase('/', '/ontherecord/'), '/ontherecord/');
+    assert.equal(withBase('mock-sw.js', '/ontherecord/'), '/ontherecord/mock-sw.js');
+
+    assert.equal(stripBase('/speakers', '/'), '/speakers');
+    assert.equal(stripBase('/ontherecord/speakers', '/ontherecord/'), '/speakers');
+    assert.equal(stripBase('/ontherecord/', '/ontherecord/'), '/');
+    assert.equal(stripBase('/ontherecord', '/ontherecord/'), '/');
   });
 });

@@ -14,6 +14,7 @@ import {
   updateSpeaker,
 } from '../../api';
 import { navigateTo } from '../../dom';
+import { withBase } from '../../lib/base';
 import { OtrElement } from '../../lib/element';
 import { isAbortError } from '../../lib/http';
 import { queryCache, queryKeys } from '../../lib/query';
@@ -185,7 +186,7 @@ export class OtrSpeakers extends OtrElement {
       page: this.page,
       focusId: this.focusId,
     });
-    const next = qs ? `/speakers?${qs}` : '/speakers';
+    const next = withBase(qs ? `/speakers?${qs}` : '/speakers');
     if (`${window.location.pathname}${window.location.search}` !== next) {
       window.history.replaceState({}, '', next);
     }

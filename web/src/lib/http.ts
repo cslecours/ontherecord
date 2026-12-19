@@ -1,4 +1,5 @@
 // Shared HTTP helpers with consistent error extraction and AbortSignal support.
+import { withBase } from './base';
 
 export interface RequestOptions extends Omit<RequestInit, 'body'> {
   body?: BodyInit | null;
@@ -38,7 +39,7 @@ async function send(url: string, opts: RequestOptions = {}): Promise<Response> {
     body = JSON.stringify(json);
   }
 
-  const res = await fetch(url, { ...rest, headers, body });
+  const res = await fetch(withBase(url), { ...rest, headers, body });
   if (!res.ok) {
     throw new Error(await readErrorMessage(res, fallbackError));
   }

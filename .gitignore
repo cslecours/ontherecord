@@ -8,6 +8,10 @@ streams.json
 config.yaml
 .DS_Store
 web/node_modules/
+web/dist-demo/
+web/test-results/
+web/playwright-report/
+web/blob-report/
 internal/web/dist/*
 !internal/web/dist/.gitkeep
 .venv*/

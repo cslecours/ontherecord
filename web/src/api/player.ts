@@ -1,3 +1,5 @@
+import { withBase } from '../lib/base';
+
 export function buildClipURL(
   station: string,
   startMs: number,
@@ -10,9 +12,9 @@ export function buildClipURL(
     end: new Date(endMs).toISOString(),
     format,
   });
-  return `/api/clip?${params.toString()}`;
+  return withBase(`/api/clip?${params.toString()}`);
 }
 
 export function buildLiveStreamURL(station: string): string {
-  return `/api/live/${encodeURIComponent(station)}`;
+  return withBase(`/api/live/${encodeURIComponent(station)}`);
 }

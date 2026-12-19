@@ -94,7 +94,7 @@ export class OtrTranscript extends OtrElement {
               id="btn-tx-toggle"
               aria-expanded="false"
               aria-controls="tx-body"
-            >${iconChevronDown} Show</button>
+            ></button>
           </div>
           <button
             type="button"
