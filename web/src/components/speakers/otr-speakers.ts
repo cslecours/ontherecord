@@ -1,5 +1,4 @@
 import { html, type TemplateResult } from 'lit-html';
-import { live } from 'lit-html/directives/live.js';
 import {
   fetchSpeakerDetail,
   fetchSpeakerDuplicates,
@@ -15,22 +14,7 @@ import {
   updateSpeaker,
 } from '../../api';
 import { navigateTo } from '../../dom';
-import {
-  iconCheck,
-  iconChevronDown,
-  iconChevronLeft,
-  iconChevronRight,
-  iconChevronUp,
-  iconEdit,
-  iconMerge,
-  iconMic,
-  iconPause,
-  iconPlay,
-  iconSearch,
-  iconTrash,
-} from '../../icons';
 import { OtrElement } from '../../lib/element';
-import { formatClock, formatDateISO, formatHumanDuration } from '../../lib/format';
 import { isAbortError } from '../../lib/http';
 import { queryCache, queryKeys } from '../../lib/query';
 import { playerController } from '../../player-controller';
@@ -40,14 +24,13 @@ import { SpeakerAudioController } from './speaker-audio';
 import { ENTITY_LINK_DISABLED, renderSpeakerDetailView } from './speaker-detail-view';
 import {
   buildSpeakersQuery,
-  diarizationProgressPct,
   type NamedFilter,
   parseSpeakersQuery,
   type SortMode,
-  speakerAvatarTone,
-  speakerInitials,
 } from './speaker-helpers';
+import { renderSpeakersList } from './speaker-list-view';
 import { SpeakerModalController } from './speaker-modals';
+import { renderSpeakersToolbar } from './speaker-toolbar';
 
 const speakersSheet = createSheet(speakersCSS);
 const PAGE_SIZE = 50;
@@ -206,6 +189,26 @@ export class OtrSpeakers extends OtrElement {
     if (`${window.location.pathname}${window.location.search}` !== next) {
       window.history.replaceState({}, '', next);
     }
+  }
+
+  private updateFilter(fn: () => void): void {
+    fn();
+    this.clearFocus();
+    this.page = 1;
+    this.pushFilterURL();
+    void this.loadAll();
+  }
+
+  private handleQueryInput(value: string): void {
+    this.query = value;
+    if (this.searchTimer != null) window.clearTimeout(this.searchTimer);
+    this.searchTimer = window.setTimeout(() => {
+      this.searchTimer = null;
+      this.clearFocus();
+      this.page = 1;
+      this.pushFilterURL();
+      void this.loadAll();
+    }, 200);
   }
 
   private async init(): Promise<void> {
@@ -554,7 +557,7 @@ export class OtrSpeakers extends OtrElement {
     });
   }
 
-  private renderExpandedDetail(sp: Speaker) {
+  private renderExpandedDetail(sp: Speaker): TemplateResult {
     return renderSpeakerDetailView(
       {
         speaker: sp,
@@ -582,604 +585,134 @@ export class OtrSpeakers extends OtrElement {
   }
 
   protected override render(): TemplateResult {
-    const st = this.stats;
-    const shows = this.availableShows();
-    const totalPages = Math.max(1, Math.ceil(this.total / PAGE_SIZE));
-    const rangeStart = this.total === 0 ? 0 : (this.page - 1) * PAGE_SIZE + 1;
-    const rangeEnd = Math.min(this.total, (this.page - 1) * PAGE_SIZE + this.speakers.length);
-    const allVisibleSelected =
-      this.speakers.length > 0 && this.speakers.every((s) => this.selectedIds.has(s.id));
-
-    const updateFilter = (fn: () => void) => {
-      fn();
-      this.clearFocus();
-      this.page = 1;
-      this.pushFilterURL();
-      void this.loadAll();
-    };
-
-    const onQueryInput = (e: Event) => {
-      this.query = (e.target as HTMLInputElement).value;
-      if (this.searchTimer != null) window.clearTimeout(this.searchTimer);
-      this.searchTimer = window.setTimeout(() => {
-        this.searchTimer = null;
-        this.clearFocus();
-        this.page = 1;
-        this.pushFilterURL();
-        void this.loadAll();
-      }, 200);
-    };
+    const hasActiveFilters = Boolean(
+      this.query ||
+        this.namedFilter !== 'all' ||
+        this.stationFilter ||
+        this.showFilter ||
+        this.minSpeechSec > 0,
+    );
 
     return html`
       <div class="stack">
-        <section class="card">
-          <div class="spk-head">
-            <div>
-              <h2>${iconMic} Speakers</h2>
-              <p class="meta">
-                Voices indexed across broadcasts by <code>services/diarizer</code>. Name a speaker
-                once and recurring appearances auto-tag.
-              </p>
-            </div>
-            <div class="spk-head-right">
-              ${
-                st
-                  ? html`
-                      <div class="spk-stats">
-                        <span class="badge blue">${st.total_speakers.toLocaleString()} speakers</span>
-                        <span class="badge">${st.named_speakers.toLocaleString()} named</span>
-                        <span class="badge">${st.diarized_chunks.toLocaleString()} chunks diarized</span>
-                        ${
-                          st.pending_chunks > 0
-                            ? html`<span class="badge amber">${st.pending_chunks.toLocaleString()} pending</span>`
-                            : null
-                        }
-                        ${
-                          st.failed_chunks > 0
-                            ? html`<span class="badge red">${st.failed_chunks.toLocaleString()} failed</span>`
-                            : null
-                        }
-                      </div>
-                    `
-                  : null
+        ${renderSpeakersToolbar(
+          {
+            stats: this.stats,
+            statsEnabled: this.statsEnabled,
+            duplicateCount: this.duplicateCount,
+            backfillBusy: this.backfillBusy,
+            query: this.query,
+            namedFilter: this.namedFilter,
+            stationFilter: this.stationFilter,
+            showFilter: this.showFilter,
+            minSpeechSec: this.minSpeechSec,
+            sortMode: this.sortMode,
+            stations: this.stations,
+            shows: this.availableShows(),
+            errMsg: this.errMsg,
+            infoMsg: this.infoMsg,
+          },
+          {
+            onOpenDuplicates: () => void this.modals.openDuplicatesModal(),
+            onBackfill: () => void this.handleBackfill(),
+            onQueryInput: (val) => this.handleQueryInput(val),
+            onNamedFilterChange: (mode) =>
+              this.updateFilter(() => {
+                this.namedFilter = mode;
+              }),
+            onStationFilterChange: (nextStation) =>
+              this.updateFilter(() => {
+                this.stationFilter = nextStation;
+                if (
+                  this.showFilter &&
+                  !this.availableShows().some((sh) => sh.id === this.showFilter)
+                ) {
+                  this.showFilter = '';
+                }
+              }),
+            onShowFilterChange: (showId) =>
+              this.updateFilter(() => {
+                this.showFilter = showId;
+              }),
+            onMinSpeechChange: (sec) =>
+              this.updateFilter(() => {
+                this.minSpeechSec = sec;
+              }),
+            onSortModeChange: (mode) =>
+              this.updateFilter(() => {
+                this.sortMode = mode;
+              }),
+          },
+        )}
+
+        ${renderSpeakersList(
+          {
+            speakers: this.speakers,
+            total: this.total,
+            page: this.page,
+            pageSize: PAGE_SIZE,
+            loading: this.loading,
+            hasActiveFilters,
+            timezone: this.timezone,
+            stationNames: this.stationNames,
+            selectedIds: this.selectedIds,
+            expandedIds: this.expandedIds,
+            focusId: this.focusId,
+            editingSpeakerId: this.editingSpeakerId,
+            editingNameDraft: this.editingNameDraft,
+            editingBusy: this.editingBusy,
+            audio: this.audio,
+          },
+          {
+            onBulkMerge: () =>
+              this.modals.openBulkMergeModal(
+                this.speakers.filter((s) => this.selectedIds.has(s.id)),
+              ),
+            onBulkDelete: () =>
+              this.modals.openConfirmDeleteModal(
+                this.speakers.filter((s) => this.selectedIds.has(s.id)),
+              ),
+            onClearSelection: () => {
+              this.selectedIds.clear();
+              this.renderView();
+            },
+            onToggleSelectAll: (checked) => {
+              if (checked) {
+                for (const s of this.speakers) this.selectedIds.add(s.id);
+              } else {
+                for (const s of this.speakers) this.selectedIds.delete(s.id);
               }
-              ${
-                st?.vector_ready && st.total_speakers >= 2
-                  ? html`
-                      <button
-                        type="button"
-                        class="btn sm"
-                        @click=${() => void this.modals.openDuplicatesModal()}
-                      >
-                        ${iconMerge} Review duplicates${
-                          this.duplicateCount != null && this.duplicateCount > 0
-                            ? ` (${this.duplicateCount})`
-                            : ''
-                        }
-                      </button>
-                    `
-                  : null
+              this.renderView();
+            },
+            onToggleSelect: (id, checked) => {
+              if (checked) {
+                this.selectedIds.add(id);
+              } else {
+                this.selectedIds.delete(id);
               }
-            </div>
-          </div>
-
-          ${
-            st && !st.vector_ready
-              ? html`
-                  <div class="spk-warn-bar" role="status">
-                    <code>pgvector</code> is not active on this database — voice similarity matching
-                    and duplicate detection are disabled.
-                  </div>
-                `
-              : null
-          }
-
-          ${
-            st && st.pending_chunks > 0
-              ? html`
-                  <div class="spk-progress" role="status" aria-live="polite">
-                    <div class="spk-progress-row">
-                      <span>
-                        Diarizing chunks…
-                        <strong>${st.diarized_chunks.toLocaleString()}</strong> done ·
-                        <strong>${st.pending_chunks.toLocaleString()}</strong> pending
-                      </span>
-                      <span class="meta">${diarizationProgressPct(st)}%</span>
-                    </div>
-                    <div class="bar">
-                      <div
-                        class="fill"
-                        style=${`width:${diarizationProgressPct(st)}%`}
-                      ></div>
-                    </div>
-                  </div>
-                `
-              : null
-          }
-
-          ${
-            st && st.eligible_chunks > 0
-              ? html`
-                  <div class="spk-backfill-bar">
-                    <span>
-                      <strong>${st.eligible_chunks.toLocaleString()}</strong> previously transcribed
-                      chunk${st.eligible_chunks === 1 ? '' : 's'} can be diarized without re-running
-                      Whisper.
-                    </span>
-                    <button
-                      type="button"
-                      class="btn sm primary"
-                      ?disabled=${this.backfillBusy || !this.statsEnabled}
-                      @click=${() => void this.handleBackfill()}
-                    >
-                      ${this.backfillBusy ? 'Queueing…' : 'Backfill existing chunks'}
-                    </button>
-                  </div>
-                `
-              : null
-          }
-
-          <div class="spk-controls">
-            <input
-              type="search"
-              class="spk-search"
-              placeholder="Filter speakers by name or #…"
-              .value=${this.query}
-              @input=${onQueryInput}
-            />
-            <div class="preset-group" role="group" aria-label="Filter named status">
-              ${(['all', 'named', 'unnamed'] as const).map(
-                (mode) => html`
-                  <button
-                    type="button"
-                    class=${`preset-btn ${this.namedFilter === mode ? 'active' : ''}`}
-                    @click=${() =>
-                      updateFilter(() => {
-                        this.namedFilter = mode;
-                      })}
-                  >
-                    ${mode === 'all' ? 'All' : mode === 'named' ? 'Named' : 'Unnamed'}
-                  </button>
-                `,
-              )}
-            </div>
-            <select
-              title="Filter by station"
-              .value=${live(this.stationFilter)}
-              @change=${(e: Event) => {
-                const nextStation = (e.target as HTMLSelectElement).value;
-                updateFilter(() => {
-                  this.stationFilter = nextStation;
-                  if (
-                    this.showFilter &&
-                    !this.availableShows().some((sh) => sh.id === this.showFilter)
-                  ) {
-                    this.showFilter = '';
-                  }
-                });
-              }}
-            >
-              <option value="">All stations</option>
-              ${this.stations.map(
-                (s) =>
-                  html`<option value=${s.ID} .selected=${live(s.ID === this.stationFilter)}>
-                    ${s.Name}
-                  </option>`,
-              )}
-            </select>
-            ${
-              shows.length > 0
-                ? html`
-                    <select
-                      title="Filter by show"
-                      .value=${live(this.showFilter)}
-                      @change=${(e: Event) => {
-                        const val = (e.target as HTMLSelectElement).value;
-                        updateFilter(() => {
-                          this.showFilter = val;
-                        });
-                      }}
-                    >
-                      <option value="">All shows</option>
-                      ${shows.map(
-                        (sh) =>
-                          html`<option value=${sh.id} .selected=${live(sh.id === this.showFilter)}>
-                            ${sh.name}
-                          </option>`,
-                      )}
-                    </select>
-                  `
-                : null
-            }
-            <select
-              title="Minimum airtime"
-              .value=${live(String(this.minSpeechSec))}
-              @change=${(e: Event) => {
-                const val = Number((e.target as HTMLSelectElement).value) || 0;
-                updateFilter(() => {
-                  this.minSpeechSec = val;
-                });
-              }}
-            >
-              <option value="0">Any airtime</option>
-              <option value="15">15s+ airtime</option>
-              <option value="60">1m+ airtime</option>
-              <option value="300">5m+ airtime</option>
-            </select>
-            <select
-              title="Sort speakers"
-              .value=${live(this.sortMode)}
-              @change=${(e: Event) => {
-                const val = (e.target as HTMLSelectElement).value as SortMode;
-                updateFilter(() => {
-                  this.sortMode = val;
-                });
-              }}
-            >
-              <option value="recent">Last seen</option>
-              <option value="speech">Most airtime</option>
-              <option value="name">Name (A–Z)</option>
-            </select>
-          </div>
-
-          ${this.errMsg ? html`<div class="err" role="alert">${this.errMsg}</div>` : null}
-          ${this.infoMsg ? html`<div class="spk-info" role="status">${this.infoMsg}</div>` : null}
-        </section>
-
-        <section class="card">
-          ${
-            this.loading && this.speakers.length === 0
-              ? html`<div class="empty-state">Loading speakers…</div>`
-              : this.speakers.length === 0
-                ? html`
-                    <div class="empty-state">
-                      No matching speakers found.<br />
-                      <span class="meta">
-                        ${
-                          this.query ||
-                          this.namedFilter !== 'all' ||
-                          this.stationFilter ||
-                          this.showFilter ||
-                          this.minSpeechSec > 0
-                            ? 'Try adjusting or clearing your filters.'
-                            : html`Start the <code>diarizer</code> worker (or click Backfill above) to extract speaker voiceprints.`
-                        }
-                      </span>
-                    </div>
-                  `
-                : html`
-                    ${
-                      this.selectedIds.size > 0
-                        ? html`
-                            <div class="spk-bulk-bar" role="region" aria-label="Bulk speaker actions">
-                              <strong>
-                                ${this.selectedIds.size} speaker${this.selectedIds.size === 1 ? '' : 's'} selected
-                              </strong>
-                              <div class="group">
-                                <button
-                                  type="button"
-                                  class="btn sm primary"
-                                  ?disabled=${this.selectedIds.size < 2}
-                                  @click=${() =>
-                                    this.modals.openBulkMergeModal(
-                                      this.speakers.filter((s) => this.selectedIds.has(s.id)),
-                                    )}
-                                >
-                                  ${iconMerge} Merge selected…
-                                </button>
-                                <button
-                                  type="button"
-                                  class="btn sm danger"
-                                  @click=${() =>
-                                    this.modals.openConfirmDeleteModal(
-                                      this.speakers.filter((s) => this.selectedIds.has(s.id)),
-                                    )}
-                                >
-                                  ${iconTrash} Delete selected
-                                </button>
-                                <button
-                                  type="button"
-                                  class="btn sm"
-                                  @click=${() => {
-                                    this.selectedIds.clear();
-                                    this.renderView();
-                                  }}
-                                >
-                                  Clear
-                                </button>
-                              </div>
-                            </div>
-                          `
-                        : null
-                    }
-
-                    <div class="spk-list-bar">
-                      <label class="spk-select-all">
-                        <input
-                          type="checkbox"
-                          .checked=${allVisibleSelected}
-                          @change=${(e: Event) => {
-                            const checked = (e.target as HTMLInputElement).checked;
-                            if (checked) {
-                              for (const s of this.speakers) this.selectedIds.add(s.id);
-                            } else {
-                              for (const s of this.speakers) this.selectedIds.delete(s.id);
-                            }
-                            this.renderView();
-                          }}
-                        />
-                        <span>
-                          Showing ${rangeStart.toLocaleString()}–${rangeEnd.toLocaleString()} of
-                          ${this.total.toLocaleString()} speakers
-                        </span>
-                      </label>
-                    </div>
-
-                    <div class="spk-list">
-                      ${this.speakers.map((sp) => {
-                        const lastMs = Date.parse(sp.last_seen_at_utc);
-                        const lastText = Number.isFinite(lastMs)
-                          ? `${formatDateISO(lastMs, this.timezone)} ${formatClock(lastMs, this.timezone, false)}`
-                          : '';
-                        const isSelected = this.selectedIds.has(sp.id);
-                        const isFocused = Boolean(this.focusId) && this.focusId === sp.id;
-                        const isExpanded = this.expandedIds.has(sp.id);
-                        const isEditing = this.editingSpeakerId === sp.id;
-                        const isPlaying = this.audio.isPlaying(sp.id);
-                        const isLoadingSample = this.audio.isLoading(sp.id);
-                        const activeSample = this.audio.activeSampleFor(sp.id);
-                        const tone = speakerAvatarTone(sp.seq_num);
-
-                        return html`
-                          <article
-                            data-speaker-id=${sp.id}
-                            class=${`spk-card ${isSelected ? 'selected' : ''} ${isFocused ? 'focused' : ''}`}
-                          >
-                            <div class="spk-card-top">
-                              <div class="spk-card-left">
-                                <input
-                                  type="checkbox"
-                                  class="spk-check"
-                                  aria-label=${`Select ${sp.label}`}
-                                  .checked=${isSelected}
-                                  @change=${(e: Event) => {
-                                    if ((e.target as HTMLInputElement).checked) {
-                                      this.selectedIds.add(sp.id);
-                                    } else {
-                                      this.selectedIds.delete(sp.id);
-                                    }
-                                    this.renderView();
-                                  }}
-                                />
-                                <span
-                                  class=${`spk-avatar ${sp.display_name ? `tone-${tone}` : 'unnamed'}`}
-                                  aria-hidden="true"
-                                >
-                                  ${speakerInitials(sp)}
-                                </span>
-                                <div class="spk-card-main">
-                                  <div class="spk-card-title">
-                                    ${
-                                      isEditing
-                                        ? html`
-                                            <form
-                                              class="spk-inline-edit"
-                                              @submit=${(e: Event) => {
-                                                e.preventDefault();
-                                                void this.commitInlineRename(sp);
-                                              }}
-                                            >
-                                              <input
-                                                id="spk-inline-name-input"
-                                                type="text"
-                                                placeholder="e.g. Alex Rivera"
-                                                autocomplete="off"
-                                                .value=${this.editingNameDraft}
-                                                @input=${(e: Event) => {
-                                                  this.editingNameDraft = (
-                                                    e.target as HTMLInputElement
-                                                  ).value;
-                                                }}
-                                                @keydown=${(e: KeyboardEvent) => {
-                                                  if (e.key === 'Escape') {
-                                                    e.preventDefault();
-                                                    this.cancelInlineRename();
-                                                  }
-                                                }}
-                                              />
-                                              <button
-                                                type="submit"
-                                                class="btn sm primary"
-                                                ?disabled=${this.editingBusy}
-                                              >
-                                                ${this.editingBusy ? 'Saving…' : 'Save'}
-                                              </button>
-                                              <button
-                                                type="button"
-                                                class="btn sm"
-                                                @click=${() => this.cancelInlineRename()}
-                                              >
-                                                Cancel
-                                              </button>
-                                            </form>
-                                          `
-                                        : html`
-                                            <span
-                                              class=${`spk-name ${sp.display_name ? 'named' : 'unnamed'}`}
-                                              title="Double-click to rename"
-                                              @dblclick=${() => this.startInlineRename(sp)}
-                                            >
-                                              ${sp.label}
-                                            </span>
-                                            <button
-                                              type="button"
-                                              class="spk-icon-btn"
-                                              title="Quick rename"
-                                              aria-label=${`Rename ${sp.label}`}
-                                              @click=${() => this.startInlineRename(sp)}
-                                            >
-                                              ${iconEdit}
-                                            </button>
-                                          `
-                                    }
-                                    ${
-                                      sp.verified
-                                        ? html`<span class="badge blue" title="Verified name">${iconCheck} Verified</span>`
-                                        : null
-                                    }
-                                    <span class="meta">
-                                      ${formatHumanDuration(Math.round(sp.total_speech_sec))} airtime ·
-                                      ${sp.chunk_count || sp.sample_count} chunk${(sp.chunk_count || sp.sample_count) === 1 ? '' : 's'}
-                                    </span>
-                                  </div>
-                                  ${sp.notes ? html`<div class="spk-notes">${sp.notes}</div>` : null}
-                                  <div class="spk-meta-row meta">
-                                    ${
-                                      sp.stations && sp.stations.length > 0
-                                        ? sp.stations.map(
-                                            (sid) =>
-                                              html`<span class="spk-station-pill">${this.stationNames.get(sid) || sid}</span>`,
-                                          )
-                                        : null
-                                    }
-                                    ${
-                                      sp.top_shows && sp.top_shows.length > 0
-                                        ? html`<span>Shows: ${sp.top_shows.join(', ')}</span>`
-                                        : null
-                                    }
-                                    ${lastText ? html`<span>Last seen: ${lastText}</span>` : null}
-                                  </div>
-                                </div>
-                              </div>
-
-                              <div class="spk-card-actions">
-                                <button
-                                  type="button"
-                                  class=${`btn sm ${isPlaying ? 'primary' : ''}`}
-                                  ?disabled=${isLoadingSample}
-                                  @click=${() => void this.audio.toggleSpeakerSample(sp.id, 0)}
-                                  title="Play a clear voice sample in the player dock"
-                                >
-                                  ${isPlaying ? iconPause : iconPlay}
-                                  ${isLoadingSample ? 'Loading…' : isPlaying ? 'Pause' : 'Sample'}
-                                </button>
-                                <button
-                                  type="button"
-                                  class="btn sm"
-                                  @click=${() => void this.modals.openMergeModal(sp)}
-                                  title="Compare and merge with another speaker"
-                                >
-                                  ${iconMerge} Merge
-                                </button>
-                                <button
-                                  type="button"
-                                  class="btn sm"
-                                  @click=${() =>
-                                    navigateTo(
-                                      this,
-                                      `/search?speaker=${encodeURIComponent(sp.id)}`,
-                                    )}
-                                  title="Browse all transcript appearances"
-                                >
-                                  ${iconSearch} Appearances
-                                </button>
-                                <button
-                                  type="button"
-                                  class="btn sm"
-                                  aria-expanded=${isExpanded}
-                                  title=${isExpanded ? 'Hide speaker details' : 'Show quotes, notes & similar voices'}
-                                  @click=${() => this.toggleExpand(sp)}
-                                >
-                                  ${isExpanded ? iconChevronUp : iconChevronDown}
-                                </button>
-                                <button
-                                  type="button"
-                                  class="btn sm danger"
-                                  title="Delete speaker and voiceprints"
-                                  aria-label=${`Delete ${sp.label}`}
-                                  @click=${() => this.modals.openConfirmDeleteModal([sp])}
-                                >
-                                  ${iconTrash}
-                                </button>
-                              </div>
-                            </div>
-
-                            ${
-                              (isPlaying || isLoadingSample) && activeSample.seg
-                                ? html`
-                                    <div class="spk-now-playing">
-                                      <span class="spk-now-playing-text">
-                                        <strong>Sample ${activeSample.index + 1}/${activeSample.total}:</strong>
-                                        “${this.audio.sampleQuoteFor(sp.id)}”
-                                      </span>
-                                      ${
-                                        activeSample.total > 1
-                                          ? html`
-                                              <button
-                                                type="button"
-                                                class="btn sm"
-                                                ?disabled=${isLoadingSample}
-                                                @click=${() =>
-                                                  void this.audio.toggleSpeakerSample(sp.id, 1)}
-                                              >
-                                                Next sample
-                                              </button>
-                                            `
-                                          : null
-                                      }
-                                    </div>
-                                  `
-                                : null
-                            }
-
-                            ${isExpanded ? this.renderExpandedDetail(sp) : null}
-                          </article>
-                        `;
-                      })}
-                    </div>
-
-                    ${
-                      totalPages > 1
-                        ? html`
-                            <nav class="spk-pagination" aria-label="Speaker list pagination">
-                              <span class="meta">
-                                Page ${this.page} of ${totalPages}
-                              </span>
-                              <div class="group">
-                                <button
-                                  type="button"
-                                  class="btn sm"
-                                  ?disabled=${this.page <= 1}
-                                  @click=${() => {
-                                    this.clearFocus();
-                                    this.page = Math.max(1, this.page - 1);
-                                    this.pushFilterURL();
-                                    void this.loadAll();
-                                  }}
-                                >
-                                  ${iconChevronLeft} Previous
-                                </button>
-                                <button
-                                  type="button"
-                                  class="btn sm"
-                                  ?disabled=${this.page >= totalPages}
-                                  @click=${() => {
-                                    this.clearFocus();
-                                    this.page = Math.min(totalPages, this.page + 1);
-                                    this.pushFilterURL();
-                                    void this.loadAll();
-                                  }}
-                                >
-                                  Next ${iconChevronRight}
-                                </button>
-                              </div>
-                            </nav>
-                          `
-                        : null
-                    }
-                  `
-          }
-        </section>
+              this.renderView();
+            },
+            onStartInlineRename: (sp) => this.startInlineRename(sp),
+            onEditingNameInput: (val) => {
+              this.editingNameDraft = val;
+            },
+            onCommitInlineRename: (sp) => void this.commitInlineRename(sp),
+            onCancelInlineRename: () => this.cancelInlineRename(),
+            onToggleSample: (id, stepDelta) => void this.audio.toggleSpeakerSample(id, stepDelta),
+            onOpenMerge: (sp) => void this.modals.openMergeModal(sp),
+            onSearchAppearances: (id) =>
+              navigateTo(this, `/search?speaker=${encodeURIComponent(id)}`),
+            onToggleExpand: (sp) => this.toggleExpand(sp),
+            onDeleteSpeaker: (sp) => this.modals.openConfirmDeleteModal([sp]),
+            onPageChange: (nextPage) => {
+              this.clearFocus();
+              this.page = nextPage;
+              this.pushFilterURL();
+              void this.loadAll();
+            },
+            renderExpandedDetail: (sp) => this.renderExpandedDetail(sp),
+          },
+        )}
       </div>
       <dialog class="spk-modal" id="spk-modal" aria-label="Manage speaker"></dialog>
     `;
