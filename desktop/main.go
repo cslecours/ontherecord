@@ -131,7 +131,7 @@ func main() {
 		URL:              "/",
 		BackgroundColour: application.NewRGB(17, 17, 19),
 		Mac: application.MacWindow{
-			TitleBar:                application.MacTitleBarHiddenInset,
+			TitleBar:                application.MacTitleBarHiddenInsetUnified,
 			InvisibleTitleBarHeight: 38,
 		},
 		JS: macDesktopChromeJS(),
@@ -291,12 +291,19 @@ func macDesktopChromeJS() string {
 	}
 	return `(() => {
   const CSS = ` + "`" + `
+    body {
+      padding: 0;
+    }
     :host .topbar {
       padding-top: 38px !important;
     }
     @media (min-width: 1280px) {
       :host .sidebar {
-        top: 44px !important;
+        top: 8px !important;
+      }
+      :host .sidebar-head {
+        min-height: 68px !important;
+        padding-top: 38px !important;
       }
       :host main {
         padding-top: 40px !important;
@@ -304,6 +311,15 @@ func macDesktopChromeJS() string {
     }
   ` + "`" + `;
   function patch() {
+    if (!document.getElementById('otr-macos-document-chrome')) {
+      const documentStyle = document.createElement('style');
+      documentStyle.id = 'otr-macos-document-chrome';
+      documentStyle.textContent = ` + "`" + `
+        body { padding: var(--space-4, 16px) !important; }
+        .card { margin-top: 22px; }
+      ` + "`" + `;
+      document.head.appendChild(documentStyle);
+    }
     const el = document.querySelector('otr-app');
     if (!el || !el.shadowRoot) return false;
     if (!el.shadowRoot.getElementById('otr-macos-chrome')) {
