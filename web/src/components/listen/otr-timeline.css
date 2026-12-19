@@ -11,8 +11,10 @@
   position: absolute;
   top: 0;
   transform: translateX(-50%);
-  background: var(--color-bg-tooltip);
-  border: 1px solid var(--color-border-tooltip);
+  background: color-mix(in srgb, var(--color-bg-tooltip) 84%, transparent);
+  backdrop-filter: blur(var(--blur-sm)) saturate(170%);
+  -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(170%);
+  border: 1px solid var(--color-glass-rim-strong);
   color: var(--color-text-tooltip);
   padding: var(--space-0-5) var(--space-2);
   border-radius: var(--radius-sm);
@@ -21,6 +23,7 @@
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
+  box-shadow: var(--shadow-glass-control);
   transition: opacity var(--duration-fast);
   z-index: var(--z-sticky);
 }
@@ -30,9 +33,10 @@
 .track {
   position: relative;
   height: 56px;
-  background: var(--color-bg-surface-deep);
-  border: 1px solid var(--color-border-default);
+  background: var(--color-glass-surface-inner);
+  border: 1px solid var(--color-glass-rim);
   border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-glass-inset);
   cursor: pointer;
   overflow: visible;
   touch-action: none;
@@ -72,6 +76,7 @@
   bottom: 8px;
   border-radius: var(--radius-xs);
   opacity: 0.85;
+  box-shadow: inset 0 1px 0 0 var(--color-glass-specular);
   pointer-events: none;
 }
 .playhead {

@@ -24,16 +24,20 @@
   transition:
     background var(--duration-fast),
     border-color var(--duration-fast),
-    color var(--duration-fast);
+    color var(--duration-fast),
+    box-shadow var(--duration-fast);
 }
 .subtab:hover {
-  background: var(--color-bg-surface-hover);
+  background: var(--color-glass-surface-hover);
   color: var(--color-text-primary);
 }
 .subtab.active {
-  background: var(--color-accent-tint);
-  border-color: var(--color-accent-default);
+  background:
+    linear-gradient(180deg, var(--color-glass-specular-soft) 0%, transparent 100%),
+    var(--color-accent-tint);
+  border-color: var(--color-accent-dim);
   color: var(--color-text-emphasis);
+  box-shadow: var(--shadow-glass-control);
 }
 .subtab svg {
   width: 15px;

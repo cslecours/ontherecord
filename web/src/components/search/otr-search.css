@@ -57,37 +57,6 @@
   background: var(--color-accent-tint);
   color: var(--color-accent-soft);
 }
-.preset-group {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  background: var(--color-bg-surface-deep);
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-md);
-  padding: var(--space-0-5);
-}
-.preset-btn {
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-sm);
-  padding: var(--space-1) var(--space-2-5);
-  font: inherit;
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text-muted);
-  cursor: pointer;
-  transition:
-    background var(--duration-fast),
-    color var(--duration-fast);
-}
-.preset-btn:hover {
-  background: var(--color-bg-surface-hover);
-  color: var(--color-text-primary);
-}
-.preset-btn.active {
-  background: var(--color-accent-tint);
-  color: var(--color-accent-soft);
-}
 
 .alias-bar {
   margin-top: var(--space-2-5);
@@ -119,9 +88,10 @@
   gap: var(--space-1-5);
   margin-bottom: var(--space-3-5);
   padding: var(--space-2-5) var(--space-3);
-  background: var(--color-bg-surface-deep);
-  border: 1px solid var(--color-border-default);
+  background: var(--color-glass-surface-inner);
+  border: 1px solid var(--color-glass-rim);
   border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-glass-inset);
 }
 .hit-timeline.hidden {
   display: none;
@@ -177,16 +147,20 @@
   gap: var(--space-2-5);
 }
 .hit {
-  background: var(--color-bg-surface-inner);
-  border: 1px solid var(--color-border-default);
+  background: var(--color-glass-surface-inner);
+  border: 1px solid var(--color-glass-rim);
   border-radius: var(--radius-lg);
   padding: var(--space-3-5) var(--space-4);
   display: grid;
   gap: var(--space-2);
-  transition: border-color var(--duration-normal);
+  box-shadow: var(--shadow-glass-control);
+  transition:
+    border-color var(--duration-normal),
+    box-shadow var(--duration-normal);
 }
 .hit:hover {
-  border-color: var(--color-border-hover);
+  border-color: var(--color-glass-rim-strong);
+  box-shadow: var(--shadow-glass-control-hover);
 }
 .hit-body {
   display: grid;

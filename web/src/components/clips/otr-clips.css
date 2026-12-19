@@ -26,25 +26,31 @@
   display: none;
 }
 .tag-chip {
-  background: var(--color-bg-surface-pill);
-  border: 1px solid var(--color-border-default);
+  background:
+    linear-gradient(180deg, var(--color-glass-specular-soft) 0%, transparent 100%),
+    var(--color-glass-surface-inner);
+  border: 1px solid var(--color-glass-rim);
   border-radius: var(--radius-full);
   padding: var(--space-0-5) var(--space-2-5);
   font: inherit;
   font-size: var(--font-size-xs);
   color: var(--color-text-soft);
   cursor: pointer;
+  box-shadow: var(--shadow-glass-control);
   transition:
     background var(--duration-fast),
     border-color var(--duration-fast),
     color var(--duration-fast);
 }
 .tag-chip:hover {
-  border-color: var(--color-border-hover);
+  border-color: var(--color-glass-rim-strong);
+  background: var(--color-glass-surface-hover);
   color: var(--color-text-primary);
 }
 .tag-chip.active {
-  background: var(--color-accent-tint);
+  background:
+    linear-gradient(180deg, var(--color-glass-specular-soft) 0%, transparent 100%),
+    var(--color-accent-tint);
   border-color: var(--color-accent-default);
   color: var(--color-accent-soft);
   font-weight: var(--font-weight-semibold);
@@ -67,16 +73,20 @@
 }
 
 .clip-card {
-  background: var(--color-bg-surface-inner);
-  border: 1px solid var(--color-border-default);
+  background: var(--color-glass-surface-inner);
+  border: 1px solid var(--color-glass-rim);
   border-radius: var(--radius-lg);
   padding: var(--space-4);
   display: grid;
   gap: var(--space-2-5);
-  transition: border-color var(--duration-normal);
+  box-shadow: var(--shadow-glass-control);
+  transition:
+    border-color var(--duration-normal),
+    box-shadow var(--duration-normal);
 }
 .clip-card:hover {
-  border-color: var(--color-border-hover);
+  border-color: var(--color-glass-rim-strong);
+  box-shadow: var(--shadow-glass-control-hover);
 }
 .clip-card.focused {
   border-color: var(--color-accent-default);
@@ -151,9 +161,10 @@
   align-items: center;
   gap: var(--space-2-5);
   padding: var(--space-2) var(--space-2-5);
-  background: var(--color-bg-surface-deep);
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-md);
+  background: var(--color-glass-surface-inner);
+  border: 1px solid var(--color-glass-rim);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-glass-inset);
 }
 .clip-scrubber {
   position: relative;
@@ -193,7 +204,7 @@
   padding: var(--space-3);
   background: var(--color-bg-surface-deep);
   border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
 }
 .clip-edit-form label {
   display: grid;

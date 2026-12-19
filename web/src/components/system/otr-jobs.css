@@ -9,8 +9,9 @@
   gap: var(--space-2-5);
   padding: var(--space-3-5) var(--space-4);
   border-radius: var(--radius-lg);
-  border: 1px solid var(--color-border-default);
-  background: var(--color-bg-surface-deep);
+  border: 1px solid var(--color-glass-rim);
+  background: var(--color-glass-surface-inner);
+  box-shadow: var(--shadow-glass-control);
 }
 .pipeline-head {
   display: flex;
@@ -142,8 +143,10 @@
   align-items: center;
 }
 .tab {
-  background: var(--color-bg-surface-pill);
-  border: 1px solid var(--color-border-default);
+  background:
+    linear-gradient(180deg, var(--color-glass-specular-soft) 0%, transparent 100%),
+    var(--color-glass-surface-inner);
+  border: 1px solid var(--color-glass-rim);
   color: var(--color-text-muted);
   border-radius: var(--radius-md);
   padding: var(--space-1-5) var(--space-2-5);
@@ -151,17 +154,22 @@
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
   cursor: pointer;
+  box-shadow: var(--shadow-glass-control);
   transition:
     color var(--duration-normal),
     border-color var(--duration-normal),
-    background var(--duration-normal);
+    background var(--duration-normal),
+    box-shadow var(--duration-normal);
 }
 .tab:hover {
   color: var(--color-text-primary);
-  border-color: var(--color-border-hover);
+  background: var(--color-glass-surface-hover);
+  border-color: var(--color-glass-rim-strong);
 }
 .tab.active {
-  background: var(--color-accent-tint);
+  background:
+    linear-gradient(180deg, var(--color-glass-specular-soft) 0%, transparent 100%),
+    var(--color-accent-tint);
   border-color: var(--color-accent-default);
   color: var(--color-text-emphasis);
 }
@@ -184,12 +192,13 @@
   gap: var(--space-3);
 }
 .worker-card {
-  background: var(--color-bg-surface-deep);
-  border: 1px solid var(--color-border-default);
+  background: var(--color-glass-surface-inner);
+  border: 1px solid var(--color-glass-rim);
   border-radius: var(--radius-lg);
   padding: var(--space-3) var(--space-3-5);
   display: grid;
   gap: var(--space-1-5);
+  box-shadow: var(--shadow-glass-control);
 }
 .worker-card.offline {
   opacity: 0.7;

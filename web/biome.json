@@ -1,5 +1,8 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+  "files": {
+    "includes": ["**", "!src/tokens.generated.css", "!src/tokens-preview.generated.css"]
+  },
   "formatter": {
     "enabled": true,
     "indentStyle": "space",

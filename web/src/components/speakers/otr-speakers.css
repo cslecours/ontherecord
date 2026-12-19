@@ -128,10 +128,20 @@
   flex-direction: column;
   gap: var(--space-2-5);
   padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--color-border-default);
+  border: 1px solid var(--color-glass-rim);
   border-radius: var(--radius-lg);
-  background: var(--color-bg-surface-raised);
-  transition: border-color var(--duration-fast);
+  background:
+    linear-gradient(155deg, var(--color-glass-specular-soft) 0%, transparent 45%),
+    var(--color-glass-surface-inner);
+  box-shadow: var(--shadow-glass-control);
+  transition:
+    border-color var(--duration-fast),
+    background var(--duration-fast),
+    box-shadow var(--duration-fast);
+}
+.spk-card:hover {
+  border-color: var(--color-glass-rim-strong);
+  box-shadow: var(--shadow-glass-control-hover);
 }
 .spk-card.selected {
   border-color: var(--color-accent-default);
@@ -284,7 +294,7 @@
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   border: 1px solid var(--color-accent-dim);
   background: var(--color-accent-tint-subtle);
   font-size: var(--font-size-xs);
@@ -312,9 +322,10 @@
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-2-5) var(--space-3);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border-subtle);
-  background: var(--color-bg-surface-deep);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-glass-rim);
+  background: var(--color-glass-surface-inner);
+  box-shadow: var(--shadow-glass-inset);
 }
 .spk-detail-label {
   font-size: var(--font-size-2xs);
@@ -430,15 +441,19 @@
   overflow-y: auto;
   padding: var(--space-4);
   border-radius: var(--radius-xl);
-  border: 1px solid var(--color-border-default);
-  background: var(--color-bg-surface);
+  border: 1px solid var(--color-glass-rim-strong);
+  background:
+    linear-gradient(155deg, var(--color-glass-specular-soft) 0%, transparent 42%),
+    var(--color-glass-floating);
+  backdrop-filter: blur(var(--blur-lg)) saturate(195%);
+  -webkit-backdrop-filter: blur(var(--blur-lg)) saturate(195%);
   color: var(--color-text-primary);
-  box-shadow: var(--shadow-dock);
+  box-shadow: var(--shadow-glass-floating);
 }
 .spk-modal::backdrop {
-  background: var(--color-bg-canvas);
-  opacity: 0.72;
-  backdrop-filter: blur(4px);
+  background: color-mix(in srgb, var(--color-bg-canvas) 54%, transparent);
+  backdrop-filter: blur(var(--blur-sm)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(140%);
 }
 .spk-modal h3 {
   margin: 0 0 var(--space-2);
@@ -525,7 +540,7 @@
   flex-direction: column;
   gap: var(--space-1-5);
   padding: var(--space-2-5);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   border: 1px solid var(--color-border-default);
   background: var(--color-bg-surface-raised);
 }
@@ -548,7 +563,7 @@
   max-height: 180px;
   overflow-y: auto;
   padding: var(--space-1-5);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   border: 1px solid var(--color-border-default);
   background: var(--color-bg-surface-deep);
 }

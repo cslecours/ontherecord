@@ -1,6 +1,6 @@
 .code-block {
   border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--color-bg-surface-deep);
   overflow: hidden;
 }
@@ -44,6 +44,13 @@
   max-width: min(22rem, calc(100vw - var(--space-4) - var(--space-4)));
   max-height: calc(100dvh - var(--space-4) - 3.5rem - var(--dock-height, 64px) - var(--space-4));
   overflow-y: auto;
+  background:
+    linear-gradient(155deg, var(--color-glass-specular-soft) 0%, transparent 45%),
+    var(--color-glass-floating);
+  backdrop-filter: blur(var(--blur-lg)) saturate(190%);
+  -webkit-backdrop-filter: blur(var(--blur-lg)) saturate(190%);
+  border-color: var(--color-glass-rim-strong);
+  box-shadow: var(--shadow-glass-floating);
 }
 .help-toc-content {
   align-self: stretch;
@@ -119,9 +126,10 @@
   display: grid;
   gap: var(--space-2);
   padding: var(--space-3);
-  border: 1px solid var(--color-border-default);
+  border: 1px solid var(--color-glass-rim);
   border-radius: var(--radius-lg);
-  background: var(--color-bg-surface-inner);
+  background: var(--color-glass-surface-inner);
+  box-shadow: var(--shadow-glass-control);
 }
 .help-worker-card h3 {
   margin: 0;
@@ -135,14 +143,20 @@
   display: grid;
   gap: var(--space-1);
   padding: var(--space-3);
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-surface-inner);
+  border: 1px solid var(--color-glass-rim);
+  border-radius: var(--radius-lg);
+  background: var(--color-glass-surface-inner);
   text-decoration: none;
+  box-shadow: var(--shadow-glass-control);
+  transition:
+    border-color var(--duration-fast),
+    background var(--duration-fast),
+    box-shadow var(--duration-fast);
 }
 .help-link-card:hover {
-  border-color: var(--color-border-hover);
-  background: var(--color-bg-surface-hover);
+  border-color: var(--color-glass-rim-strong);
+  background: var(--color-glass-surface-hover);
+  box-shadow: var(--shadow-glass-control-hover);
 }
 .help-link-card strong {
   color: var(--color-text-primary);
@@ -153,13 +167,13 @@
 
 @media (min-width: 1280px) {
   .help-toc {
-    top: var(--space-5);
-    right: var(--space-6);
-    max-height: calc(100dvh - var(--space-5) - var(--dock-height, 64px) - var(--space-4));
+    top: var(--space-4);
+    right: var(--space-5);
+    max-height: calc(100dvh - var(--space-4) - var(--dock-height, 64px) - var(--space-4));
   }
   .help-page > .card[id],
   .help-worker-card {
-    scroll-margin-top: var(--space-5);
+    scroll-margin-top: var(--space-4);
   }
 }
 

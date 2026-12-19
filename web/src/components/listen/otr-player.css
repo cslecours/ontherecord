@@ -24,26 +24,43 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
-  background: var(--color-bg-surface-raised);
-  border: 1px solid var(--color-border-default);
+  background:
+    linear-gradient(180deg, var(--color-glass-specular-soft) 0%, transparent 100%),
+    var(--color-glass-surface-raised);
+  backdrop-filter: blur(var(--blur-sm)) saturate(155%);
+  -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(155%);
+  border: 1px solid var(--color-glass-rim);
   border-radius: var(--radius-full);
-  padding: var(--space-1) var(--space-2-5);
+  padding: var(--space-1) var(--space-3);
   cursor: pointer;
   font: inherit;
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
   color: var(--color-text-primary);
+  box-shadow: var(--shadow-glass-control);
   transition:
     border-color var(--duration-normal),
-    background var(--duration-normal);
+    background var(--duration-normal),
+    box-shadow var(--duration-normal),
+    transform var(--duration-fast);
 }
 .station-pill:hover {
-  border-color: var(--color-border-hover);
+  background:
+    linear-gradient(180deg, var(--color-glass-specular-soft) 0%, transparent 100%),
+    var(--color-glass-surface-hover);
+  border-color: var(--color-glass-rim-strong);
+  box-shadow: var(--shadow-glass-control-hover);
+  transform: translateY(-0.5px);
 }
 .station-pill.active {
-  background: var(--color-accent-tint);
+  background:
+    linear-gradient(180deg, var(--color-glass-specular-soft) 0%, transparent 100%),
+    var(--color-accent-tint);
   border-color: var(--color-accent-default);
   color: var(--color-text-emphasis);
+  box-shadow:
+    var(--shadow-glass-control),
+    0 0 18px -6px color-mix(in srgb, var(--color-accent-default) 55%, transparent);
 }
 
 .dot {
@@ -68,9 +85,10 @@
   display: none;
   gap: var(--space-2);
   padding: var(--space-2-5) var(--space-3);
-  background: var(--color-bg-surface-inner);
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-md);
+  background: var(--color-glass-surface-inner);
+  border: 1px solid var(--color-glass-rim);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-glass-inset);
 }
 .jump-drawer.open {
   display: flex;
@@ -170,9 +188,11 @@
   display: grid;
   gap: var(--space-0-5);
   padding: var(--space-1-5) var(--space-2-5);
-  background: var(--color-bg-tooltip);
-  border: 1px solid var(--color-border-tooltip);
-  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-bg-tooltip) 84%, transparent);
+  backdrop-filter: blur(var(--blur-md)) saturate(180%);
+  -webkit-backdrop-filter: blur(var(--blur-md)) saturate(180%);
+  border: 1px solid var(--color-glass-rim-strong);
+  border-radius: var(--radius-lg);
   color: var(--color-text-tooltip);
   font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
@@ -180,7 +200,7 @@
   pointer-events: none;
   opacity: 0;
   transition: opacity var(--duration-fast);
-  box-shadow: var(--shadow-dock);
+  box-shadow: var(--shadow-glass-floating);
   z-index: var(--z-tooltip-compact);
 }
 .stage-clock-wrap.has-time:hover .clock-tip {
@@ -247,7 +267,7 @@
 }
 
 .play-cta {
-  min-width: 108px;
+  min-width: 112px;
   justify-content: center;
   padding: var(--space-2) var(--space-4);
   font-size: var(--font-size-md);
@@ -326,27 +346,40 @@
   display: inline-flex;
   align-items: baseline;
   gap: var(--space-1-5);
-  background: var(--color-bg-surface-pill);
-  border: 1px solid var(--color-border-default);
+  background:
+    linear-gradient(180deg, var(--color-glass-specular-soft) 0%, transparent 100%),
+    var(--color-glass-surface-inner);
+  border: 1px solid var(--color-glass-rim);
   border-radius: var(--radius-md);
   padding: var(--space-1) var(--space-2-5);
   font: inherit;
   font-size: var(--font-size-xs);
   color: var(--color-text-soft);
   cursor: pointer;
+  box-shadow: var(--shadow-glass-control);
   transition:
     border-color var(--duration-normal),
     background var(--duration-normal),
-    color var(--duration-normal);
+    color var(--duration-normal),
+    box-shadow var(--duration-normal),
+    transform var(--duration-fast);
 }
 .show-pill:hover {
+  background:
+    linear-gradient(180deg, var(--color-glass-specular-soft) 0%, transparent 100%),
+    var(--color-glass-surface-hover);
   border-color: var(--color-accent-default);
   color: var(--color-text-emphasis);
+  box-shadow: var(--shadow-glass-control-hover);
+  transform: translateY(-0.5px);
 }
 .show-pill.active {
-  background: var(--color-accent-tint);
+  background:
+    linear-gradient(180deg, var(--color-glass-specular-soft) 0%, transparent 100%),
+    var(--color-accent-tint);
   border-color: var(--color-accent-default);
   color: var(--color-text-emphasis);
+  box-shadow: var(--shadow-glass-control);
 }
 .show-pill-name {
   font-weight: var(--font-weight-semibold);

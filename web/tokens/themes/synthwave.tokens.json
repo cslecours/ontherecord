@@ -46,7 +46,7 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [0.0863, 0.0588, 0.1608],
-          "alpha": 0.94
+          "alpha": 0.62
         },
         "$description": "Translucent sticky header and transcript toolbar background."
       },
@@ -54,7 +54,7 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [0.0745, 0.0471, 0.1412],
-          "alpha": 0.96
+          "alpha": 0.68
         },
         "$description": "Translucent fixed bottom player dock background."
       },
@@ -458,6 +458,80 @@
         "$value": "{palette.rose.400}",
         "$description": "Categorical timeline segment color 6."
       }
+    },
+    "glass": {
+      "surface": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.0863, 0.0588, 0.1608],
+          "alpha": 0.58
+        },
+        "$description": "Translucent liquid glass fill for primary cards and panels."
+      },
+      "surfaceRaised": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.1255, 0.0863, 0.2314],
+          "alpha": 0.56
+        },
+        "$description": "Translucent raised glass fill for interactive buttons, pills, and controls."
+      },
+      "surfaceHover": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.1725, 0.1216, 0.3137],
+          "alpha": 0.72
+        },
+        "$description": "Luminous frosted glass hover fill for interactive controls."
+      },
+      "surfaceInner": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.0745, 0.0471, 0.1412],
+          "alpha": 0.48
+        },
+        "$description": "Recessed translucent glass fill for nested cards, inputs, and wells."
+      },
+      "floating": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.0863, 0.0588, 0.1608],
+          "alpha": 0.72
+        },
+        "$description": "High-clarity frosted glass fill for floating chrome, dialogs, and popovers."
+      },
+      "specular": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.98, 0.86, 1],
+          "alpha": 0.22
+        },
+        "$description": "Crisp top-edge specular light reflection tint for liquid glass rims."
+      },
+      "specularSoft": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.98, 0.86, 1],
+          "alpha": 0.08
+        },
+        "$description": "Soft liquid glass surface sheen gradient highlight."
+      },
+      "rim": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.9, 0.72, 1],
+          "alpha": 0.18
+        },
+        "$description": "Luminous refractive glass border for cards and controls."
+      },
+      "rimStrong": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.95, 0.78, 1],
+          "alpha": 0.28
+        },
+        "$description": "Stronger refractive glass rim for floating chrome, dialogs, and hovered surfaces."
+      }
     }
   },
   "shadow": {
@@ -617,36 +691,413 @@
         }
       },
       "$description": "Glow around active live radio status dot."
+    },
+    "glassCard": {
+      "$value": [
+        {
+          "inset": true,
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0.98, 0.86, 1],
+            "alpha": 0.16
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 1,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 0,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          }
+        },
+        {
+          "inset": true,
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0.98, 0.86, 1],
+            "alpha": 0.04
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": -1,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 0,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          }
+        },
+        {
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0.02, 0, 0.08],
+            "alpha": 0.45
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 12,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 32,
+            "unit": "px"
+          },
+          "spread": {
+            "value": -10,
+            "unit": "px"
+          }
+        }
+      ],
+      "$description": "Specular rim and soft ambient elevation shadow for liquid glass cards."
+    },
+    "glassFloating": {
+      "$value": [
+        {
+          "inset": true,
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0.98, 0.86, 1],
+            "alpha": 0.24
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 1,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 0,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          }
+        },
+        {
+          "inset": true,
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0.98, 0.86, 1],
+            "alpha": 0.09
+          },
+          "offsetX": {
+            "value": 1,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 0,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 0,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          }
+        },
+        {
+          "inset": true,
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0.98, 0.86, 1],
+            "alpha": 0.05
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": -1,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 0,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          }
+        },
+        {
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0.02, 0, 0.08],
+            "alpha": 0.6
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 20,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 50,
+            "unit": "px"
+          },
+          "spread": {
+            "value": -12,
+            "unit": "px"
+          }
+        },
+        {
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0.02, 0, 0.08],
+            "alpha": 0.34
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 4,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 14,
+            "unit": "px"
+          },
+          "spread": {
+            "value": -2,
+            "unit": "px"
+          }
+        }
+      ],
+      "$description": "Multi-edge refractive bevel and deep floating shadow for docks, sidebars, dialogs, and popovers."
+    },
+    "glassControl": {
+      "$value": [
+        {
+          "inset": true,
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0.98, 0.86, 1],
+            "alpha": 0.16
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 1,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 0,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          }
+        },
+        {
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0.02, 0, 0.08],
+            "alpha": 0.34
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 2,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 8,
+            "unit": "px"
+          },
+          "spread": {
+            "value": -2,
+            "unit": "px"
+          }
+        }
+      ],
+      "$description": "Tactile specular bevel and subtle lift for liquid glass buttons and pills."
+    },
+    "glassControlHover": {
+      "$value": [
+        {
+          "inset": true,
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0.98, 0.86, 1],
+            "alpha": 0.25
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 1,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 0,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          }
+        },
+        {
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0.02, 0, 0.08],
+            "alpha": 0.45
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 6,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 16,
+            "unit": "px"
+          },
+          "spread": {
+            "value": -4,
+            "unit": "px"
+          }
+        }
+      ],
+      "$description": "Elevated specular bevel and hover shadow for liquid glass controls."
+    },
+    "glassInset": {
+      "$value": [
+        {
+          "inset": true,
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0.02, 0, 0.08],
+            "alpha": 0.42
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 1,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 3,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          }
+        },
+        {
+          "inset": true,
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0.98, 0.86, 1],
+            "alpha": 0.07
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": -1,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 0,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          }
+        }
+      ],
+      "$description": "Recessed inner depth with subtle bottom glass lip for inputs, tracks, and segmented trays."
     }
   },
   "radius": {
     "$type": "dimension",
     "2xs": {
-      "$value": { "value": 1, "unit": "px" },
+      "$value": {
+        "value": 1,
+        "unit": "px"
+      },
       "$description": "Sharp neon micro corners."
     },
     "xs": {
-      "$value": { "value": 2, "unit": "px" },
+      "$value": {
+        "value": 2,
+        "unit": "px"
+      },
       "$description": "Sharp neon inline highlight corners."
     },
     "sm": {
-      "$value": { "value": 3, "unit": "px" },
+      "$value": {
+        "value": 3,
+        "unit": "px"
+      },
       "$description": "Sharp cassette-deck chip corners."
     },
     "md": {
-      "$value": { "value": 4, "unit": "px" },
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      },
       "$description": "Sharp 80s synth button and input corners."
     },
     "lg": {
-      "$value": { "value": 5, "unit": "px" },
+      "$value": {
+        "value": 5,
+        "unit": "px"
+      },
       "$description": "Angular neon panel corners."
     },
     "xl": {
-      "$value": { "value": 6, "unit": "px" },
+      "$value": {
+        "value": 6,
+        "unit": "px"
+      },
       "$description": "Angular synth card corners."
     },
     "full": {
-      "$value": { "value": 4, "unit": "px" },
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      },
       "$description": "Crisp neon cassette badge and meter corners."
     }
   }

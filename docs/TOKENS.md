@@ -30,8 +30,8 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 | `--color-bg-surface-inner` | `color.bg.surfaceInner` | `#0f141e` (`palette.slate.900`) | `#f6f8fc` (`palette.slate.25`) | Nested cards inside primary cards (search hits, station config cards). |
 | `--color-bg-surface-pill` | `color.bg.surfacePill` | `#101520` (`palette.slate.875`) | `#f1f5f9` (`palette.slate.100`) | Subtle pills, filter tabs, and legend strips. |
 | `--color-bg-bar-track` | `color.bg.barTrack` | `#1f2737` (`palette.slate.775`) | `#e2e8f0` (`palette.slate.200`) | Unfilled progress bar track. |
-| `--color-bg-header-glass` | `color.bg.headerGlass` | `rgb(20 25 35 / 0.94)` | `rgb(255 255 255 / 0.92)` | Translucent sticky header and transcript toolbar background. |
-| `--color-bg-dock-glass` | `color.bg.dockGlass` | `rgb(15 20 30 / 0.96)` | `rgb(255 255 255 / 0.95)` | Translucent fixed bottom player dock background. |
+| `--color-bg-header-glass` | `color.bg.headerGlass` | `rgb(20 25 35 / 0.62)` | `rgb(255 255 255 / 0.66)` | Translucent sticky header and transcript toolbar background. |
+| `--color-bg-dock-glass` | `color.bg.dockGlass` | `rgb(15 20 30 / 0.68)` | `rgb(255 255 255 / 0.72)` | Translucent fixed bottom player dock background. |
 | `--color-bg-tooltip` | `color.bg.tooltip` | `#0b0e14` (`palette.slate.975`) | `#0f172a` (`palette.slate.910`) | Floating timeline hover tooltip background. |
 | `--color-border-default` | `color.border.default` | `#262f42` (`palette.slate.700`) | `#cbd5e1` (`palette.slate.300`) | Default structural border for cards, tables, and inputs. |
 | `--color-border-subtle` | `color.border.subtle` | `rgb(38 47 66 / 0.65)` | `rgb(203 213 225 / 0.7)` | Low-emphasis internal dividers (show bar, transcript legend). |
@@ -99,6 +99,15 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 | `--color-timeline-show-4` | `color.timeline.show4` | `#10b981` (`palette.emerald.500`) | `#059669` (`palette.emerald.600`) | Categorical timeline segment color 4. |
 | `--color-timeline-show-5` | `color.timeline.show5` | `#ec4899` (`palette.pink.500`) | `#db2777` (`palette.pink.600`) | Categorical timeline segment color 5. |
 | `--color-timeline-show-6` | `color.timeline.show6` | `#6366f1` (`palette.indigo.500`) | `#4f46e5` (`palette.indigo.600`) | Categorical timeline segment color 6. |
+| `--color-glass-surface` | `color.glass.surface` | `rgb(20 25 35 / 0.58)` | `rgb(255 255 255 / 0.66)` | Translucent liquid glass fill for primary cards and panels. |
+| `--color-glass-surface-raised` | `color.glass.surfaceRaised` | `rgb(27 34 48 / 0.56)` | `rgb(255 255 255 / 0.76)` | Translucent raised glass fill for interactive buttons, pills, and controls. |
+| `--color-glass-surface-hover` | `color.glass.surfaceHover` | `rgb(35 45 64 / 0.72)` | `rgb(255 255 255 / 0.9)` | Luminous frosted glass hover fill for interactive controls. |
+| `--color-glass-surface-inner` | `color.glass.surfaceInner` | `rgb(15 20 30 / 0.48)` | `rgb(246 248 252 / 0.54)` | Recessed translucent glass fill for nested cards, inputs, and wells. |
+| `--color-glass-floating` | `color.glass.floating` | `rgb(20 25 35 / 0.72)` | `rgb(255 255 255 / 0.8)` | High-clarity frosted glass fill for floating chrome, dialogs, and popovers. |
+| `--color-glass-specular` | `color.glass.specular` | `rgb(235 245 255 / 0.22)` | `rgb(255 255 255 / 0.92)` | Crisp top-edge specular light reflection tint for liquid glass rims. |
+| `--color-glass-specular-soft` | `color.glass.specularSoft` | `rgb(235 245 255 / 0.07)` | `rgb(255 255 255 / 0.52)` | Soft liquid glass surface sheen gradient highlight. |
+| `--color-glass-rim` | `color.glass.rim` | `rgb(199 219 255 / 0.15)` | `rgb(107 128 163 / 0.2)` | Luminous refractive glass border for cards and controls. |
+| `--color-glass-rim-strong` | `color.glass.rimStrong` | `rgb(209 230 255 / 0.25)` | `rgb(92 115 158 / 0.3)` | Stronger refractive glass rim for floating chrome, dialogs, and hovered surfaces. |
 
 ## Fun Themes — Semantic Colors
 
@@ -112,8 +121,8 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 | `--color-bg-surface-inner` | `#171210` | `#130c24` | `#09130c` | `#f6f1e7` | `#f6f7ef` | `#fef7fb` |
 | `--color-bg-surface-pill` | `#1e1715` | `#1a1230` | `#0e1c12` | `#ece5d8` | `#ebeee1` | `#fbe9f4` |
 | `--color-bg-bar-track` | `#2c221e` | `#281c47` | `#162b1c` | `#dfd5c3` | `#dce0cc` | `#f5d0e6` |
-| `--color-bg-header-glass` | `rgb(27 21 19 / 0.94)` | `rgb(22 15 41 / 0.94)` | `rgb(11 22 14 / 0.94)` | `rgb(252 249 242 / 0.92)` | `rgb(253 252 247 / 0.92)` | `rgb(255 255 255 / 0.92)` |
-| `--color-bg-dock-glass` | `rgb(23 18 16 / 0.96)` | `rgb(19 12 36 / 0.96)` | `rgb(9 19 12 / 0.96)` | `rgb(252 249 242 / 0.95)` | `rgb(253 252 247 / 0.95)` | `rgb(255 255 255 / 0.95)` |
+| `--color-bg-header-glass` | `rgb(27 21 19 / 0.62)` | `rgb(22 15 41 / 0.62)` | `rgb(11 22 14 / 0.62)` | `rgb(252 249 242 / 0.66)` | `rgb(253 252 247 / 0.66)` | `rgb(255 255 255 / 0.66)` |
+| `--color-bg-dock-glass` | `rgb(23 18 16 / 0.68)` | `rgb(19 12 36 / 0.68)` | `rgb(9 19 12 / 0.68)` | `rgb(252 249 242 / 0.72)` | `rgb(253 252 247 / 0.72)` | `rgb(255 255 255 / 0.72)` |
 | `--color-bg-tooltip` | `#0d0a09` | `#090512` | `#030804` | `#1f1b16` | `#18261c` | `#2e1036` |
 | `--color-border-default` | `#382b26` | `#35255e` | `#1c3b25` | `#cfc4b0` | `#c5ccb9` | `#ebb8d6` |
 | `--color-border-subtle` | `rgb(56 43 38 / 0.65)` | `rgb(53 37 94 / 0.65)` | `rgb(28 59 37 / 0.65)` | `rgb(207 196 176 / 0.7)` | `rgb(197 204 185 / 0.7)` | `rgb(235 184 214 / 0.7)` |
@@ -181,6 +190,15 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 | `--color-timeline-show-4` | `#a78bfa` | `#facc15` | `#f59e0b` | `#8a4b9e` | `#7d5ba6` | `#0d8a58` |
 | `--color-timeline-show-5` | `#fb7185` | `#2ee89a` | `#2dd4bf` | `#c27803` | `#b88414` | `#ea580c` |
 | `--color-timeline-show-6` | `#38bdf8` | `#fb7185` | `#c084fc` | `#475569` | `#5c7a38` | `#ec4899` |
+| `--color-glass-surface` | `rgb(27 21 19 / 0.58)` | `rgb(22 15 41 / 0.58)` | `rgb(11 22 14 / 0.58)` | `rgb(252 249 242 / 0.66)` | `rgb(253 252 247 / 0.66)` | `rgb(255 255 255 / 0.66)` |
+| `--color-glass-surface-raised` | `rgb(37 29 26 / 0.56)` | `rgb(32 22 59 / 0.56)` | `rgb(17 34 22 / 0.56)` | `rgb(252 249 242 / 0.76)` | `rgb(253 252 247 / 0.76)` | `rgb(255 255 255 / 0.76)` |
+| `--color-glass-surface-hover` | `rgb(49 38 34 / 0.72)` | `rgb(44 31 80 / 0.72)` | `rgb(24 48 31 / 0.72)` | `rgb(252 249 242 / 0.9)` | `rgb(253 252 247 / 0.9)` | `rgb(255 255 255 / 0.9)` |
+| `--color-glass-surface-inner` | `rgb(23 18 16 / 0.48)` | `rgb(19 12 36 / 0.48)` | `rgb(9 19 12 / 0.48)` | `rgb(246 241 231 / 0.54)` | `rgb(246 247 239 / 0.54)` | `rgb(254 247 251 / 0.54)` |
+| `--color-glass-floating` | `rgb(27 21 19 / 0.72)` | `rgb(22 15 41 / 0.72)` | `rgb(11 22 14 / 0.72)` | `rgb(252 249 242 / 0.8)` | `rgb(253 252 247 / 0.8)` | `rgb(255 255 255 / 0.8)` |
+| `--color-glass-specular` | `rgb(255 240 224 / 0.2)` | `rgb(250 219 255 / 0.22)` | `rgb(184 255 209 / 0.18)` | `rgb(255 252 247 / 0.86)` | `rgb(255 255 250 / 0.88)` | `rgb(255 250 252 / 0.92)` |
+| `--color-glass-specular-soft` | `rgb(255 240 224 / 0.06)` | `rgb(250 219 255 / 0.08)` | `rgb(184 255 209 / 0.06)` | `rgb(255 252 247 / 0.44)` | `rgb(255 255 250 / 0.48)` | `rgb(255 250 252 / 0.52)` |
+| `--color-glass-rim` | `rgb(255 209 184 / 0.15)` | `rgb(230 184 255 / 0.18)` | `rgb(107 242 153 / 0.18)` | `rgb(122 107 87 / 0.22)` | `rgb(97 117 92 / 0.22)` | `rgb(194 102 153 / 0.24)` |
+| `--color-glass-rim-strong` | `rgb(255 217 191 / 0.25)` | `rgb(242 199 255 / 0.28)` | `rgb(122 250 166 / 0.28)` | `rgb(112 97 77 / 0.32)` | `rgb(82 107 77 / 0.32)` | `rgb(184 82 140 / 0.34)` |
 
 ## Elevation & Glow Shadows (Light & Dark)
 
@@ -192,6 +210,11 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 | `--shadow-dot-success` | `shadow.dotSuccess` | `0 0 8px 0 rgb(34 197 94 / 0.75)` | `0 0 6px 0 rgb(22 163 74 / 0.45)` | Glow around active recording and playing status dots. |
 | `--shadow-dot-warning` | `shadow.dotWarning` | `0 0 8px 0 rgb(245 158 11 / 0.75)` | `0 0 6px 0 rgb(217 119 6 / 0.45)` | Glow around clip preview status dot. |
 | `--shadow-dot-danger` | `shadow.dotDanger` | `0 0 8px 0 rgb(239 68 68 / 0.8)` | `0 0 6px 0 rgb(220 38 38 / 0.5)` | Glow around active live radio status dot. |
+| `--shadow-glass-card` | `shadow.glassCard` | `inset 0 1px 0 0 rgb(235 245 255 / 0.16), inset 0 -1px 0 0 rgb(235 245 255 / 0.04), 0 12px 32px -10px rgb(0 0 0 / 0.45)` | `inset 0 1px 0 0 rgb(255 255 255 / 0.92), inset 0 -1px 0 0 rgb(107 128 163 / 0.14), 0 12px 32px -10px rgb(15 23 42 / 0.1), 0 2px 6px 0 rgb(15 23 42 / 0.04)` | Specular rim and soft ambient elevation shadow for liquid glass cards. |
+| `--shadow-glass-floating` | `shadow.glassFloating` | `inset 0 1px 0 0 rgb(235 245 255 / 0.24), inset 1px 0 0 0 rgb(235 245 255 / 0.09), inset 0 -1px 0 0 rgb(235 245 255 / 0.05), 0 20px 50px -12px rgb(0 0 0 / 0.6), 0 4px 14px -2px rgb(0 0 0 / 0.34)` | `inset 0 1px 0 0 rgb(255 255 255 / 0.96), inset 1px 0 0 0 rgb(255 255 255 / 0.55), inset 0 -1px 0 0 rgb(107 128 163 / 0.18), 0 18px 44px -12px rgb(15 23 42 / 0.16), 0 4px 12px -2px rgb(15 23 42 / 0.07)` | Multi-edge refractive bevel and deep floating shadow for docks, sidebars, dialogs, and popovers. |
+| `--shadow-glass-control` | `shadow.glassControl` | `inset 0 1px 0 0 rgb(235 245 255 / 0.16), 0 2px 8px -2px rgb(0 0 0 / 0.34)` | `inset 0 1px 0 0 rgb(255 255 255 / 0.9), 0 2px 6px -1px rgb(15 23 42 / 0.08)` | Tactile specular bevel and subtle lift for liquid glass buttons and pills. |
+| `--shadow-glass-control-hover` | `shadow.glassControlHover` | `inset 0 1px 0 0 rgb(235 245 255 / 0.25), 0 6px 16px -4px rgb(0 0 0 / 0.45)` | `inset 0 1px 0 0 rgb(255 255 255 / 0.98), 0 6px 16px -4px rgb(15 23 42 / 0.13)` | Elevated specular bevel and hover shadow for liquid glass controls. |
+| `--shadow-glass-inset` | `shadow.glassInset` | `inset 0 1px 3px 0 rgb(0 0 0 / 0.42), inset 0 -1px 0 0 rgb(235 245 255 / 0.07)` | `inset 0 1px 3px 0 rgb(15 23 42 / 0.09), inset 0 -1px 0 0 rgb(255 255 255 / 0.78)` | Recessed inner depth with subtle bottom glass lip for inputs, tracks, and segmented trays. |
 
 ## Fun Themes — Elevation & Glow Shadows
 
@@ -203,6 +226,11 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 | `--shadow-dot-success` | `0 0 9px 0 rgb(52 211 153 / 0.8)` | `0 0 9px 0 rgb(46 232 154 / 0.8)` | `0 0 9px 0 rgb(74 222 128 / 0.8)` | `0 0 6px 0 rgb(31 122 76 / 0.45)` | `0 0 6px 0 rgb(35 122 69 / 0.45)` | `0 0 6px 0 rgb(13 138 88 / 0.45)` |
 | `--shadow-dot-warning` | `0 0 9px 0 rgb(251 191 36 / 0.8)` | `0 0 9px 0 rgb(250 204 21 / 0.8)` | `0 0 9px 0 rgb(245 158 11 / 0.8)` | `0 0 6px 0 rgb(180 83 9 / 0.45)` | `0 0 6px 0 rgb(184 98 11 / 0.45)` | `0 0 6px 0 rgb(194 99 8 / 0.45)` |
 | `--shadow-dot-danger` | `0 0 10px 0 rgb(244 63 94 / 0.85)` | `0 0 10px 0 rgb(255 77 109 / 0.85)` | `0 0 10px 0 rgb(248 113 113 / 0.85)` | `0 0 6px 0 rgb(185 28 28 / 0.5)` | `0 0 6px 0 rgb(194 54 54 / 0.5)` | `0 0 6px 0 rgb(204 33 71 / 0.5)` |
+| `--shadow-glass-card` | `inset 0 1px 0 0 rgb(255 240 224 / 0.16), inset 0 -1px 0 0 rgb(255 240 224 / 0.04), 0 12px 32px -10px rgb(0 0 0 / 0.45)` | `inset 0 1px 0 0 rgb(250 219 255 / 0.16), inset 0 -1px 0 0 rgb(250 219 255 / 0.04), 0 12px 32px -10px rgb(5 0 20 / 0.45)` | `inset 0 1px 0 0 rgb(184 255 209 / 0.16), inset 0 -1px 0 0 rgb(184 255 209 / 0.04), 0 12px 32px -10px rgb(0 10 5 / 0.45)` | `inset 0 1px 0 0 rgb(255 252 247 / 0.92), inset 0 -1px 0 0 rgb(122 107 87 / 0.14), 0 12px 32px -10px rgb(41 33 23 / 0.1), 0 2px 6px 0 rgb(41 33 23 / 0.04)` | `inset 0 1px 0 0 rgb(255 255 250 / 0.92), inset 0 -1px 0 0 rgb(97 117 92 / 0.14), 0 12px 32px -10px rgb(28 41 28 / 0.1), 0 2px 6px 0 rgb(28 41 28 / 0.04)` | `inset 0 1px 0 0 rgb(255 250 252 / 0.92), inset 0 -1px 0 0 rgb(194 102 153 / 0.14), 0 12px 32px -10px rgb(82 20 56 / 0.1), 0 2px 6px 0 rgb(82 20 56 / 0.04)` |
+| `--shadow-glass-floating` | `inset 0 1px 0 0 rgb(255 240 224 / 0.24), inset 1px 0 0 0 rgb(255 240 224 / 0.09), inset 0 -1px 0 0 rgb(255 240 224 / 0.05), 0 20px 50px -12px rgb(0 0 0 / 0.6), 0 4px 14px -2px rgb(0 0 0 / 0.34)` | `inset 0 1px 0 0 rgb(250 219 255 / 0.24), inset 1px 0 0 0 rgb(250 219 255 / 0.09), inset 0 -1px 0 0 rgb(250 219 255 / 0.05), 0 20px 50px -12px rgb(5 0 20 / 0.6), 0 4px 14px -2px rgb(5 0 20 / 0.34)` | `inset 0 1px 0 0 rgb(184 255 209 / 0.24), inset 1px 0 0 0 rgb(184 255 209 / 0.09), inset 0 -1px 0 0 rgb(184 255 209 / 0.05), 0 20px 50px -12px rgb(0 10 5 / 0.6), 0 4px 14px -2px rgb(0 10 5 / 0.34)` | `inset 0 1px 0 0 rgb(255 252 247 / 0.96), inset 1px 0 0 0 rgb(255 252 247 / 0.55), inset 0 -1px 0 0 rgb(122 107 87 / 0.18), 0 18px 44px -12px rgb(41 33 23 / 0.16), 0 4px 12px -2px rgb(41 33 23 / 0.07)` | `inset 0 1px 0 0 rgb(255 255 250 / 0.96), inset 1px 0 0 0 rgb(255 255 250 / 0.55), inset 0 -1px 0 0 rgb(97 117 92 / 0.18), 0 18px 44px -12px rgb(28 41 28 / 0.16), 0 4px 12px -2px rgb(28 41 28 / 0.07)` | `inset 0 1px 0 0 rgb(255 250 252 / 0.96), inset 1px 0 0 0 rgb(255 250 252 / 0.55), inset 0 -1px 0 0 rgb(194 102 153 / 0.18), 0 18px 44px -12px rgb(82 20 56 / 0.16), 0 4px 12px -2px rgb(82 20 56 / 0.07)` |
+| `--shadow-glass-control` | `inset 0 1px 0 0 rgb(255 240 224 / 0.16), 0 2px 8px -2px rgb(0 0 0 / 0.34)` | `inset 0 1px 0 0 rgb(250 219 255 / 0.16), 0 2px 8px -2px rgb(5 0 20 / 0.34)` | `inset 0 1px 0 0 rgb(184 255 209 / 0.16), 0 2px 8px -2px rgb(0 10 5 / 0.34)` | `inset 0 1px 0 0 rgb(255 252 247 / 0.9), 0 2px 6px -1px rgb(41 33 23 / 0.08)` | `inset 0 1px 0 0 rgb(255 255 250 / 0.9), 0 2px 6px -1px rgb(28 41 28 / 0.08)` | `inset 0 1px 0 0 rgb(255 250 252 / 0.9), 0 2px 6px -1px rgb(82 20 56 / 0.08)` |
+| `--shadow-glass-control-hover` | `inset 0 1px 0 0 rgb(255 240 224 / 0.25), 0 6px 16px -4px rgb(0 0 0 / 0.45)` | `inset 0 1px 0 0 rgb(250 219 255 / 0.25), 0 6px 16px -4px rgb(5 0 20 / 0.45)` | `inset 0 1px 0 0 rgb(184 255 209 / 0.25), 0 6px 16px -4px rgb(0 10 5 / 0.45)` | `inset 0 1px 0 0 rgb(255 252 247 / 0.98), 0 6px 16px -4px rgb(41 33 23 / 0.13)` | `inset 0 1px 0 0 rgb(255 255 250 / 0.98), 0 6px 16px -4px rgb(28 41 28 / 0.13)` | `inset 0 1px 0 0 rgb(255 250 252 / 0.98), 0 6px 16px -4px rgb(82 20 56 / 0.13)` |
+| `--shadow-glass-inset` | `inset 0 1px 3px 0 rgb(0 0 0 / 0.42), inset 0 -1px 0 0 rgb(255 240 224 / 0.07)` | `inset 0 1px 3px 0 rgb(5 0 20 / 0.42), inset 0 -1px 0 0 rgb(250 219 255 / 0.07)` | `inset 0 1px 3px 0 rgb(0 10 5 / 0.42), inset 0 -1px 0 0 rgb(184 255 209 / 0.07)` | `inset 0 1px 3px 0 rgb(41 33 23 / 0.09), inset 0 -1px 0 0 rgb(255 252 247 / 0.78)` | `inset 0 1px 3px 0 rgb(28 41 28 / 0.09), inset 0 -1px 0 0 rgb(255 255 250 / 0.78)` | `inset 0 1px 3px 0 rgb(82 20 56 / 0.09), inset 0 -1px 0 0 rgb(255 250 252 / 0.78)` |
 
 ## Fun Themes — Shape & Typography
 
@@ -211,10 +239,11 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 | `--font-family-sans` | `-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif` | `-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif` | `-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif` | `ui-monospace, SFMono-Regular, Menlo, Consolas, monospace` | `"Iowan Old Style", "Palatino Linotype", Georgia, "Times New Roman", serif` | `-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif` | `ui-rounded, "Avenir Next Rounded", -apple-system, sans-serif` |
 | `--radius-2xs` | `2px` | `2px` | `1px` | `0` | `0` | `3px` | `4px` |
 | `--radius-xs` | `4px` | `3px` | `2px` | `0` | `1px` | `6px` | `8px` |
-| `--radius-sm` | `6px` | `4px` | `3px` | `0` | `2px` | `8px` | `12px` |
-| `--radius-md` | `8px` | `5px` | `4px` | `0` | `2px` | `11px` | `16px` |
-| `--radius-lg` | `10px` | `6px` | `5px` | `0` | `3px` | `14px` | `20px` |
-| `--radius-xl` | `12px` | `8px` | `6px` | `0` | `4px` | `18px` | `24px` |
+| `--radius-sm` | `7px` | `4px` | `3px` | `0` | `2px` | `8px` | `12px` |
+| `--radius-md` | `10px` | `5px` | `4px` | `0` | `2px` | `11px` | `16px` |
+| `--radius-lg` | `14px` | `6px` | `5px` | `0` | `3px` | `14px` | `20px` |
+| `--radius-xl` | `20px` | `8px` | `6px` | `0` | `4px` | `18px` | `24px` |
+| `--radius-2xl` | `26px` | `26px` | `26px` | `0` | `6px` | `26px` | `28px` |
 | `--radius-full` | `999px` | `6px` | `4px` | `2px` | `3px` | `999px` | `999px` |
 
 ## Typography
@@ -270,11 +299,20 @@ See [`docs/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for usage guidelines, theme be
 | --- | --- | --- | --- | --- |
 | `--radius-2xs` | `radius.2xs` | `dimension` | `2px` | Tiny indicators and compact timeline segments. |
 | `--radius-xs` | `radius.xs` | `dimension` | `4px` | Inline highlights, focus rings, and transcript segments. |
-| `--radius-sm` | `radius.sm` | `dimension` | `6px` | Chips, tooltips, speed buttons, and trim handles. |
-| `--radius-md` | `radius.md` | `dimension` | `8px` | Buttons, inputs, selects, tabs, and show pills. |
-| `--radius-lg` | `radius.lg` | `dimension` | `10px` | Inner cards, timeline track, and trim drawer. |
-| `--radius-xl` | `radius.xl` | `dimension` | `12px` | Top-level surface cards. |
+| `--radius-sm` | `radius.sm` | `dimension` | `7px` | Chips, tooltips, segmented inner buttons, and trim handles. |
+| `--radius-md` | `radius.md` | `dimension` | `10px` | Buttons, inputs, selects, tabs, nav links, and segmented trays. |
+| `--radius-lg` | `radius.lg` | `dimension` | `14px` | Nested cards, popovers, recessed wells, timeline track, and trim drawer. |
+| `--radius-xl` | `radius.xl` | `dimension` | `20px` | Top-level glass surfaces (cards, floating sidebar, dock, hero, dialogs). |
+| `--radius-2xl` | `radius.2xl` | `dimension` | `26px` | Floating glass chrome such as the player dock island, sidebar rail, and modal dialogs. |
 | `--radius-full` | `radius.full` | `dimension` | `999px` | Pills, badges, progress bars, and status dots. |
+
+## Glass Blur
+
+| CSS Variable | DTCG Token | Type | Value | Description |
+| --- | --- | --- | --- | --- |
+| `--blur-sm` | `blur.sm` | `dimension` | `10px` | Subtle frosted blur for compact buttons, pills, and tooltips. |
+| `--blur-md` | `blur.md` | `dimension` | `18px` | Standard liquid glass blur for cards and nested panels. |
+| `--blur-lg` | `blur.lg` | `dimension` | `28px` | Deep refractive glass blur for floating dock, sidebar, topbar, dialogs, and popovers. |
 
 ## Motion
 

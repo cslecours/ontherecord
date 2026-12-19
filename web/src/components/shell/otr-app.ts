@@ -4,6 +4,8 @@ import {
   iconActivity,
   iconBook,
   iconBookmark,
+  iconChevronDown,
+  iconChevronUp,
   iconClose,
   iconGitHub,
   iconHelp,
@@ -92,6 +94,10 @@ export class OtrApp extends OtrElement {
   private mobileMenuBtn!: HTMLButtonElement;
   private mobileDrawerEl!: HTMLElement;
   private sidebarCollapseBtn!: HTMLButtonElement;
+  private sidebarScrollWrapEl!: HTMLElement;
+  private sidebarScrollEl!: HTMLElement;
+  private sidebarScrollUpBtn!: HTMLButtonElement;
+  private sidebarScrollDownBtn!: HTMLButtonElement;
   private themeTopBtn!: HTMLButtonElement;
   private themeSideBtn!: HTMLButtonElement;
   private helpTopBtn!: HTMLButtonElement;
@@ -131,15 +137,33 @@ export class OtrApp extends OtrElement {
           <a class="brand sidebar-brand" href="/" data-route="/">on<span>the</span>record</a>
           <button type="button" class="icon-btn" id="btn-sidebar-collapse" aria-label="Collapse sidebar" title="Collapse sidebar"></button>
         </div>
-        <div class="sidebar-scroll">
-          <div class="sidebar-group">
-            <span class="sidebar-group-lbl">Editorial</span>
-            ${renderNavLinks(editorialItems, 'sidebar-link')}
+        <div class="sidebar-scroll-wrap" id="sidebar-scroll-wrap">
+          <button
+            type="button"
+            class="sidebar-scroll-hint sidebar-scroll-hint-top"
+            id="btn-sidebar-scroll-up"
+            aria-label="Scroll navigation up"
+            title="More items above"
+            tabindex="-1"
+          >${iconChevronUp}</button>
+          <div class="sidebar-scroll" id="sidebar-scroll">
+            <div class="sidebar-group">
+              <span class="sidebar-group-lbl">Editorial</span>
+              ${renderNavLinks(editorialItems, 'sidebar-link')}
+            </div>
+            <div class="sidebar-group">
+              <span class="sidebar-group-lbl">Admin</span>
+              ${renderNavLinks(adminItems, 'sidebar-link')}
+            </div>
           </div>
-          <div class="sidebar-group">
-            <span class="sidebar-group-lbl">Admin</span>
-            ${renderNavLinks(adminItems, 'sidebar-link')}
-          </div>
+          <button
+            type="button"
+            class="sidebar-scroll-hint sidebar-scroll-hint-bottom"
+            id="btn-sidebar-scroll-down"
+            aria-label="Scroll navigation down"
+            title="More items below"
+            tabindex="-1"
+          >${iconChevronDown}</button>
         </div>
         <div class="sidebar-foot">
           <a
@@ -216,6 +240,10 @@ export class OtrApp extends OtrElement {
     this.mobileMenuBtn = this.$<HTMLButtonElement>('#btn-mobile-menu');
     this.mobileDrawerEl = this.$('#mobile-drawer');
     this.sidebarCollapseBtn = this.$<HTMLButtonElement>('#btn-sidebar-collapse');
+    this.sidebarScrollWrapEl = this.$('#sidebar-scroll-wrap');
+    this.sidebarScrollEl = this.$('#sidebar-scroll');
+    this.sidebarScrollUpBtn = this.$<HTMLButtonElement>('#btn-sidebar-scroll-up');
+    this.sidebarScrollDownBtn = this.$<HTMLButtonElement>('#btn-sidebar-scroll-down');
     this.themeTopBtn = this.$<HTMLButtonElement>('#btn-theme-top');
     this.themeSideBtn = this.$<HTMLButtonElement>('#btn-theme-side');
     this.helpTopBtn = this.$<HTMLButtonElement>('#btn-help-top');
@@ -243,6 +271,16 @@ export class OtrApp extends OtrElement {
       this.sidebarCollapsed = !this.sidebarCollapsed;
       writeSidebarCollapsed(this.sidebarCollapsed);
       this.syncSidebarState();
+    });
+
+    this.sidebarScrollEl.addEventListener('scroll', () => this.syncSidebarScrollHints(), {
+      passive: true,
+    });
+    this.sidebarScrollUpBtn.addEventListener('click', () => {
+      this.sidebarScrollEl.scrollBy({ top: -140, behavior: 'smooth' });
+    });
+    this.sidebarScrollDownBtn.addEventListener('click', () => {
+      this.sidebarScrollEl.scrollBy({ top: 140, behavior: 'smooth' });
     });
 
     this.mobileMenuBtn.addEventListener('click', () => {
@@ -444,6 +482,17 @@ export class OtrApp extends OtrElement {
     const label = this.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar';
     this.sidebarCollapseBtn.setAttribute('aria-label', label);
     this.sidebarCollapseBtn.title = label;
+    requestAnimationFrame(() => this.syncSidebarScrollHints());
+  }
+
+  private syncSidebarScrollHints(): void {
+    const el = this.sidebarScrollEl;
+    const wrap = this.sidebarScrollWrapEl;
+    if (!el || !wrap) return;
+    const canUp = el.scrollTop > 2;
+    const canDown = el.scrollTop + el.clientHeight < el.scrollHeight - 2;
+    wrap.toggleAttribute('data-can-scroll-up', canUp);
+    wrap.toggleAttribute('data-can-scroll-down', canDown);
   }
 
   private setMobileMenuOpen(open: boolean): void {
@@ -500,6 +549,7 @@ export class OtrApp extends OtrElement {
           : Math.ceil(dock.getBoundingClientRect().height);
         document.documentElement.style.setProperty('--dock-height', `${dockHeight}px`);
       }
+      this.syncSidebarScrollHints();
     };
     this.syncChromeVars = syncVars;
     syncVars();
@@ -507,6 +557,7 @@ export class OtrApp extends OtrElement {
       this.resizeObserver = new ResizeObserver(syncVars);
       if (header) this.resizeObserver.observe(header);
       if (dock) this.resizeObserver.observe(dock);
+      if (this.sidebarScrollEl) this.resizeObserver.observe(this.sidebarScrollEl);
     }
     if (typeof window.matchMedia === 'function') {
       this.wideMql = window.matchMedia('(min-width: 1280px)');

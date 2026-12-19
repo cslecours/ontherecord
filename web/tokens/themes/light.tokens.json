@@ -43,11 +43,19 @@
         "$description": "Unfilled progress bar track."
       },
       "headerGlass": {
-        "$value": { "colorSpace": "srgb", "components": [1, 1, 1], "alpha": 0.92 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [1, 1, 1],
+          "alpha": 0.66
+        },
         "$description": "Translucent sticky header and transcript toolbar background."
       },
       "dockGlass": {
-        "$value": { "colorSpace": "srgb", "components": [1, 1, 1], "alpha": 0.95 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [1, 1, 1],
+          "alpha": 0.72
+        },
         "$description": "Translucent fixed bottom player dock background."
       },
       "tooltip": {
@@ -61,7 +69,11 @@
         "$description": "Default structural border for cards, tables, and inputs."
       },
       "subtle": {
-        "$value": { "colorSpace": "srgb", "components": [0.7961, 0.8353, 0.8824], "alpha": 0.7 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.7961, 0.8353, 0.8824],
+          "alpha": 0.7
+        },
         "$description": "Low-emphasis internal dividers (show bar, transcript legend)."
       },
       "button": {
@@ -137,19 +149,35 @@
         "$description": "High-contrast accent text and primary button hover fill."
       },
       "dim": {
-        "$value": { "colorSpace": "srgb", "components": [0.1451, 0.3882, 0.9216], "alpha": 0.2 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.1451, 0.3882, 0.9216],
+          "alpha": 0.2
+        },
         "$description": "Medium translucent accent tint for active rings and highlights."
       },
       "tintSubtle": {
-        "$value": { "colorSpace": "srgb", "components": [0.1451, 0.3882, 0.9216], "alpha": 0.06 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.1451, 0.3882, 0.9216],
+          "alpha": 0.06
+        },
         "$description": "Subtle hover tint for clickable table rows and dock links."
       },
       "tint": {
-        "$value": { "colorSpace": "srgb", "components": [0.1451, 0.3882, 0.9216], "alpha": 0.12 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.1451, 0.3882, 0.9216],
+          "alpha": 0.12
+        },
         "$description": "Active selection fill for tabs, station pills, speed controls, and badges."
       },
       "tintStrong": {
-        "$value": { "colorSpace": "srgb", "components": [0.1451, 0.3882, 0.9216], "alpha": 0.2 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.1451, 0.3882, 0.9216],
+          "alpha": 0.2
+        },
         "$description": "Active spoken transcript segment highlight."
       }
     },
@@ -163,7 +191,11 @@
         "$description": "Success feedback copy (.ok)."
       },
       "successBg": {
-        "$value": { "colorSpace": "srgb", "components": [0.0863, 0.6392, 0.2902], "alpha": 0.13 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.0863, 0.6392, 0.2902],
+          "alpha": 0.13
+        },
         "$description": "Success badge surface."
       },
       "warning": {
@@ -175,19 +207,35 @@
         "$description": "Amber button text, trim drawer labels, and clip chips."
       },
       "warningBgSubtle": {
-        "$value": { "colorSpace": "srgb", "components": [0.851, 0.4667, 0.0235], "alpha": 0.08 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.851, 0.4667, 0.0235],
+          "alpha": 0.08
+        },
         "$description": "Active job card and trim drawer surface."
       },
       "warningBg": {
-        "$value": { "colorSpace": "srgb", "components": [0.851, 0.4667, 0.0235], "alpha": 0.14 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.851, 0.4667, 0.0235],
+          "alpha": 0.14
+        },
         "$description": "Amber badge, active toggle button, and trimmed transcript segment fill."
       },
       "warningBgStrong": {
-        "$value": { "colorSpace": "srgb", "components": [0.851, 0.4667, 0.0235], "alpha": 0.22 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.851, 0.4667, 0.0235],
+          "alpha": 0.22
+        },
         "$description": "Timeline trim selection fill and chip hover fill."
       },
       "warningBorder": {
-        "$value": { "colorSpace": "srgb", "components": [0.851, 0.4667, 0.0235], "alpha": 0.45 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.851, 0.4667, 0.0235],
+          "alpha": 0.45
+        },
         "$description": "Active job card, trim drawer, and trimmed segment underline border."
       },
       "danger": {
@@ -199,19 +247,35 @@
         "$description": "Danger button text."
       },
       "dangerBg": {
-        "$value": { "colorSpace": "srgb", "components": [0.8627, 0.149, 0.149], "alpha": 0.11 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.8627, 0.149, 0.149],
+          "alpha": 0.11
+        },
         "$description": "Danger button and error badge fill."
       },
       "dangerBgHover": {
-        "$value": { "colorSpace": "srgb", "components": [0.8627, 0.149, 0.149], "alpha": 0.18 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.8627, 0.149, 0.149],
+          "alpha": 0.18
+        },
         "$description": "Danger button hover fill."
       },
       "dangerBorder": {
-        "$value": { "colorSpace": "srgb", "components": [0.8627, 0.149, 0.149], "alpha": 0.4 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.8627, 0.149, 0.149],
+          "alpha": 0.4
+        },
         "$description": "Danger button border."
       },
       "mutedBg": {
-        "$value": { "colorSpace": "srgb", "components": [0.3922, 0.4549, 0.5451], "alpha": 0.13 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.3922, 0.4549, 0.5451],
+          "alpha": 0.13
+        },
         "$description": "Neutral/muted badge background."
       },
       "idleDot": {
@@ -219,7 +283,11 @@
         "$description": "Inactive/idle status dot."
       },
       "markBg": {
-        "$value": { "colorSpace": "srgb", "components": [0.9608, 0.6196, 0.0431], "alpha": 0.34 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.9608, 0.6196, 0.0431],
+          "alpha": 0.34
+        },
         "$description": "Search match highlight background inside <mark>."
       }
     },
@@ -229,23 +297,43 @@
         "$description": "Speaker band A dot and dialogue dash color."
       },
       "bandABg": {
-        "$value": { "colorSpace": "srgb", "components": [0.1451, 0.3882, 0.9216], "alpha": 0.04 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.1451, 0.3882, 0.9216],
+          "alpha": 0.04
+        },
         "$description": "Speaker band A resting turn surface."
       },
       "bandABgActive": {
-        "$value": { "colorSpace": "srgb", "components": [0.1451, 0.3882, 0.9216], "alpha": 0.1 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.1451, 0.3882, 0.9216],
+          "alpha": 0.1
+        },
         "$description": "Speaker band A active turn surface."
       },
       "bandABorder": {
-        "$value": { "colorSpace": "srgb", "components": [0.1451, 0.3882, 0.9216], "alpha": 0.6 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.1451, 0.3882, 0.9216],
+          "alpha": 0.6
+        },
         "$description": "Speaker band A turn-change left accent bar."
       },
       "bandABorderCont": {
-        "$value": { "colorSpace": "srgb", "components": [0.1451, 0.3882, 0.9216], "alpha": 0.25 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.1451, 0.3882, 0.9216],
+          "alpha": 0.25
+        },
         "$description": "Speaker band A continuation left accent bar."
       },
       "bandASwatch": {
-        "$value": { "colorSpace": "srgb", "components": [0.1451, 0.3882, 0.9216], "alpha": 0.78 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.1451, 0.3882, 0.9216],
+          "alpha": 0.78
+        },
         "$description": "Speaker band A legend swatch."
       },
       "bandB": {
@@ -257,39 +345,75 @@
         "$description": "Speaker band B active timestamp text."
       },
       "bandBBg": {
-        "$value": { "colorSpace": "srgb", "components": [0.0196, 0.5882, 0.4118], "alpha": 0.05 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.0196, 0.5882, 0.4118],
+          "alpha": 0.05
+        },
         "$description": "Speaker band B resting turn surface."
       },
       "bandBBgActive": {
-        "$value": { "colorSpace": "srgb", "components": [0.0196, 0.5882, 0.4118], "alpha": 0.11 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.0196, 0.5882, 0.4118],
+          "alpha": 0.11
+        },
         "$description": "Speaker band B active turn surface."
       },
       "bandBBorder": {
-        "$value": { "colorSpace": "srgb", "components": [0.0196, 0.5882, 0.4118], "alpha": 0.6 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.0196, 0.5882, 0.4118],
+          "alpha": 0.6
+        },
         "$description": "Speaker band B turn-change left accent bar."
       },
       "bandBBorderCont": {
-        "$value": { "colorSpace": "srgb", "components": [0.0196, 0.5882, 0.4118], "alpha": 0.25 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.0196, 0.5882, 0.4118],
+          "alpha": 0.25
+        },
         "$description": "Speaker band B continuation left accent bar."
       },
       "bandBSegActive": {
-        "$value": { "colorSpace": "srgb", "components": [0.0196, 0.5882, 0.4118], "alpha": 0.2 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.0196, 0.5882, 0.4118],
+          "alpha": 0.2
+        },
         "$description": "Speaker band B active spoken segment highlight."
       },
       "bandBSegRing": {
-        "$value": { "colorSpace": "srgb", "components": [0.0196, 0.5882, 0.4118], "alpha": 0.18 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.0196, 0.5882, 0.4118],
+          "alpha": 0.18
+        },
         "$description": "Speaker band B active spoken segment outer ring."
       },
       "bandBSwatch": {
-        "$value": { "colorSpace": "srgb", "components": [0.0196, 0.5882, 0.4118], "alpha": 0.78 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.0196, 0.5882, 0.4118],
+          "alpha": 0.78
+        },
         "$description": "Speaker band B legend swatch."
       },
       "showDivider": {
-        "$value": { "colorSpace": "srgb", "components": [0.1451, 0.3882, 0.9216], "alpha": 0.24 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.1451, 0.3882, 0.9216],
+          "alpha": 0.24
+        },
         "$description": "Horizontal rule beside transcript show headers."
       },
       "breakDivider": {
-        "$value": { "colorSpace": "srgb", "components": [0.5804, 0.6392, 0.7216], "alpha": 0.45 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.5804, 0.6392, 0.7216],
+          "alpha": 0.45
+        },
         "$description": "Horizontal rule beside transcript gap dividers."
       }
     },
@@ -299,7 +423,11 @@
         "$description": "Timeline vertical playhead bar and knob."
       },
       "hoverLine": {
-        "$value": { "colorSpace": "srgb", "components": [0.0588, 0.0902, 0.1647], "alpha": 0.35 },
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.0588, 0.0902, 0.1647],
+          "alpha": 0.35
+        },
         "$description": "Timeline pointer hover vertical hairline."
       },
       "trimGrip": {
@@ -330,69 +458,618 @@
         "$value": "{palette.indigo.600}",
         "$description": "Categorical timeline segment color 6."
       }
+    },
+    "glass": {
+      "surface": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [1, 1, 1],
+          "alpha": 0.66
+        },
+        "$description": "Translucent liquid glass fill for primary cards and panels."
+      },
+      "surfaceRaised": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [1, 1, 1],
+          "alpha": 0.76
+        },
+        "$description": "Translucent raised glass fill for interactive buttons, pills, and controls."
+      },
+      "surfaceHover": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [1, 1, 1],
+          "alpha": 0.9
+        },
+        "$description": "Luminous frosted glass hover fill for interactive controls."
+      },
+      "surfaceInner": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.9647, 0.9725, 0.9882],
+          "alpha": 0.54
+        },
+        "$description": "Recessed translucent glass fill for nested cards, inputs, and wells."
+      },
+      "floating": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [1, 1, 1],
+          "alpha": 0.8
+        },
+        "$description": "High-clarity frosted glass fill for floating chrome, dialogs, and popovers."
+      },
+      "specular": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [1, 1, 1],
+          "alpha": 0.92
+        },
+        "$description": "Crisp top-edge specular light reflection tint for liquid glass rims."
+      },
+      "specularSoft": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [1, 1, 1],
+          "alpha": 0.52
+        },
+        "$description": "Soft liquid glass surface sheen gradient highlight."
+      },
+      "rim": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.42, 0.5, 0.64],
+          "alpha": 0.2
+        },
+        "$description": "Luminous refractive glass border for cards and controls."
+      },
+      "rimStrong": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.36, 0.45, 0.62],
+          "alpha": 0.3
+        },
+        "$description": "Stronger refractive glass rim for floating chrome, dialogs, and hovered surfaces."
+      }
     }
   },
   "shadow": {
     "$type": "shadow",
     "dock": {
       "$value": {
-        "color": { "colorSpace": "srgb", "components": [0.0588, 0.0902, 0.1647], "alpha": 0.1 },
-        "offsetX": { "value": 0, "unit": "px" },
-        "offsetY": { "value": -8, "unit": "px" },
-        "blur": { "value": 24, "unit": "px" },
-        "spread": { "value": 0, "unit": "px" }
+        "color": {
+          "colorSpace": "srgb",
+          "components": [0.0588, 0.0902, 0.1647],
+          "alpha": 0.1
+        },
+        "offsetX": {
+          "value": 0,
+          "unit": "px"
+        },
+        "offsetY": {
+          "value": -8,
+          "unit": "px"
+        },
+        "blur": {
+          "value": 24,
+          "unit": "px"
+        },
+        "spread": {
+          "value": 0,
+          "unit": "px"
+        }
       },
       "$description": "Upward elevation shadow for the fixed bottom player dock."
     },
     "trimHandle": {
       "$value": {
-        "color": { "colorSpace": "srgb", "components": [0.0588, 0.0902, 0.1647], "alpha": 0.2 },
-        "offsetX": { "value": 0, "unit": "px" },
-        "offsetY": { "value": 2, "unit": "px" },
-        "blur": { "value": 6, "unit": "px" },
-        "spread": { "value": 0, "unit": "px" }
+        "color": {
+          "colorSpace": "srgb",
+          "components": [0.0588, 0.0902, 0.1647],
+          "alpha": 0.2
+        },
+        "offsetX": {
+          "value": 0,
+          "unit": "px"
+        },
+        "offsetY": {
+          "value": 2,
+          "unit": "px"
+        },
+        "blur": {
+          "value": 6,
+          "unit": "px"
+        },
+        "spread": {
+          "value": 0,
+          "unit": "px"
+        }
       },
       "$description": "Shadow beneath draggable timeline trim handles."
     },
     "playhead": {
       "$value": {
-        "color": { "colorSpace": "srgb", "components": [0.0588, 0.0902, 0.1647], "alpha": 0.35 },
-        "offsetX": { "value": 0, "unit": "px" },
-        "offsetY": { "value": 0, "unit": "px" },
-        "blur": { "value": 6, "unit": "px" },
-        "spread": { "value": 0, "unit": "px" }
+        "color": {
+          "colorSpace": "srgb",
+          "components": [0.0588, 0.0902, 0.1647],
+          "alpha": 0.35
+        },
+        "offsetX": {
+          "value": 0,
+          "unit": "px"
+        },
+        "offsetY": {
+          "value": 0,
+          "unit": "px"
+        },
+        "blur": {
+          "value": 6,
+          "unit": "px"
+        },
+        "spread": {
+          "value": 0,
+          "unit": "px"
+        }
       },
       "$description": "Halo shadow around the timeline playhead."
     },
     "dotSuccess": {
       "$value": {
-        "color": { "colorSpace": "srgb", "components": [0.0863, 0.6392, 0.2902], "alpha": 0.45 },
-        "offsetX": { "value": 0, "unit": "px" },
-        "offsetY": { "value": 0, "unit": "px" },
-        "blur": { "value": 6, "unit": "px" },
-        "spread": { "value": 0, "unit": "px" }
+        "color": {
+          "colorSpace": "srgb",
+          "components": [0.0863, 0.6392, 0.2902],
+          "alpha": 0.45
+        },
+        "offsetX": {
+          "value": 0,
+          "unit": "px"
+        },
+        "offsetY": {
+          "value": 0,
+          "unit": "px"
+        },
+        "blur": {
+          "value": 6,
+          "unit": "px"
+        },
+        "spread": {
+          "value": 0,
+          "unit": "px"
+        }
       },
       "$description": "Glow around active recording and playing status dots."
     },
     "dotWarning": {
       "$value": {
-        "color": { "colorSpace": "srgb", "components": [0.851, 0.4667, 0.0235], "alpha": 0.45 },
-        "offsetX": { "value": 0, "unit": "px" },
-        "offsetY": { "value": 0, "unit": "px" },
-        "blur": { "value": 6, "unit": "px" },
-        "spread": { "value": 0, "unit": "px" }
+        "color": {
+          "colorSpace": "srgb",
+          "components": [0.851, 0.4667, 0.0235],
+          "alpha": 0.45
+        },
+        "offsetX": {
+          "value": 0,
+          "unit": "px"
+        },
+        "offsetY": {
+          "value": 0,
+          "unit": "px"
+        },
+        "blur": {
+          "value": 6,
+          "unit": "px"
+        },
+        "spread": {
+          "value": 0,
+          "unit": "px"
+        }
       },
       "$description": "Glow around clip preview status dot."
     },
     "dotDanger": {
       "$value": {
-        "color": { "colorSpace": "srgb", "components": [0.8627, 0.149, 0.149], "alpha": 0.5 },
-        "offsetX": { "value": 0, "unit": "px" },
-        "offsetY": { "value": 0, "unit": "px" },
-        "blur": { "value": 6, "unit": "px" },
-        "spread": { "value": 0, "unit": "px" }
+        "color": {
+          "colorSpace": "srgb",
+          "components": [0.8627, 0.149, 0.149],
+          "alpha": 0.5
+        },
+        "offsetX": {
+          "value": 0,
+          "unit": "px"
+        },
+        "offsetY": {
+          "value": 0,
+          "unit": "px"
+        },
+        "blur": {
+          "value": 6,
+          "unit": "px"
+        },
+        "spread": {
+          "value": 0,
+          "unit": "px"
+        }
       },
       "$description": "Glow around active live radio status dot."
+    },
+    "glassCard": {
+      "$value": [
+        {
+          "inset": true,
+          "color": {
+            "colorSpace": "srgb",
+            "components": [1, 1, 1],
+            "alpha": 0.92
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 1,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 0,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          }
+        },
+        {
+          "inset": true,
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0.42, 0.5, 0.64],
+            "alpha": 0.14
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": -1,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 0,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          }
+        },
+        {
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0.0588, 0.0902, 0.1647],
+            "alpha": 0.1
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 12,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 32,
+            "unit": "px"
+          },
+          "spread": {
+            "value": -10,
+            "unit": "px"
+          }
+        },
+        {
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0.0588, 0.0902, 0.1647],
+            "alpha": 0.04
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 2,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 6,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          }
+        }
+      ],
+      "$description": "Specular rim and soft ambient elevation shadow for liquid glass cards."
+    },
+    "glassFloating": {
+      "$value": [
+        {
+          "inset": true,
+          "color": {
+            "colorSpace": "srgb",
+            "components": [1, 1, 1],
+            "alpha": 0.96
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 1,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 0,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          }
+        },
+        {
+          "inset": true,
+          "color": {
+            "colorSpace": "srgb",
+            "components": [1, 1, 1],
+            "alpha": 0.55
+          },
+          "offsetX": {
+            "value": 1,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 0,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 0,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          }
+        },
+        {
+          "inset": true,
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0.42, 0.5, 0.64],
+            "alpha": 0.18
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": -1,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 0,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          }
+        },
+        {
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0.0588, 0.0902, 0.1647],
+            "alpha": 0.16
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 18,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 44,
+            "unit": "px"
+          },
+          "spread": {
+            "value": -12,
+            "unit": "px"
+          }
+        },
+        {
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0.0588, 0.0902, 0.1647],
+            "alpha": 0.07
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 4,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 12,
+            "unit": "px"
+          },
+          "spread": {
+            "value": -2,
+            "unit": "px"
+          }
+        }
+      ],
+      "$description": "Multi-edge refractive bevel and deep floating shadow for docks, sidebars, dialogs, and popovers."
+    },
+    "glassControl": {
+      "$value": [
+        {
+          "inset": true,
+          "color": {
+            "colorSpace": "srgb",
+            "components": [1, 1, 1],
+            "alpha": 0.9
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 1,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 0,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          }
+        },
+        {
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0.0588, 0.0902, 0.1647],
+            "alpha": 0.08
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 2,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 6,
+            "unit": "px"
+          },
+          "spread": {
+            "value": -1,
+            "unit": "px"
+          }
+        }
+      ],
+      "$description": "Tactile specular bevel and subtle lift for liquid glass buttons and pills."
+    },
+    "glassControlHover": {
+      "$value": [
+        {
+          "inset": true,
+          "color": {
+            "colorSpace": "srgb",
+            "components": [1, 1, 1],
+            "alpha": 0.98
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 1,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 0,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          }
+        },
+        {
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0.0588, 0.0902, 0.1647],
+            "alpha": 0.13
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 6,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 16,
+            "unit": "px"
+          },
+          "spread": {
+            "value": -4,
+            "unit": "px"
+          }
+        }
+      ],
+      "$description": "Elevated specular bevel and hover shadow for liquid glass controls."
+    },
+    "glassInset": {
+      "$value": [
+        {
+          "inset": true,
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0.0588, 0.0902, 0.1647],
+            "alpha": 0.09
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 1,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 3,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          }
+        },
+        {
+          "inset": true,
+          "color": {
+            "colorSpace": "srgb",
+            "components": [1, 1, 1],
+            "alpha": 0.78
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": -1,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 0,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          }
+        }
+      ],
+      "$description": "Recessed inner depth with subtle bottom glass lip for inputs, tracks, and segmented trays."
     }
   }
 }

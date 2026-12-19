@@ -546,6 +546,7 @@ export function buildArtifacts(path = resolverPath) {
     ['font.', 'Typography'],
     ['space.', 'Spacing'],
     ['radius.', 'Border Radius'],
+    ['blur.', 'Glass Blur'],
     ['duration.', 'Motion'],
     ['z.', 'Z-Index Layers'],
     ['layout.', 'Layout'],

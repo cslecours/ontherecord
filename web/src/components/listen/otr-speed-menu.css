@@ -16,12 +16,16 @@
   display: none;
   flex-direction: column;
   gap: var(--space-0-5);
-  min-width: 4.2rem;
+  min-width: 4.4rem;
   padding: var(--space-1);
-  background: var(--color-bg-surface);
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-dock);
+  background:
+    linear-gradient(155deg, var(--color-glass-specular-soft) 0%, transparent 45%),
+    var(--color-glass-floating);
+  backdrop-filter: blur(var(--blur-lg)) saturate(190%);
+  -webkit-backdrop-filter: blur(var(--blur-lg)) saturate(190%);
+  border: 1px solid var(--color-glass-rim-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-glass-floating);
   z-index: var(--z-tooltip-compact);
 }
 

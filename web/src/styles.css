@@ -8,11 +8,38 @@ html,
 body {
   margin: 0;
   padding: 0;
-  background: var(--color-bg-canvas);
+  min-height: 100dvh;
+  background-color: var(--color-bg-canvas);
   color: var(--color-text-primary);
   font-family: var(--font-family-sans);
   line-height: var(--font-line-height-normal);
   -webkit-font-smoothing: antialiased;
+}
+
+body {
+  background-image:
+    radial-gradient(
+      ellipse 62% 52% at 14% -6%,
+      color-mix(in srgb, var(--color-accent-default) 20%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 54% 48% at 88% 12%,
+      color-mix(in srgb, var(--color-transcript-band-b) 16%, transparent),
+      transparent 68%
+    ),
+    radial-gradient(
+      ellipse 58% 52% at 52% 106%,
+      color-mix(in srgb, var(--color-timeline-show-3) 16%, transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 42% 38% at 92% 84%,
+      color-mix(in srgb, var(--color-timeline-show-5) 11%, transparent),
+      transparent 66%
+    );
+  background-attachment: fixed;
+  background-repeat: no-repeat;
 }
 
 button,

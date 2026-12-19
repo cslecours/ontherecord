@@ -30,22 +30,23 @@
   width: 100%;
   min-width: 0;
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border-subtle);
-  background: var(--color-bg-surface-inner);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-glass-rim);
+  background: var(--color-glass-surface-inner);
   color: var(--color-text-soft);
   font: inherit;
   font-size: var(--font-size-sm);
   text-align: left;
   cursor: pointer;
+  box-shadow: var(--shadow-glass-inset);
   transition:
     border-color var(--duration-normal),
     background var(--duration-normal),
     color var(--duration-normal);
 }
 .tx-preview:hover {
-  border-color: var(--color-border-hover);
-  background: var(--color-bg-surface-raised);
+  border-color: var(--color-glass-rim-strong);
+  background: var(--color-glass-surface-hover);
   color: var(--color-text-primary);
 }
 .tx-preview.hidden,
@@ -95,10 +96,12 @@
   align-items: center;
   gap: var(--space-2-5);
   padding: var(--space-2-5) var(--space-5);
-  background: var(--color-bg-header-glass);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border-bottom: 1px solid var(--color-border-default);
+  background:
+    linear-gradient(180deg, var(--color-glass-specular-soft) 0%, transparent 75%),
+    var(--color-bg-header-glass);
+  backdrop-filter: blur(var(--blur-lg)) saturate(185%);
+  -webkit-backdrop-filter: blur(var(--blur-lg)) saturate(185%);
+  border-bottom: 1px solid var(--color-glass-rim);
 }
 .tx-title-wrap {
   display: flex;
@@ -211,15 +214,19 @@
   width: calc(100% - 2rem);
   padding: var(--space-4);
   border-radius: var(--radius-xl);
-  border: 1px solid var(--color-border-default);
-  background: var(--color-bg-surface);
+  border: 1px solid var(--color-glass-rim-strong);
+  background:
+    linear-gradient(155deg, var(--color-glass-specular-soft) 0%, transparent 45%),
+    var(--color-glass-floating);
+  backdrop-filter: blur(var(--blur-lg)) saturate(190%);
+  -webkit-backdrop-filter: blur(var(--blur-lg)) saturate(190%);
   color: var(--color-text-primary);
-  box-shadow: var(--shadow-dock);
+  box-shadow: var(--shadow-glass-floating);
 }
 .spk-dialog::backdrop {
-  background: var(--color-bg-canvas);
-  opacity: 0.72;
-  backdrop-filter: blur(4px);
+  background: color-mix(in srgb, var(--color-bg-canvas) 54%, transparent);
+  backdrop-filter: blur(var(--blur-sm)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(140%);
 }
 .spk-dialog h3 {
   margin: 0 0 var(--space-3);
@@ -257,10 +264,14 @@
   gap: var(--space-2);
   min-width: 240px;
   padding: var(--space-3);
-  background: var(--color-bg-surface);
-  border: 1px solid var(--color-border-default);
+  background:
+    linear-gradient(155deg, var(--color-glass-specular-soft) 0%, transparent 45%),
+    var(--color-glass-floating);
+  backdrop-filter: blur(var(--blur-lg)) saturate(190%);
+  -webkit-backdrop-filter: blur(var(--blur-lg)) saturate(190%);
+  border: 1px solid var(--color-glass-rim-strong);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-dock);
+  box-shadow: var(--shadow-glass-floating);
   z-index: var(--z-sticky);
 }
 .export-menu.open {
@@ -523,8 +534,8 @@
   align-items: center;
   gap: var(--space-3-5);
   padding: var(--space-2) var(--space-5);
-  border-bottom: 1px solid var(--color-border-subtle);
-  background: var(--color-bg-surface-pill);
+  border-bottom: 1px solid var(--color-glass-rim);
+  background: var(--color-glass-surface-inner);
   font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
