@@ -3,15 +3,18 @@ import type { PlaybackSnapshot } from '../../audio-engine';
 import { navigateTo, onOtrEvent } from '../../dom';
 import { iconLink, iconMore, iconPause, iconPlay, iconRadio, iconScissors } from '../../icons';
 import { OtrElement } from '../../lib/element';
-import { formatClock, formatTimeHover } from '../../lib/format';
+import {
+  describePlaybackDisplay,
+  type PlaybackDotState,
+} from '../../player/playback-display';
 import { playerController } from '../../player-controller';
 import { createSheet, sharedStyles } from '../../shared-styles';
 import dockCSS from './otr-player-dock.css?inline';
+import '../listen/otr-speed-menu';
+import type { OtrSpeedMenu } from '../listen/otr-speed-menu';
 import '../listen/otr-timeline';
 import type { OtrTimeline } from '../listen/otr-timeline';
 import '../listen/otr-trim-drawer';
-
-const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 
 const dockSheet = createSheet(dockCSS);
 
@@ -19,12 +22,11 @@ export class OtrPlayerDock extends OtrElement {
   static observedAttributes = ['dock-hidden'];
 
   private lastPlaying: boolean | null = null;
-  private lastDotState: 'preview' | 'playing' | 'live' | 'paused' | null = null;
+  private lastDotState: PlaybackDotState | null = null;
   private lastNoticeText = '';
   private noticeDismissed = false;
   private noticeTimer: number | null = null;
   private toolsOpen = false;
-  private speedMenuOpen = false;
 
   private dockInnerEl!: HTMLElement;
   private dotEl!: HTMLElement;
@@ -43,9 +45,7 @@ export class OtrPlayerDock extends OtrElement {
   private toolsRowEl!: HTMLElement;
   private drawerMetaEl!: HTMLElement;
   private timelineEl!: OtrTimeline;
-  private speedBtnEl!: HTMLButtonElement;
-  private speedMenuEl!: HTMLElement;
-  private speedOptionBtns: HTMLButtonElement[] = [];
+  private speedMenuEl!: OtrSpeedMenu;
   private toolsToggleBtn!: HTMLButtonElement;
   private zoomBtn!: HTMLButtonElement;
   private trimToggleBtn!: HTMLButtonElement;
@@ -114,30 +114,7 @@ export class OtrPlayerDock extends OtrElement {
               aria-pressed="false"
               title="Listen to current station live in real time"
             >${iconRadio} Live</button>
-            <div class="speed-popover">
-              <button
-                type="button"
-                class="btn sm speed-trigger"
-                id="btn-speed"
-                aria-haspopup="listbox"
-                aria-expanded="false"
-                aria-controls="speed-menu"
-                title="Playback speed"
-              >1×</button>
-              <div class="speed-menu" id="speed-menu" role="listbox" aria-label="Playback speed">
-                ${[...SPEEDS].reverse().map(
-                  (s) => html`
-                    <button
-                      type="button"
-                      class=${`speed-opt ${s === 1 ? 'active' : ''}`}
-                      role="option"
-                      aria-selected=${String(s === 1)}
-                      data-speed=${s}
-                    >${s}×</button>
-                  `,
-                )}
-              </div>
-            </div>
+            <otr-speed-menu align="right"></otr-speed-menu>
             <button
               type="button"
               class="btn sm"
@@ -170,9 +147,7 @@ export class OtrPlayerDock extends OtrElement {
     this.toolsRowEl = this.$('#drawer-tools');
     this.drawerMetaEl = this.$('#drawer-meta');
     this.timelineEl = this.$<OtrTimeline>('otr-timeline');
-    this.speedBtnEl = this.$<HTMLButtonElement>('#btn-speed');
-    this.speedMenuEl = this.$('#speed-menu');
-    this.speedOptionBtns = this.$all<HTMLButtonElement>('[data-speed]');
+    this.speedMenuEl = this.$<OtrSpeedMenu>('otr-speed-menu');
     this.toolsToggleBtn = this.$<HTMLButtonElement>('#btn-tools-toggle');
     this.zoomBtn = this.$<HTMLButtonElement>('#btn-zoom');
     this.trimToggleBtn = this.$<HTMLButtonElement>('#btn-trim-toggle');
@@ -190,10 +165,7 @@ export class OtrPlayerDock extends OtrElement {
     this.dockInnerEl.inert = hidden;
     this.dockInnerEl.setAttribute('aria-hidden', String(hidden));
     if (hidden) {
-      if (this.speedMenuOpen) {
-        this.speedMenuOpen = false;
-        this.syncSpeedMenu();
-      }
+      this.speedMenuEl.close();
       if (this.toolsOpen) {
         this.toolsOpen = false;
         this.syncTools();
@@ -207,6 +179,9 @@ export class OtrPlayerDock extends OtrElement {
     });
     onOtrEvent(this.timelineEl, 'trim-change', ({ startMs, endMs }) => {
       playerController.setTrimRange(startMs, endMs);
+    });
+    onOtrEvent(this.speedMenuEl, 'speed-change', ({ rate }) => {
+      playerController.setPlaybackRate(rate);
     });
 
     this.root.addEventListener('click', (e) => {
@@ -243,24 +218,8 @@ export class OtrPlayerDock extends OtrElement {
         return;
       }
 
-      if (target.closest('#btn-speed')) {
-        this.speedMenuOpen = !this.speedMenuOpen;
-        this.syncSpeedMenu(this.speedMenuOpen);
-        return;
-      }
-
-      const speedOpt = target.closest<HTMLButtonElement>('[data-speed]');
-      if (speedOpt) {
-        playerController.setPlaybackRate(Number(speedOpt.dataset.speed));
-        this.speedMenuOpen = false;
-        this.syncSpeedMenu();
-        this.speedBtnEl.focus();
-        return;
-      }
-
       if (target.closest('#btn-tools-toggle')) {
-        this.speedMenuOpen = false;
-        this.syncSpeedMenu();
+        this.speedMenuEl.close();
         this.toolsOpen = !this.toolsOpen;
         this.syncTools();
       } else if (target.closest('#btn-zoom')) {
@@ -275,102 +234,20 @@ export class OtrPlayerDock extends OtrElement {
         }
       }
     });
-
-    this.speedBtnEl.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!this.speedMenuOpen) {
-          this.speedMenuOpen = true;
-          this.syncSpeedMenu(true);
-        } else {
-          this.moveSpeedFocus(e.key === 'ArrowDown' ? 1 : -1);
-        }
-      }
-    });
-
-    this.speedMenuEl.addEventListener('keydown', (e) => {
-      if (!this.speedMenuOpen) return;
-      switch (e.key) {
-        case 'ArrowDown':
-          e.preventDefault();
-          e.stopPropagation();
-          this.moveSpeedFocus(1);
-          break;
-        case 'ArrowUp':
-          e.preventDefault();
-          e.stopPropagation();
-          this.moveSpeedFocus(-1);
-          break;
-        case 'Home':
-          e.preventDefault();
-          e.stopPropagation();
-          this.speedOptionBtns[0]?.focus();
-          break;
-        case 'End':
-          e.preventDefault();
-          e.stopPropagation();
-          this.speedOptionBtns[this.speedOptionBtns.length - 1]?.focus();
-          break;
-        case ' ':
-        case 'Enter': {
-          const focused = this.root.activeElement as HTMLButtonElement | null;
-          if (focused?.dataset.speed) {
-            e.preventDefault();
-            e.stopPropagation();
-            playerController.setPlaybackRate(Number(focused.dataset.speed));
-            this.speedMenuOpen = false;
-            this.syncSpeedMenu();
-            this.speedBtnEl.focus();
-          }
-          break;
-        }
-        case 'Escape':
-          e.preventDefault();
-          e.stopPropagation();
-          this.speedMenuOpen = false;
-          this.syncSpeedMenu();
-          this.speedBtnEl.focus();
-          break;
-        case 'Tab':
-          this.speedMenuOpen = false;
-          this.syncSpeedMenu();
-          break;
-      }
-    });
-
-    window.addEventListener(
-      'pointerdown',
-      (e) => {
-        if (!this.speedMenuOpen) return;
-        const path = e.composedPath();
-        if (!path.includes(this.speedBtnEl) && !path.includes(this.speedMenuEl)) {
-          this.speedMenuOpen = false;
-          this.syncSpeedMenu();
-        }
-      },
-      { signal: this.signal },
-    );
-
-    window.addEventListener(
-      'keydown',
-      (e) => {
-        if (e.key === 'Escape') {
-          if (this.speedMenuOpen) {
-            this.speedMenuOpen = false;
-            this.syncSpeedMenu();
-            this.speedBtnEl.focus();
-          } else if (this.toolsOpen) {
-            this.toolsOpen = false;
-            this.syncTools();
-          }
-        }
-      },
-      { signal: this.signal },
-    );
   }
 
   protected onConnect(): void {
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Escape' && !e.defaultPrevented && !this.speedMenuEl.isOpen && this.toolsOpen) {
+          this.toolsOpen = false;
+          this.syncTools();
+        }
+      },
+      { signal: this.signal },
+    );
+
     playerController.on('playback', (snap) => this.syncPlayback(snap), this.signal);
     playerController.on('state', () => this.syncState(), this.signal);
     playerController.on('trim', () => this.syncTrim(), this.signal);
@@ -421,29 +298,6 @@ export class OtrPlayerDock extends OtrElement {
     }
   }
 
-  private moveSpeedFocus(delta: number): void {
-    const opts = this.speedOptionBtns;
-    if (opts.length === 0) return;
-    const activeEl = this.root.activeElement as HTMLButtonElement | null;
-    let idx = opts.indexOf(activeEl as HTMLButtonElement);
-    if (idx < 0) {
-      idx = opts.findIndex((b) => b.classList.contains('active'));
-    }
-    const next = (idx + delta + opts.length) % opts.length;
-    opts[next]?.focus();
-  }
-
-  private syncSpeedMenu(focusActive = false): void {
-    this.speedMenuEl.classList.toggle('open', this.speedMenuOpen);
-    this.speedBtnEl.classList.toggle('active', this.speedMenuOpen);
-    this.speedBtnEl.setAttribute('aria-expanded', String(this.speedMenuOpen));
-    if (this.speedMenuOpen && focusActive) {
-      const current =
-        this.speedOptionBtns.find((b) => b.classList.contains('active')) ?? this.speedOptionBtns[0];
-      current?.focus();
-    }
-  }
-
   private syncTools(): void {
     const expandTimeline = this.toolsOpen || playerController.trimEnabled;
     this.toolsRowEl.classList.toggle('open', this.toolsOpen);
@@ -457,13 +311,7 @@ export class OtrPlayerDock extends OtrElement {
     const snap = playerController.getSnapshot();
 
     this.zoomBtn.textContent = playerController.zoomed ? 'Zoomed' : '24h';
-    this.speedBtnEl.textContent = `${snap.playbackRate}×`;
-    this.speedBtnEl.setAttribute('aria-label', `Playback speed ${snap.playbackRate}×`);
-    for (const btn of this.speedOptionBtns) {
-      const isActive = Number(btn.dataset.speed) === snap.playbackRate;
-      btn.classList.toggle('active', isActive);
-      btn.setAttribute('aria-selected', String(isActive));
-    }
+    this.speedMenuEl.rate = snap.playbackRate;
 
     if (tl) {
       this.timelineEl.setState({
@@ -496,68 +344,30 @@ export class OtrPlayerDock extends OtrElement {
 
   private syncPlayback(snap: PlaybackSnapshot): void {
     const tl = playerController.timeline;
-    const isLive = snap.mode === 'live';
+    const display = describePlaybackDisplay({
+      snap,
+      timeline: tl,
+      stationView: playerController.getSelectedStationView(),
+      selectedStation: playerController.selectedStation,
+      fallbackTimezone: playerController.timezone,
+    });
 
-    this.livePillEl.classList.toggle('visible', isLive);
-    this.liveToggleBtn.classList.toggle('is-live', isLive);
-    this.liveToggleBtn.setAttribute('aria-pressed', String(isLive));
-    this.speedBtnEl.disabled = isLive;
-    this.trimToggleBtn.disabled = isLive;
+    this.livePillEl.classList.toggle('visible', display.isLive);
+    this.liveToggleBtn.classList.toggle('is-live', display.isLive);
+    this.liveToggleBtn.setAttribute('aria-pressed', String(display.isLive));
+    this.speedMenuEl.disabled = display.isLive;
+    this.trimToggleBtn.disabled = display.isLive;
     for (const btn of this.skipBtns) {
-      btn.disabled = isLive;
+      btn.disabled = display.isLive;
     }
 
-    if (isLive) {
-      const tz = tl?.timezone || playerController.timezone;
-      const nowMs = snap.playheadMs ?? Date.now();
-      this.clockEl.textContent = formatClock(nowMs, tz, true);
-      const hover = formatTimeHover(nowMs);
-      this.clockLocalEl.textContent = hover.local;
-      this.clockUtcEl.textContent = hover.utc;
-      this.clockWrapEl.classList.add('has-time');
-
-      const stView = playerController.getSelectedStationView();
-      const stName =
-        stView?.Name || tl?.station.name || playerController.selectedStation || 'Radio';
-      const liveShow = stView?.State?.current_show_name || 'Live Radio';
-      const stateSuffix =
-        snap.liveState === 'connecting'
-          ? ' · Connecting…'
-          : snap.liveState === 'reconnecting'
-            ? ' · Reconnecting…'
-            : '';
-      const label = `${stName} · ${liveShow}${stateSuffix}`;
-      this.showEl.textContent = label;
-      this.drawerMetaEl.textContent = 'LIVE';
-      this.openListenBtn.title = `${label} (Live)`;
-    } else if (tl && snap.playheadMs != null) {
-      this.clockEl.textContent = formatClock(snap.playheadMs, tl.timezone, true);
-      const hover = formatTimeHover(snap.playheadMs);
-      this.clockLocalEl.textContent = hover.local;
-      this.clockUtcEl.textContent = hover.utc;
-      this.clockWrapEl.classList.add('has-time');
-      const showName = snap.currentChunk?.show_name || 'Recorded Broadcast';
-      const label = `${tl.station.name} · ${showName}`;
-      this.showEl.textContent = label;
-      this.drawerMetaEl.textContent = tl.date;
-      this.openListenBtn.title = `${label} · ${tl.date}`;
-    } else if (tl) {
-      this.clockEl.textContent = '--:--:--';
-      this.clockLocalEl.textContent = '';
-      this.clockUtcEl.textContent = '';
-      this.clockWrapEl.classList.remove('has-time');
-      this.showEl.textContent = tl.station.name;
-      this.drawerMetaEl.textContent = tl.date;
-      this.openListenBtn.title = `${tl.station.name} · ${tl.date}`;
-    } else {
-      this.clockEl.textContent = '--:--:--';
-      this.clockLocalEl.textContent = '';
-      this.clockUtcEl.textContent = '';
-      this.clockWrapEl.classList.remove('has-time');
-      this.showEl.textContent = 'Loading player…';
-      this.drawerMetaEl.textContent = '';
-      this.openListenBtn.title = 'Open Listen view';
-    }
+    this.clockEl.textContent = display.clockText;
+    this.clockLocalEl.textContent = display.clockLocal;
+    this.clockUtcEl.textContent = display.clockUtc;
+    this.clockWrapEl.classList.toggle('has-time', display.hasTime);
+    this.showEl.textContent = display.showText;
+    this.drawerMetaEl.textContent = display.dockMetaText;
+    this.openListenBtn.title = display.dockTitle;
 
     if (this.lastPlaying !== snap.playing) {
       this.lastPlaying = snap.playing;
@@ -567,24 +377,15 @@ export class OtrPlayerDock extends OtrElement {
       );
     }
 
-    const nextDot: 'preview' | 'playing' | 'live' | 'paused' = isLive
-      ? snap.playing
-        ? 'live'
-        : 'paused'
-      : snap.previewing
-        ? 'preview'
-        : snap.playing
-          ? 'playing'
-          : 'paused';
-    if (this.lastDotState !== nextDot) {
-      this.lastDotState = nextDot;
-      this.dotEl.className = `state-dot ${nextDot === 'paused' ? '' : nextDot}`;
+    if (this.lastDotState !== display.dotState) {
+      this.lastDotState = display.dotState;
+      this.dotEl.className = `state-dot ${display.dotState === 'paused' ? '' : display.dotState}`;
     }
 
     this.syncNotice(snap.notice);
 
     if (tl) {
-      this.timelineEl.setState({ playheadMs: isLive ? null : snap.playheadMs });
+      this.timelineEl.setState({ playheadMs: display.isLive ? null : snap.playheadMs });
     }
   }
 }

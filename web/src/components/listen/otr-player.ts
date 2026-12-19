@@ -13,17 +13,21 @@ import {
   iconScissors,
 } from '../../icons';
 import { OtrElement } from '../../lib/element';
-import { formatClock, formatTimeHover } from '../../lib/format';
+import { formatClock } from '../../lib/format';
+import {
+  describePlaybackDisplay,
+  type PlaybackDotState,
+} from '../../player/playback-display';
 import { playerController } from '../../player-controller';
 import { createSheet, sharedStyles } from '../../shared-styles';
 import playerViewCSS from './otr-player.css?inline';
 import './otr-related';
+import './otr-speed-menu';
+import type { OtrSpeedMenu } from './otr-speed-menu';
 import './otr-timeline';
 import type { OtrTimeline } from './otr-timeline';
 import './otr-transcript';
 import './otr-trim-drawer';
-
-const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 
 const playerViewSheet = createSheet(playerViewCSS);
 
@@ -32,10 +36,9 @@ export class OtrPlayer extends OtrElement {
   private lastSelectedStation = '';
   private lastTimelineRef: TimelineResponse | null = null;
   private lastPlaying: boolean | null = null;
-  private lastDotState: 'preview' | 'playing' | 'live' | 'paused' | null = null;
+  private lastDotState: PlaybackDotState | null = null;
   private lastActiveShowIdx = -1;
   private jumpOpen = false;
-  private speedMenuOpen = false;
   private deckObserver: IntersectionObserver | null = null;
 
   private deckEl!: HTMLElement;
@@ -59,9 +62,7 @@ export class OtrPlayer extends OtrElement {
   private liveBtn!: HTMLButtonElement;
   private playBtn!: HTMLButtonElement;
   private skipBtns: HTMLButtonElement[] = [];
-  private speedBtnEl!: HTMLButtonElement;
-  private speedMenuEl!: HTMLElement;
-  private speedOptionBtns: HTMLButtonElement[] = [];
+  private speedMenuEl!: OtrSpeedMenu;
   private zoomBtn!: HTMLButtonElement;
   private trimToggleBtn!: HTMLButtonElement;
   private showsSectionEl!: HTMLElement;
@@ -133,30 +134,7 @@ export class OtrPlayer extends OtrElement {
                 title="Listen to this station live in real time"
               ><span class="live-dot" aria-hidden="true"></span>${iconRadio} Live</button>
 
-              <div class="speed-popover">
-                <button
-                  type="button"
-                  class="btn sm speed-trigger"
-                  id="btn-speed"
-                  aria-haspopup="listbox"
-                  aria-expanded="false"
-                  aria-controls="speed-menu"
-                  title="Playback speed"
-                >1×</button>
-                <div class="speed-menu" id="speed-menu" role="listbox" aria-label="Playback speed">
-                  ${[...SPEEDS].reverse().map(
-                    (s) => html`
-                      <button
-                        type="button"
-                        class=${`speed-opt ${s === 1 ? 'active' : ''}`}
-                        role="option"
-                        aria-selected=${String(s === 1)}
-                        data-speed=${s}
-                      >${s}×</button>
-                    `,
-                  )}
-                </div>
-              </div>
+              <otr-speed-menu></otr-speed-menu>
             </div>
 
             <div class="deck-transport" role="group" aria-label="Playback transport">
@@ -209,9 +187,7 @@ export class OtrPlayer extends OtrElement {
     this.playBtn = this.$<HTMLButtonElement>('#btn-play');
     this.renderLit(html`${iconPlay} Play`, this.playBtn);
     this.skipBtns = this.$all<HTMLButtonElement>('[data-skip]');
-    this.speedBtnEl = this.$<HTMLButtonElement>('#btn-speed');
-    this.speedMenuEl = this.$('#speed-menu');
-    this.speedOptionBtns = this.$all<HTMLButtonElement>('[data-speed]');
+    this.speedMenuEl = this.$<OtrSpeedMenu>('otr-speed-menu');
     this.zoomBtn = this.$<HTMLButtonElement>('#btn-zoom');
     this.trimToggleBtn = this.$<HTMLButtonElement>('#btn-trim-toggle');
     this.showsSectionEl = this.$('#deck-chapters');
@@ -226,6 +202,9 @@ export class OtrPlayer extends OtrElement {
     });
     onOtrEvent(this.timelineEl, 'trim-change', ({ startMs, endMs }) => {
       playerController.setTrimRange(startMs, endMs);
+    });
+    onOtrEvent(this.speedMenuEl, 'speed-change', ({ rate }) => {
+      playerController.setPlaybackRate(rate);
     });
 
     this.stationBarEl.addEventListener('click', (e) => {
@@ -291,115 +270,20 @@ export class OtrPlayer extends OtrElement {
     this.trimToggleBtn.addEventListener('click', () => {
       playerController.toggleTrimMode();
     });
-
-    this.speedBtnEl.addEventListener('click', () => {
-      this.speedMenuOpen = !this.speedMenuOpen;
-      this.syncSpeedMenu(this.speedMenuOpen);
-    });
-    this.speedMenuEl.addEventListener('click', (e) => {
-      const speedOpt = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-speed]');
-      if (!speedOpt) return;
-      playerController.setPlaybackRate(Number(speedOpt.dataset.speed));
-      this.speedMenuOpen = false;
-      this.syncSpeedMenu();
-      this.speedBtnEl.focus();
-    });
-
-    this.speedBtnEl.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!this.speedMenuOpen) {
-          this.speedMenuOpen = true;
-          this.syncSpeedMenu(true);
-        } else {
-          this.moveSpeedFocus(e.key === 'ArrowDown' ? 1 : -1);
-        }
-      }
-    });
-
-    this.speedMenuEl.addEventListener('keydown', (e) => {
-      if (!this.speedMenuOpen) return;
-      switch (e.key) {
-        case 'ArrowDown':
-          e.preventDefault();
-          e.stopPropagation();
-          this.moveSpeedFocus(1);
-          break;
-        case 'ArrowUp':
-          e.preventDefault();
-          e.stopPropagation();
-          this.moveSpeedFocus(-1);
-          break;
-        case 'Home':
-          e.preventDefault();
-          e.stopPropagation();
-          this.speedOptionBtns[0]?.focus();
-          break;
-        case 'End':
-          e.preventDefault();
-          e.stopPropagation();
-          this.speedOptionBtns[this.speedOptionBtns.length - 1]?.focus();
-          break;
-        case ' ':
-        case 'Enter': {
-          const focused = this.root.activeElement as HTMLButtonElement | null;
-          if (focused?.dataset.speed) {
-            e.preventDefault();
-            e.stopPropagation();
-            playerController.setPlaybackRate(Number(focused.dataset.speed));
-            this.speedMenuOpen = false;
-            this.syncSpeedMenu();
-            this.speedBtnEl.focus();
-          }
-          break;
-        }
-        case 'Escape':
-          e.preventDefault();
-          e.stopPropagation();
-          this.speedMenuOpen = false;
-          this.syncSpeedMenu();
-          this.speedBtnEl.focus();
-          break;
-        case 'Tab':
-          this.speedMenuOpen = false;
-          this.syncSpeedMenu();
-          break;
-      }
-    });
-
-    window.addEventListener(
-      'pointerdown',
-      (e) => {
-        if (!this.speedMenuOpen) return;
-        const path = e.composedPath();
-        if (!path.includes(this.speedBtnEl) && !path.includes(this.speedMenuEl)) {
-          this.speedMenuOpen = false;
-          this.syncSpeedMenu();
-        }
-      },
-      { signal: this.signal },
-    );
-
-    window.addEventListener(
-      'keydown',
-      (e) => {
-        if (e.key === 'Escape') {
-          if (this.speedMenuOpen) {
-            this.speedMenuOpen = false;
-            this.syncSpeedMenu();
-            this.speedBtnEl.focus();
-          } else if (this.jumpOpen) {
-            this.jumpOpen = false;
-            this.syncJumpDrawer();
-          }
-        }
-      },
-      { signal: this.signal },
-    );
   }
 
   protected onConnect(): void {
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Escape' && !e.defaultPrevented && !this.speedMenuEl.isOpen && this.jumpOpen) {
+          this.jumpOpen = false;
+          this.syncJumpDrawer();
+        }
+      },
+      { signal: this.signal },
+    );
+
     playerController.on('state', () => this.syncControls(), this.signal);
     playerController.on('playback', (snap) => this.syncPlayback(snap), this.signal);
     playerController.on('trim', () => this.syncTrim(), this.signal);
@@ -430,29 +314,6 @@ export class OtrPlayer extends OtrElement {
       { threshold: 0.1 },
     );
     this.deckObserver.observe(this.deckEl);
-  }
-
-  private moveSpeedFocus(delta: number): void {
-    const opts = this.speedOptionBtns;
-    if (opts.length === 0) return;
-    const activeEl = this.root.activeElement as HTMLButtonElement | null;
-    let idx = opts.indexOf(activeEl as HTMLButtonElement);
-    if (idx < 0) {
-      idx = opts.findIndex((b) => b.classList.contains('active'));
-    }
-    const next = (idx + delta + opts.length) % opts.length;
-    opts[next]?.focus();
-  }
-
-  private syncSpeedMenu(focusActive = false): void {
-    this.speedMenuEl.classList.toggle('open', this.speedMenuOpen);
-    this.speedBtnEl.classList.toggle('active', this.speedMenuOpen);
-    this.speedBtnEl.setAttribute('aria-expanded', String(this.speedMenuOpen));
-    if (this.speedMenuOpen && focusActive) {
-      const current =
-        this.speedOptionBtns.find((b) => b.classList.contains('active')) ?? this.speedOptionBtns[0];
-      current?.focus();
-    }
   }
 
   private syncJumpDrawer(): void {
@@ -486,13 +347,7 @@ export class OtrPlayer extends OtrElement {
     }
 
     this.zoomBtn.textContent = playerController.zoomed ? 'Zoomed' : '24h';
-    this.speedBtnEl.textContent = `${snap.playbackRate}×`;
-    this.speedBtnEl.setAttribute('aria-label', `Playback speed ${snap.playbackRate}×`);
-    for (const btn of this.speedOptionBtns) {
-      const isActive = Number(btn.dataset.speed) === snap.playbackRate;
-      btn.classList.toggle('active', isActive);
-      btn.setAttribute('aria-selected', String(isActive));
-    }
+    this.speedMenuEl.rate = snap.playbackRate;
 
     if (tl) {
       this.timelineEl.setState({
@@ -524,66 +379,33 @@ export class OtrPlayer extends OtrElement {
 
   private syncPlayback(snap: PlaybackSnapshot): void {
     const tl = playerController.timeline;
-    const isLive = snap.mode === 'live';
+    const display = describePlaybackDisplay({
+      snap,
+      timeline: tl,
+      stationView: playerController.getSelectedStationView(),
+      selectedStation: playerController.selectedStation,
+      fallbackTimezone: playerController.timezone,
+    });
 
-    this.livePillEl.classList.toggle('visible', isLive);
-    this.liveBtn.classList.toggle('is-live', isLive);
-    this.liveBtn.setAttribute('aria-pressed', String(isLive));
-    this.liveBtn.title = isLive
+    this.livePillEl.classList.toggle('visible', display.isLive);
+    this.liveBtn.classList.toggle('is-live', display.isLive);
+    this.liveBtn.setAttribute('aria-pressed', String(display.isLive));
+    this.liveBtn.title = display.isLive
       ? 'Listening live — click to return to DVR playback'
       : 'Listen to this station live in real time';
 
-    this.speedBtnEl.disabled = isLive;
-    this.trimToggleBtn.disabled = isLive;
+    this.speedMenuEl.disabled = display.isLive;
+    this.trimToggleBtn.disabled = display.isLive;
     for (const btn of this.skipBtns) {
-      btn.disabled = isLive;
+      btn.disabled = display.isLive;
     }
 
-    if (isLive) {
-      const tz = tl?.timezone || playerController.timezone;
-      const nowMs = snap.playheadMs ?? Date.now();
-      this.clockEl.textContent = formatClock(nowMs, tz, true);
-      const hover = formatTimeHover(nowMs);
-      this.clockLocalEl.textContent = hover.local;
-      this.clockUtcEl.textContent = hover.utc;
-      this.clockWrapEl.classList.add('has-time');
-
-      const stView = playerController.getSelectedStationView();
-      const stName =
-        stView?.Name || tl?.station.name || playerController.selectedStation || 'Radio';
-      const liveShow = stView?.State?.current_show_name || 'Live Radio';
-      const stateSuffix =
-        snap.liveState === 'connecting'
-          ? ' · Connecting…'
-          : snap.liveState === 'reconnecting'
-            ? ' · Reconnecting…'
-            : '';
-      this.showEl.textContent = `${stName} · ${liveShow}${stateSuffix}`;
-      this.stageMetaEl.textContent = 'Real-time stream';
-    } else if (tl && snap.playheadMs != null) {
-      this.clockEl.textContent = formatClock(snap.playheadMs, tl.timezone, true);
-      const hover = formatTimeHover(snap.playheadMs);
-      this.clockLocalEl.textContent = hover.local;
-      this.clockUtcEl.textContent = hover.utc;
-      this.clockWrapEl.classList.add('has-time');
-      const showName = snap.currentChunk?.show_name || 'Recorded Broadcast';
-      this.showEl.textContent = `${tl.station.name} · ${showName}`;
-      this.stageMetaEl.textContent = `${tl.date} · ${tl.timezone}`;
-    } else if (tl) {
-      this.clockEl.textContent = '--:--:--';
-      this.clockLocalEl.textContent = '';
-      this.clockUtcEl.textContent = '';
-      this.clockWrapEl.classList.remove('has-time');
-      this.showEl.textContent = tl.station.name;
-      this.stageMetaEl.textContent = `${tl.date} · ${tl.timezone}`;
-    } else {
-      this.clockEl.textContent = '--:--:--';
-      this.clockLocalEl.textContent = '';
-      this.clockUtcEl.textContent = '';
-      this.clockWrapEl.classList.remove('has-time');
-      this.showEl.textContent = 'Loading player…';
-      this.stageMetaEl.textContent = '';
-    }
+    this.clockEl.textContent = display.clockText;
+    this.clockLocalEl.textContent = display.clockLocal;
+    this.clockUtcEl.textContent = display.clockUtc;
+    this.clockWrapEl.classList.toggle('has-time', display.hasTime);
+    this.showEl.textContent = display.showText;
+    this.stageMetaEl.textContent = display.deckMetaText;
 
     if (this.lastPlaying !== snap.playing) {
       this.lastPlaying = snap.playing;
@@ -593,23 +415,14 @@ export class OtrPlayer extends OtrElement {
       );
     }
 
-    const nextDot: 'preview' | 'playing' | 'live' | 'paused' = isLive
-      ? snap.playing
-        ? 'live'
-        : 'paused'
-      : snap.previewing
-        ? 'preview'
-        : snap.playing
-          ? 'playing'
-          : 'paused';
-    if (this.lastDotState !== nextDot) {
-      this.lastDotState = nextDot;
-      this.dotEl.className = `state-dot ${nextDot === 'paused' ? '' : nextDot}`;
+    if (this.lastDotState !== display.dotState) {
+      this.lastDotState = display.dotState;
+      this.dotEl.className = `state-dot ${display.dotState === 'paused' ? '' : display.dotState}`;
     }
 
     if (tl) {
-      this.timelineEl.setState({ playheadMs: isLive ? null : snap.playheadMs });
-      this.syncActiveShowPill(isLive ? null : snap.playheadMs);
+      this.timelineEl.setState({ playheadMs: display.isLive ? null : snap.playheadMs });
+      this.syncActiveShowPill(display.isLive ? null : snap.playheadMs);
     }
   }
 

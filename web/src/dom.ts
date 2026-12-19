@@ -10,6 +10,7 @@ export type SettingsDirtyTab = 'stations' | 'intel' | 'glossary';
 export interface OtrEventMap {
   navigate: { path: string };
   seek: { ms: number };
+  'speed-change': { rate: number };
   'trim-change': { startMs: number; endMs: number };
   'player-deck-visibility': { visible: boolean };
   'theme-change': { theme: ThemePreference };
