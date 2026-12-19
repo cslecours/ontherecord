@@ -2,6 +2,8 @@
 
 Lightweight, self-hosted radio stream archiver, continuous DVR player, clip exporter, speech transcription & speaker diarization pipeline, and hybrid semantic broadcast index written in Go, native Web Components, and Python/ONNX/OpenVINO.
 
+> **Live Demo:** [ontherecord.cslecours.dev](https://ontherecord.cslecours.dev) — interactive UI backed by an in-browser mock Service Worker (no backend required; edits stay local to your browser session).
+
 ## Screenshots
 
 ![Continuous DVR Player and Synced Transcript](docs/screenshots/listen.png)

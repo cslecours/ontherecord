@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'n
 import { join, resolve } from 'node:path';
 
 const webDir = resolve(import.meta.dirname, '..');
-const rawBase = process.env.VITE_BASE || '/ontherecord/';
+const rawBase = process.env.VITE_BASE || '/';
 const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
 const outDirName = process.env.VITE_OUT_DIR || 'dist-demo';
 const outDir = resolve(webDir, outDirName);
