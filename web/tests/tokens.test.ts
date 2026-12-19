@@ -7,9 +7,10 @@ import {
   generatedCssPath,
   generatedDocsPath,
   generatedPreviewCssPath,
+  generatedThemesDir,
   webDir,
 } from '../scripts/tokens-lib.mjs';
-import { ALL_RESOLVED_THEMES } from '../src/lib/theme';
+import { ALL_RESOLVED_THEMES, FUN_THEMES } from '../src/lib/theme';
 
 const RUNTIME_LAYOUT_VARS = new Set(['--header-height', '--dock-height']);
 
@@ -33,7 +34,7 @@ function stripCssComments(css: string): string {
 describe('DTCG 2025.10 design tokens', () => {
   const artifacts = buildArtifacts();
 
-  it('keeps generated CSS and docs/TOKENS.md in sync with web/tokens/', () => {
+  it('keeps generated CSS, per-theme CSS, and docs/TOKENS.md in sync with web/tokens/', () => {
     const actualCss = readFileSync(generatedCssPath, 'utf8');
     const actualPreviewCss = readFileSync(generatedPreviewCssPath, 'utf8');
     const actualDocs = readFileSync(generatedDocsPath, 'utf8');
@@ -47,6 +48,17 @@ describe('DTCG 2025.10 design tokens', () => {
       artifacts.previewCss,
       'web/src/tokens-preview.generated.css is out of sync; run `npm run tokens:build`',
     );
+    for (const [id, expectedThemeCss] of artifacts.themeCssFiles.entries() as Iterable<
+      [string, string]
+    >) {
+      const themeCssPath = join(generatedThemesDir, `${id}.generated.css`);
+      const actualThemeCss = readFileSync(themeCssPath, 'utf8');
+      assert.equal(
+        actualThemeCss,
+        expectedThemeCss,
+        `web/src/themes/${id}.generated.css is out of sync; run \`npm run tokens:build\``,
+      );
+    }
     assert.equal(
       actualDocs,
       artifacts.docs,
@@ -76,18 +88,45 @@ describe('DTCG 2025.10 design tokens', () => {
     );
 
     const indexHtml = readFileSync(join(webDir, 'index.html'), 'utf8');
+    const themeLoaderSrc = readFileSync(join(webDir, 'src/lib/theme-loader.ts'), 'utf8');
     for (const theme of artifacts.themes as Array<{ id: string; colorScheme: string }>) {
-      assert.match(
-        artifacts.css,
-        new RegExp(
-          `:root\\[data-theme="${theme.id}"\\] \\{\\n  color-scheme: ${theme.colorScheme};`,
-        ),
-      );
+      const isBuiltIn = theme.id === 'dark' || theme.id === 'light';
+      if (isBuiltIn) {
+        assert.match(
+          artifacts.css,
+          new RegExp(
+            `:root\\[data-theme="${theme.id}"\\] \\{\\n  color-scheme: ${theme.colorScheme};`,
+          ),
+        );
+      } else {
+        assert.doesNotMatch(
+          artifacts.css,
+          new RegExp(`:root\\[data-theme="${theme.id}"\\]`),
+          `Fun theme "${theme.id}" must be split into web/src/themes/${theme.id}.generated.css, not bundled in tokens.generated.css`,
+        );
+        const themeCss = artifacts.themeCssFiles.get(theme.id) as string;
+        assert.ok(themeCss, `Missing on-demand CSS artifact for theme "${theme.id}"`);
+        assert.match(
+          themeCss,
+          new RegExp(
+            `:root\\[data-theme="${theme.id}"\\] \\{\\n  color-scheme: ${theme.colorScheme};`,
+          ),
+        );
+        assert.ok(
+          themeLoaderSrc.includes(`themes/${theme.id}.generated.css`),
+          `web/src/lib/theme-loader.ts is missing lazy loader for "${theme.id}"`,
+        );
+      }
       assert.ok(
         indexHtml.includes(`'${theme.id}'`),
         `web/index.html pre-paint script is missing theme "${theme.id}"`,
       );
     }
+    assert.deepEqual(
+      [...artifacts.themeCssFiles.keys()].sort(),
+      [...FUN_THEMES].sort(),
+      'On-demand theme CSS files must match FUN_THEMES',
+    );
     assert.doesNotMatch(
       artifacts.css,
       /\[data-theme-preview=/,
@@ -102,24 +141,26 @@ describe('DTCG 2025.10 design tokens', () => {
       /:root\b/,
       'web/src/tokens-preview.generated.css should contain only [data-theme-preview] rules',
     );
-    // Verify per-theme shape and typography overrides are emitted
-    assert.match(artifacts.css, /:root\[data-theme="phosphor"\] \{[^}]*--radius-xl: 0;/);
+    // Verify per-theme shape and typography overrides are emitted in their on-demand files
+    const phosphorCss = artifacts.themeCssFiles.get('phosphor') as string;
+    const newsprintCss = artifacts.themeCssFiles.get('newsprint') as string;
+    const bubblegumCss = artifacts.themeCssFiles.get('bubblegum') as string;
+    assert.match(phosphorCss, /:root\[data-theme="phosphor"\] \{[^}]*--radius-xl: 0;/);
     assert.match(
-      artifacts.css,
+      phosphorCss,
       /:root\[data-theme="phosphor"\] \{[^}]*--font-family-sans: ui-monospace/,
     );
-    assert.match(artifacts.css, /:root\[data-theme="newsprint"\] \{[^}]*--radius-xl: 4px;/);
+    assert.match(newsprintCss, /:root\[data-theme="newsprint"\] \{[^}]*--radius-xl: 4px;/);
     assert.match(
-      artifacts.css,
+      newsprintCss,
       /:root\[data-theme="newsprint"\] \{[^}]*--font-family-sans: "Iowan Old Style"/,
     );
-    assert.match(artifacts.css, /:root\[data-theme="bubblegum"\] \{[^}]*--radius-xl: 24px;/);
+    assert.match(bubblegumCss, /:root\[data-theme="bubblegum"\] \{[^}]*--radius-xl: 24px;/);
   });
 
   it('enforces strict token usage in all handwritten CSS files', () => {
     const srcDir = join(webDir, 'src');
-    const generatedFiles = new Set([generatedCssPath, generatedPreviewCssPath]);
-    const cssFiles = collectFiles(srcDir, ['.css']).filter((f) => !generatedFiles.has(f));
+    const cssFiles = collectFiles(srcDir, ['.css']).filter((f) => !f.endsWith('.generated.css'));
     assert.ok(cssFiles.length > 0, 'Expected component/shared CSS files to audit');
 
     const rawColorRe = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\s*\(/g;

@@ -19,6 +19,7 @@ export const repoDir = resolve(webDir, '..');
 export const resolverPath = resolve(webDir, 'tokens/ontherecord.resolver.json');
 export const generatedCssPath = resolve(webDir, 'src/tokens.generated.css');
 export const generatedPreviewCssPath = resolve(webDir, 'src/tokens-preview.generated.css');
+export const generatedThemesDir = resolve(webDir, 'src/themes');
 export const generatedDocsPath = resolve(repoDir, 'docs/TOKENS.md');
 
 const ALIAS_RE = /^\{([a-zA-Z0-9_.-]+)\}$/;
@@ -448,19 +449,24 @@ export function buildArtifacts(path = resolverPath) {
   );
 
   const customThemes = themes.filter((t) => t.id !== 'dark' && t.id !== 'light');
-  const customThemeBlocks = customThemes.flatMap((theme) => {
+  const themeCssFiles = new Map();
+  for (const theme of customThemes) {
     const decls = themedTokens.map((t) => ({
       cssVar: t.cssVar,
       value: t.byTheme[theme.id].css,
     }));
-    return [
+    const themeCss = [
+      '/* Auto-generated from web/tokens/ontherecord.resolver.json (W3C DTCG 2025.10). */',
+      '/* Do not edit directly — run `npm run tokens:build` in web/. */',
+      '',
       `:root[data-theme="${theme.id}"] {`,
       `  color-scheme: ${theme.colorScheme};`,
       renderDeclarations(decls),
       '}',
       '',
-    ];
-  });
+    ].join('\n');
+    themeCssFiles.set(theme.id, themeCss);
+  }
 
   const previewTokensByPath = new Map(themedTokens.map((t) => [t.path, t]));
   const systemPreviewDecls = PREVIEW_TOKEN_PATHS.map((tokenPath) => {
@@ -528,7 +534,6 @@ export function buildArtifacts(path = resolverPath) {
     renderDeclarations(shadowLightDecls),
     '}',
     '',
-    ...customThemeBlocks,
   ].join('\n');
 
   const previewCss = [
@@ -666,6 +671,7 @@ export function buildArtifacts(path = resolverPath) {
   return {
     css,
     previewCss,
+    themeCssFiles,
     docs,
     cssVars: new Set([...scaleDecls.map((d) => d.cssVar), ...darkDecls.map((d) => d.cssVar)]),
     darkMap,

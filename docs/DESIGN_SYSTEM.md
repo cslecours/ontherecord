@@ -12,7 +12,7 @@ For the full generated table of every token, CSS variable, and dark/light value,
 2. **Tabular Numerals Everywhere**: All clocks, durations, percentages, byte sizes, and queue metrics use `font-variant-numeric: tabular-nums` so live updates never jitter.
 3. **Semantic-First Theming**: Components consume *purpose-named* semantic tokens (`--color-bg-surface`, `--color-text-muted`, `--color-status-warning`)—never raw palette values—so dark and light themes stay coherent automatically.
 4. **WCAG 2.2 AA Accessible by Default**: Every theme is automatically tested in `web/tests/tokens.test.ts` for WCAG 2.2 AA text contrast (≥ 4.5:1 across composited glass surfaces and status badges) and non-text UI contrast (≥ 3.0:1 for `--color-border-control`, focus rings, and status graphics). Controls maintain ≥ 24×24 CSS px target sizes (`2.5.8`), skip-to-content navigation (`2.4.1`), `scroll-padding` focus clearance above the fixed dock (`2.4.11`), single-pointer alternatives for dragging (`2.5.7`), plus `prefers-reduced-motion`, `prefers-reduced-transparency`, and `forced-colors` support.
-5. **Zero Runtime Dependencies**: Tokens compile at build time via a small Node script into a single static stylesheet (`web/src/tokens.generated.css`) inherited cleanly across every Shadow DOM boundary.
+5. **Zero Runtime Dependencies & On-Demand Theme Splitting**: Base scale + Light/Dark tokens compile into `web/src/tokens.generated.css` inherited cleanly across every Shadow DOM boundary, while each fun theme compiles into its own standalone CSS chunk (`web/src/themes/<id>.generated.css`) loaded lazily on demand via `web/src/lib/theme-loader.ts`.
 
 ---
 
@@ -44,7 +44,7 @@ web/tokens/
 Run inside `web/`:
 
 ```bash
-npm run tokens:build   # Compiles DTCG tokens -> web/src/tokens.generated.css + web/src/tokens-preview.generated.css + docs/TOKENS.md
+npm run tokens:build   # Compiles DTCG tokens -> tokens.generated.css + tokens-preview.generated.css + src/themes/*.generated.css + docs/TOKENS.md
 npm run tokens:check   # Fails if generated CSS or docs are out of sync with web/tokens/
 ```
 

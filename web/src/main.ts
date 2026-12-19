@@ -1,5 +1,7 @@
 import './styles.css';
 import { BASE_PATH, isMockSwMode, withBase } from './lib/base';
+import { readThemePreference } from './lib/theme';
+import { ensureThemeLoaded } from './lib/theme-loader';
 
 async function waitForMockServiceWorker(): Promise<void> {
   if (!('serviceWorker' in navigator)) return;
@@ -28,12 +30,15 @@ async function waitForMockServiceWorker(): Promise<void> {
 }
 
 async function boot(): Promise<void> {
+  const themeReady = ensureThemeLoaded(readThemePreference()).catch(() => undefined);
+
   if (isMockSwMode()) {
-    await waitForMockServiceWorker();
+    await Promise.all([themeReady, waitForMockServiceWorker()]);
     await import('./components/shell/otr-app');
     return;
   }
 
+  await themeReady;
   await import('./components/shell/otr-app');
   if ('serviceWorker' in navigator && window.isSecureContext) {
     window.addEventListener('load', () => {

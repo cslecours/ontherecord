@@ -42,6 +42,7 @@ import {
   type ThemePreference,
   themeLabel,
 } from '../../lib/theme';
+import { ensureThemeLoaded } from '../../lib/theme-loader';
 import { playerController } from '../../player-controller';
 import { createSheet, sharedStyles } from '../../shared-styles';
 import appCSS from './otr-app.css?inline';
@@ -342,6 +343,7 @@ export class OtrApp extends OtrElement {
 
   protected onConnect(): void {
     this.themePref = readThemePreference();
+    void ensureThemeLoaded(this.themePref).catch(() => undefined);
     applyThemePreference(this.themePref);
     this.renderThemeButtons();
 
@@ -353,7 +355,11 @@ export class OtrApp extends OtrElement {
       (e) => {
         if (e.key === THEME_STORAGE_KEY || e.key === null) {
           this.themePref = readThemePreference();
-          applyThemePreference(this.themePref);
+          void ensureThemeLoaded(this.themePref)
+            .catch(() => undefined)
+            .finally(() => {
+              applyThemePreference(this.themePref);
+            });
           this.renderThemeButtons();
           this.themeDialogEl?.setTheme(this.themePref);
         }

@@ -6,11 +6,11 @@ import { OtrElement } from '../../lib/element';
 import {
   normalizeThemePreference,
   pickRandomFunTheme,
-  setThemePreference,
   THEME_OPTIONS,
   type ThemeOption,
   type ThemePreference,
 } from '../../lib/theme';
+import { activateThemePreference } from '../../lib/theme-loader';
 import { createSheet, sharedStyles } from '../../shared-styles';
 import tokensPreviewCSS from '../../tokens-preview.generated.css?inline';
 import themeDialogCSS from './otr-theme-dialog.css?inline';
@@ -23,6 +23,7 @@ export class OtrThemeDialog extends OtrElement {
   private modal!: ModalDialog;
   private themeCardBtns: HTMLButtonElement[] = [];
   private themePref: ThemePreference = 'system';
+  private choiceSeq = 0;
 
   constructor() {
     super([sharedStyles, tokensPreviewSheet, themeDialogSheet]);
@@ -132,12 +133,12 @@ export class OtrThemeDialog extends OtrElement {
     for (const btn of this.themeCardBtns) {
       btn.addEventListener('click', () => {
         const choice = normalizeThemePreference(btn.dataset.themeChoice);
-        this.applyChoice(choice);
+        void this.applyChoice(choice);
       });
     }
     this.$('#btn-theme-random').addEventListener('click', () => {
       const next = pickRandomFunTheme(this.themePref);
-      this.applyChoice(next);
+      void this.applyChoice(next);
     });
   }
 
@@ -145,10 +146,19 @@ export class OtrThemeDialog extends OtrElement {
     this.modal?.close();
   }
 
-  private applyChoice(choice: ThemePreference): void {
-    this.themePref = setThemePreference(choice);
+  private async applyChoice(choice: ThemePreference): Promise<void> {
+    const seq = ++this.choiceSeq;
+    this.themePref = choice;
     this.syncActiveCard();
-    emit(this, 'theme-change', { theme: this.themePref });
+    try {
+      const applied = await activateThemePreference(choice);
+      if (seq !== this.choiceSeq) return;
+      this.themePref = applied;
+      this.syncActiveCard();
+      emit(this, 'theme-change', { theme: this.themePref });
+    } catch (err) {
+      console.error('Failed to load theme stylesheet:', err);
+    }
   }
 
   private syncActiveCard(): void {
