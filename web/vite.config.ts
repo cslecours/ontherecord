@@ -68,7 +68,7 @@ export default defineConfig({
     outDir,
     emptyOutDir: true,
     sourcemap: false,
-    target: ['chrome144', 'edge144', 'firefox147', 'safari26.2', 'ios26.2'],
+    target: ['chrome144', 'edge144', 'firefox147', 'safari26.2', 'ios26.2'], // Baseline 2026
   },
   server: {
     port: 5173,

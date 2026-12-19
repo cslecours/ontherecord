@@ -6,9 +6,6 @@
   "engines": {
     "node": ">=26.0.0"
   },
-  "browserslist": [
-    "baseline 2026"
-  ],
   "scripts": {
     "tokens:build": "node scripts/build-tokens.mjs",
     "tokens:check": "node scripts/build-tokens.mjs --check",
