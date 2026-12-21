@@ -144,6 +144,7 @@ type SpeakersConfig struct {
 	Enabled            *bool   `yaml:"enabled,omitempty"`               // default true; auto-queues newly transcribed chunks for diarizer
 	AutoMatchThreshold float64 `yaml:"auto_match_threshold,omitempty"`  // cosine similarity threshold to match an existing speaker (default 0.72)
 	ShowBoost          float64 `yaml:"show_boost,omitempty"`            // cosine bonus when candidate speaker appeared on the same show (default 0.04)
+	AdjacentChunkBoost float64 `yaml:"adjacent_chunk_boost,omitempty"`  // cosine bonus when candidate speaker appeared in an immediately adjacent chunk on the same station (default 0.06; supersedes show_boost)
 	MinEnrollSpeechSec float64 `yaml:"min_enroll_speech_sec,omitempty"` // min clean speech seconds to create a new speaker profile (default 2.0)
 }
 
@@ -385,6 +386,11 @@ func (c *Config) applyDefaults() {
 		c.Speakers.ShowBoost = 0
 	} else if c.Speakers.ShowBoost == 0 {
 		c.Speakers.ShowBoost = 0.04
+	}
+	if c.Speakers.AdjacentChunkBoost < 0 {
+		c.Speakers.AdjacentChunkBoost = 0
+	} else if c.Speakers.AdjacentChunkBoost == 0 {
+		c.Speakers.AdjacentChunkBoost = 0.06
 	}
 	if c.Speakers.MinEnrollSpeechSec <= 0 {
 		c.Speakers.MinEnrollSpeechSec = 2.0

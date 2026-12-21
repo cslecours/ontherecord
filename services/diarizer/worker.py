@@ -53,6 +53,14 @@ class DiarizerConfig:
         self.lease_minutes = max(5, int(os.getenv("LEASE_MINUTES", "20")))
         self.threads = max(1, int(os.getenv("DIARIZE_THREADS", "4" if is_mac else "2")))
         self.cluster_threshold = float(os.getenv("DIARIZE_CLUSTER_THRESHOLD", "0.62"))
+        self.sequence_smoothing = os.getenv("DIARIZE_SEQUENCE_SMOOTHING", "true").lower() in (
+            "1",
+            "true",
+            "yes",
+        )
+        self.stay_prob_max = float(os.getenv("DIARIZE_STAY_PROB_MAX", "0.82"))
+        self.stay_gap_tau_sec = float(os.getenv("DIARIZE_STAY_GAP_TAU", "2.0"))
+        self.emission_scale = float(os.getenv("DIARIZE_EMISSION_SCALE", "10.0"))
         self.max_load_avg = float(os.getenv("MAX_LOAD_AVG", "0" if is_mac else "2.5"))
         self.drain_only = os.getenv("DRAIN_ONLY", "false").lower() in ("1", "true", "yes")
         self.blackout_windows = os.getenv("BLACKOUT_WINDOWS", "").strip()
@@ -184,13 +192,21 @@ class DiarizerWorker:
             models_dir=self.cfg.models_dir,
             num_threads=self.cfg.threads,
             cluster_threshold=self.cfg.cluster_threshold,
+            sequence_smoothing=self.cfg.sequence_smoothing,
+            stay_prob_max=self.cfg.stay_prob_max,
+            stay_gap_tau_sec=self.cfg.stay_gap_tau_sec,
+            emission_scale=self.cfg.emission_scale,
         )
         log.info(
-            "Speaker diarizer ready in %.1fs (model=%s threads=%d threshold=%.2f)",
+            "Speaker diarizer ready in %.1fs (model=%s threads=%d threshold=%.2f seq_smooth=%s stay_max=%.2f tau=%.1fs beta=%.1f)",
             time.monotonic() - t0,
             self.diarizer.embedding_model,
             self.cfg.threads,
             self.cfg.cluster_threshold,
+            self.cfg.sequence_smoothing,
+            self.cfg.stay_prob_max,
+            self.cfg.stay_gap_tau_sec,
+            self.cfg.emission_scale,
         )
 
     def resolve_chunk_file(self, chunk: Dict[str, Any], dest: Path) -> Path:

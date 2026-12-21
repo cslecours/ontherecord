@@ -241,6 +241,10 @@ func (m *MemStore) SaveChunkSpeakers(
 	if showBoost < 0 {
 		showBoost = 0
 	}
+	adjacentBoost := cfg.AdjacentChunkBoost
+	if adjacentBoost < 0 {
+		adjacentBoost = 0
+	}
 	minEnroll := cfg.MinEnrollSpeechSec
 	if minEnroll <= 0 {
 		minEnroll = 2.0
@@ -266,6 +270,32 @@ func (m *MemStore) SaveChunkSpeakers(
 			m.segments[i].SpeakerID = ""
 			m.segments[i].SpeakerName = ""
 			m.segments[i].SpeakerConfidence = 0
+		}
+	}
+
+	// Fetch speakers active in immediately adjacent chunks on the same station (±5 min around boundaries).
+	adjacentSpeakers := make(map[string]struct{})
+	if adjacentBoost > 0 && chunk.StationID != "" {
+		adjStart := chunk.StartedAtUTC.UTC().Add(-5 * time.Minute)
+		adjEnd := chunk.EndedAtUTC.UTC().Add(5 * time.Minute)
+		adjChunkIDs := make(map[string]struct{})
+		for cid, other := range m.chunks {
+			if cid == chunkID || other.chunk.DeletedAtUTC != nil || other.chunk.StationID != chunk.StationID {
+				continue
+			}
+			if !other.chunk.EndedAtUTC.Before(adjStart) && !other.chunk.StartedAtUTC.After(adjEnd) {
+				adjChunkIDs[cid] = struct{}{}
+			}
+		}
+		if len(adjChunkIDs) > 0 {
+			for _, emb := range m.speakerEmbeddings {
+				if emb.model != model {
+					continue
+				}
+				if _, ok := adjChunkIDs[emb.chunkID]; ok {
+					adjacentSpeakers[emb.speakerID] = struct{}{}
+				}
+			}
 		}
 	}
 
@@ -315,10 +345,14 @@ func (m *MemStore) SaveChunkSpeakers(
 		bestID := ""
 		bestScore := 0.0
 		for sid, ci := range cands {
-			score := ci.maxSim
-			if ci.sameShow && chunk.ShowID != "" {
-				score = math.Min(1.0, score+showBoost)
+			bonus := 0.0
+			if ci.sameShow && chunk.ShowID != "" && showBoost > bonus {
+				bonus = showBoost
 			}
+			if _, isAdj := adjacentSpeakers[sid]; isAdj && adjacentBoost > bonus {
+				bonus = adjacentBoost
+			}
+			score := math.Min(1.0, ci.maxSim+bonus)
 			if score > bestScore {
 				bestScore = score
 				bestID = sid

@@ -57,6 +57,9 @@ database:
 	if cfg.Worker.DefaultLanguage != "auto" {
 		t.Errorf("expected auto language default, got %q", cfg.Worker.DefaultLanguage)
 	}
+	if cfg.Speakers.AutoMatchThreshold != 0.72 || cfg.Speakers.ShowBoost != 0.04 || cfg.Speakers.AdjacentChunkBoost != 0.06 {
+		t.Errorf("unexpected speaker defaults: %+v", cfg.Speakers)
+	}
 }
 
 func TestParseConfigValidationErrors(t *testing.T) {

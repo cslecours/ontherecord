@@ -3,7 +3,8 @@ Fast pure-ONNX speaker diarization & voiceprint extraction using sherpa-onnx (ze
 
 Uses existing Whisper transcript segment boundaries directly — skipping Pyannote sliding
 segmentation — and runs WeSpeaker ResNet34-LM once per spoken segment, followed by
-duration-weighted cosine agglomerative clustering in NumPy.
+duration-weighted cosine agglomerative clustering and a pure-NumPy gap-aware HMM/Viterbi
+temporal sequence refinement pass.
 
 Model (auto-downloaded once into MODELS_DIR/diarization/):
   - wespeaker_en_voxceleb_resnet34_LM.onnx (256-dim L2 embedding, ~26 MB)
@@ -12,6 +13,7 @@ Model (auto-downloaded once into MODELS_DIR/diarization/):
 from __future__ import annotations
 
 import logging
+import math
 import os
 import urllib.request
 from dataclasses import dataclass, field
@@ -83,45 +85,29 @@ def weighted_average_embeddings(
     return [round(float(x), 6) for x in mean.tolist()]
 
 
-def cluster_segment_embeddings(
-    segments: Sequence[Dict[str, float]],
-    seg_embeddings: Dict[int, np.ndarray],
-    similarity_threshold: float = 0.62,
-    max_inherit_gap_sec: float = 1.5,
-) -> Tuple[List[LocalSpeakerProfile], List[Dict[str, object]]]:
-    """
-    Cluster segment embeddings via duration-weighted cosine agglomerative clustering,
-    then assign short unembedded segments (<0.8s) to their nearest adjacent cluster.
-    """
-    if not segments or not seg_embeddings:
-        return [], []
+def _duration_reliability(dur_sec: float) -> float:
+    """Scale emission confidence by segment length: short segments are noisier."""
+    return float(np.clip(0.5 + 0.5 * min(max(0.0, dur_sec) / 3.0, 1.0), 0.5, 1.0))
 
-    # Build initial single-segment clusters for every embedded segment.
-    clusters: List[Dict[str, object]] = []
-    for idx, seg in enumerate(segments):
-        seg_id = int(seg["id"])
-        emb = seg_embeddings.get(seg_id)
-        if emb is None:
-            continue
-        v = l2_normalize(emb)
-        if v is None:
-            continue
-        dur = max(0.1, float(seg.get("end_sec", 0.0)) - float(seg.get("start_sec", 0.0)))
-        clusters.append(
-            {
-                "seg_indices": [idx],
-                "seg_ids": [seg_id],
-                "vecs": [v],
-                "weights": [dur],
-                "centroid": v.copy(),
-                "speech_sec": dur,
-            }
-        )
 
-    if not clusters:
-        return [], []
+def _stay_probability(
+    gap_sec: float,
+    stay_prob_max: float = 0.82,
+    stay_prob_min: float = 0.50,
+    stay_gap_tau_sec: float = 2.0,
+) -> float:
+    """Gap-aware speaker persistence probability between consecutive segments."""
+    p_min = float(np.clip(stay_prob_min, 1e-4, 1.0 - 1e-4))
+    p_max = float(np.clip(stay_prob_max, p_min, 1.0 - 1e-4))
+    if p_max <= p_min or stay_gap_tau_sec <= 0.0:
+        return p_min
+    return p_min + (p_max - p_min) * math.exp(-max(0.0, gap_sec) / stay_gap_tau_sec)
 
-    # Agglomerative merge: always merge the highest-similarity pair >= threshold.
+
+def _merge_clusters(
+    clusters: List[Dict[str, object]], similarity_threshold: float
+) -> None:
+    """Agglomeratively merge cluster pairs whose centroid cosine >= similarity_threshold."""
     while len(clusters) > 1:
         mat = np.stack([c["centroid"] for c in clusters], axis=0)  # type: ignore[arg-type]
         sim = mat @ mat.T
@@ -145,6 +131,227 @@ def cluster_segment_embeddings(
         if avg is not None:
             ci["centroid"] = np.asarray(avg, dtype=np.float32)
 
+
+def _compute_loo_emission_matrix(
+    vecs: np.ndarray,
+    durs: np.ndarray,
+    cur_labels: Sequence[int],
+    centroids: np.ndarray,
+    emission_scale: float = 10.0,
+    singleton_self_sim: float = 0.78,
+) -> np.ndarray:
+    """
+    Compute (T, K) log-emission scores with leave-one-out self-similarity.
+
+    Using leave-one-out centroids for multi-segment clusters and a realistic baseline
+    (singleton_self_sim) for singletons prevents noisy outlier segments from scoring
+    an artificial 1.0 against their own singleton centroid.
+    """
+    t_len = int(vecs.shape[0])
+    k_len = int(centroids.shape[0])
+    dim = int(vecs.shape[1])
+
+    sims = (vecs @ centroids.T).astype(np.float64, copy=True)
+
+    counts = np.zeros(k_len, dtype=np.int32)
+    weighted_sums = np.zeros((k_len, dim), dtype=np.float64)
+    for t in range(t_len):
+        k = cur_labels[t]
+        counts[k] += 1
+        weighted_sums[k] += vecs[t].astype(np.float64) * float(durs[t])
+
+    for t in range(t_len):
+        k = cur_labels[t]
+        if counts[k] <= 1:
+            sims[t, k] = singleton_self_sim
+        else:
+            rem = weighted_sums[k] - vecs[t].astype(np.float64) * float(durs[t])
+            norm = float(np.linalg.norm(rem))
+            if np.isfinite(norm) and norm > 1e-8:
+                sims[t, k] = float(np.dot(vecs[t].astype(np.float64), rem / norm))
+            else:
+                sims[t, k] = singleton_self_sim
+
+    rel = np.array([_duration_reliability(float(d)) for d in durs], dtype=np.float64)
+    return sims * (emission_scale * rel[:, None])
+
+
+def _viterbi_decode(
+    emissions: np.ndarray,
+    gaps: np.ndarray,
+    stay_prob_max: float = 0.82,
+    stay_prob_min: float = 0.50,
+    stay_gap_tau_sec: float = 2.0,
+) -> List[int]:
+    """Decode the highest-scoring speaker state sequence using gap-aware HMM transitions."""
+    t_len, k_len = emissions.shape
+    if t_len == 0:
+        return []
+    if k_len == 1:
+        return [0] * t_len
+
+    dp = np.empty((t_len, k_len), dtype=np.float64)
+    backptr = np.zeros((t_len, k_len), dtype=np.int32)
+    dp[0] = emissions[0]
+    arange_k = np.arange(k_len)
+
+    for t in range(1, t_len):
+        p_stay = _stay_probability(
+            float(gaps[t - 1]),
+            stay_prob_max=stay_prob_max,
+            stay_prob_min=stay_prob_min,
+            stay_gap_tau_sec=stay_gap_tau_sec,
+        )
+        log_stay = math.log(p_stay)
+        log_switch = math.log(1.0 - p_stay)
+        trans = np.full((k_len, k_len), log_switch, dtype=np.float64)
+        np.fill_diagonal(trans, log_stay)
+        scores = dp[t - 1][:, None] + trans
+        best_prev = np.argmax(scores, axis=0)
+        backptr[t] = best_prev
+        dp[t] = scores[best_prev, arange_k] + emissions[t]
+
+    path = [0] * t_len
+    path[t_len - 1] = int(np.argmax(dp[t_len - 1]))
+    for t in range(t_len - 1, 0, -1):
+        path[t - 1] = int(backptr[t, path[t]])
+    return path
+
+
+def cluster_segment_embeddings(
+    segments: Sequence[Dict[str, float]],
+    seg_embeddings: Dict[int, np.ndarray],
+    similarity_threshold: float = 0.62,
+    max_inherit_gap_sec: float = 1.5,
+    sequence_smoothing: bool = True,
+    stay_prob_max: float = 0.82,
+    stay_prob_min: float = 0.50,
+    stay_gap_tau_sec: float = 2.0,
+    emission_scale: float = 10.0,
+    singleton_self_sim: float = 0.78,
+    max_em_iters: int = 3,
+) -> Tuple[List[LocalSpeakerProfile], List[Dict[str, object]]]:
+    """
+    Cluster segment embeddings via duration-weighted cosine agglomerative clustering,
+    refine speaker assignments with a gap-aware HMM/Viterbi temporal sequence model,
+    and assign short unembedded segments (<0.8s) from adjacent turns.
+    """
+    if not segments or not seg_embeddings:
+        return [], []
+
+    # Collect embedded segments in chronological order while preserving original indices.
+    embedded_items: List[Tuple[float, float, int, int, np.ndarray, float]] = []
+    for idx, seg in enumerate(segments):
+        seg_id = int(seg["id"])
+        emb = seg_embeddings.get(seg_id)
+        if emb is None:
+            continue
+        v = l2_normalize(emb)
+        if v is None:
+            continue
+        s0 = float(seg.get("start_sec", 0.0))
+        s1 = float(seg.get("end_sec", s0))
+        dur = max(0.1, s1 - s0)
+        embedded_items.append((s0, s1, idx, seg_id, v, dur))
+
+    if not embedded_items:
+        return [], []
+
+    embedded_items.sort(key=lambda item: (item[0], item[1], item[2]))
+
+    # Stage 1: Seed clustering via duration-weighted cosine AHC.
+    clusters: List[Dict[str, object]] = []
+    for _s0, _s1, idx, seg_id, v, dur in embedded_items:
+        clusters.append(
+            {
+                "seg_indices": [idx],
+                "seg_ids": [seg_id],
+                "vecs": [v],
+                "weights": [dur],
+                "centroid": v.copy(),
+                "speech_sec": dur,
+            }
+        )
+
+    _merge_clusters(clusters, similarity_threshold)
+
+    # Stage 2: Iterative gap-aware HMM/Viterbi temporal sequence refinement (EM-style).
+    if (
+        sequence_smoothing
+        and len(clusters) > 1
+        and len(embedded_items) > 1
+        and stay_prob_max > stay_prob_min
+        and max_em_iters > 0
+    ):
+        vecs_mat = np.stack([item[4] for item in embedded_items], axis=0)
+        durs_arr = np.array([item[5] for item in embedded_items], dtype=np.float64)
+        gaps_arr = np.array(
+            [
+                max(0.0, embedded_items[t][0] - embedded_items[t - 1][1])
+                for t in range(1, len(embedded_items))
+            ],
+            dtype=np.float64,
+        )
+        idx_to_pos = {item[2]: pos for pos, item in enumerate(embedded_items)}
+
+        for _ in range(max_em_iters):
+            if len(clusters) <= 1:
+                break
+            cur_labels = [0] * len(embedded_items)
+            for k, c in enumerate(clusters):
+                for seg_idx in c["seg_indices"]:  # type: ignore[attr-defined]
+                    cur_labels[idx_to_pos[int(seg_idx)]] = k
+
+            centroids_mat = np.stack([c["centroid"] for c in clusters], axis=0)  # type: ignore[arg-type]
+            emissions = _compute_loo_emission_matrix(
+                vecs=vecs_mat,
+                durs=durs_arr,
+                cur_labels=cur_labels,
+                centroids=centroids_mat,
+                emission_scale=emission_scale,
+                singleton_self_sim=singleton_self_sim,
+            )
+            new_labels = _viterbi_decode(
+                emissions=emissions,
+                gaps=gaps_arr,
+                stay_prob_max=stay_prob_max,
+                stay_prob_min=stay_prob_min,
+                stay_gap_tau_sec=stay_gap_tau_sec,
+            )
+
+            # Rebuild clusters from decoded sequence, dropping emptied clusters.
+            grouped: Dict[int, List[int]] = {}
+            for pos, k in enumerate(new_labels):
+                grouped.setdefault(k, []).append(pos)
+
+            rebuilt: List[Dict[str, object]] = []
+            for k in sorted(grouped.keys()):
+                positions = grouped[k]
+                c_vecs = [embedded_items[p][4] for p in positions]
+                c_weights = [embedded_items[p][5] for p in positions]
+                avg = weighted_average_embeddings(c_vecs, c_weights)
+                if avg is None:
+                    continue
+                rebuilt.append(
+                    {
+                        "seg_indices": [embedded_items[p][2] for p in positions],
+                        "seg_ids": [embedded_items[p][3] for p in positions],
+                        "vecs": c_vecs,
+                        "weights": c_weights,
+                        "centroid": np.asarray(avg, dtype=np.float32),
+                        "speech_sec": float(sum(c_weights)),
+                    }
+                )
+
+            if not rebuilt:
+                break
+
+            _merge_clusters(rebuilt, similarity_threshold)
+            clusters = rebuilt
+
+            if new_labels == cur_labels:
+                break
+
     # Sort clusters by total speech duration descending for stable SPK_0, SPK_1... IDs.
     clusters.sort(key=lambda c: float(c["speech_sec"]), reverse=True)  # type: ignore[arg-type]
 
@@ -154,13 +361,22 @@ def cluster_segment_embeddings(
         local_id = f"SPK_{spk_num}"
         vecs: List[np.ndarray] = c["vecs"]  # type: ignore[assignment]
         weights: List[float] = c["weights"]  # type: ignore[assignment]
-        # Prefer cleaner segments (>= 1.5s) for the final voiceprint when available.
-        clean_pairs = [(v, w) for v, w in zip(vecs, weights) if w >= 1.5]
-        if clean_pairs:
-            c_vecs, c_weights = zip(*clean_pairs)
+        centroid: np.ndarray = c["centroid"]  # type: ignore[assignment]
+        # Prefer cleaner, centroid-consistent segments (>= 1.5s, cos >= 0.55) for final voiceprint
+        # so absorbed noisy segments do not dilute the stored speaker exemplar.
+        clean_consistent = [
+            (v, w) for v, w in zip(vecs, weights) if w >= 1.5 and float(np.dot(v, centroid)) >= 0.55
+        ]
+        if clean_consistent:
+            c_vecs, c_weights = zip(*clean_consistent)
             final_emb = weighted_average_embeddings(c_vecs, c_weights)
         else:
-            final_emb = weighted_average_embeddings(vecs, weights)
+            clean_pairs = [(v, w) for v, w in zip(vecs, weights) if w >= 1.5]
+            if clean_pairs:
+                c_vecs, c_weights = zip(*clean_pairs)
+                final_emb = weighted_average_embeddings(c_vecs, c_weights)
+            else:
+                final_emb = weighted_average_embeddings(vecs, weights)
         if final_emb is None:
             continue
         profiles.append(
@@ -173,27 +389,48 @@ def cluster_segment_embeddings(
         for seg_idx in c["seg_indices"]:  # type: ignore[attr-defined]
             assigned_by_idx[int(seg_idx)] = local_id
 
-    # Inherit speaker for short unembedded segments (<0.8s) from closest adjacent assigned segment.
+    # Inherit speaker for short unembedded segments (<0.8s) from surrounding assigned segments.
+    seed_assigned = dict(assigned_by_idx)
     for idx, seg in enumerate(segments):
-        if idx in assigned_by_idx:
+        if idx in seed_assigned:
             continue
         s0 = float(seg.get("start_sec", 0.0))
         s1 = float(seg.get("end_sec", s0))
-        best_spk: Optional[str] = None
-        best_gap = max_inherit_gap_sec + 1e-6
 
-        if idx > 0 and (idx - 1) in assigned_by_idx:
-            prev_end = float(segments[idx - 1].get("end_sec", 0.0))
-            gap = max(0.0, s0 - prev_end)
-            if gap < best_gap:
-                best_gap = gap
-                best_spk = assigned_by_idx[idx - 1]
-        if idx + 1 < len(segments) and (idx + 1) in assigned_by_idx:
-            next_start = float(segments[idx + 1].get("start_sec", 0.0))
-            gap = max(0.0, next_start - s1)
-            if gap < best_gap:
-                best_gap = gap
-                best_spk = assigned_by_idx[idx + 1]
+        prev_spk: Optional[str] = None
+        prev_gap = float("inf")
+        for j in range(idx - 1, -1, -1):
+            if j in seed_assigned:
+                prev_end = float(segments[j].get("end_sec", 0.0))
+                prev_gap = max(0.0, s0 - prev_end)
+                prev_spk = seed_assigned[j]
+                break
+
+        next_spk: Optional[str] = None
+        next_gap = float("inf")
+        for j in range(idx + 1, len(segments)):
+            if j in seed_assigned:
+                next_start = float(segments[j].get("start_sec", 0.0))
+                next_gap = max(0.0, next_start - s1)
+                next_spk = seed_assigned[j]
+                break
+
+        best_spk: Optional[str] = None
+        if (
+            prev_spk is not None
+            and prev_spk == next_spk
+            and prev_gap <= 2.0 * max_inherit_gap_sec
+            and next_gap <= 2.0 * max_inherit_gap_sec
+        ):
+            best_spk = prev_spk
+        else:
+            best_gap = max_inherit_gap_sec + 1e-6
+            if prev_spk is not None and prev_gap < best_gap:
+                best_gap = prev_gap
+                best_spk = prev_spk
+            if next_spk is not None and next_gap < best_gap:
+                best_spk = next_spk
+
         if best_spk is not None:
             assigned_by_idx[idx] = best_spk
 
@@ -238,12 +475,20 @@ class SpeakerDiarizer:
         models_dir: Path,
         num_threads: int = 2,
         cluster_threshold: float = 0.62,
+        sequence_smoothing: bool = True,
+        stay_prob_max: float = 0.82,
+        stay_gap_tau_sec: float = 2.0,
+        emission_scale: float = 10.0,
     ) -> None:
         import sherpa_onnx  # type: ignore[import-not-found]
 
         self.emb_path = ensure_embedding_model(models_dir)
         self.embedding_model = self.emb_path.stem
         self.cluster_threshold = cluster_threshold
+        self.sequence_smoothing = sequence_smoothing
+        self.stay_prob_max = stay_prob_max
+        self.stay_gap_tau_sec = stay_gap_tau_sec
+        self.emission_scale = emission_scale
 
         emb_cfg = sherpa_onnx.SpeakerEmbeddingExtractorConfig(
             model=str(self.emb_path),
@@ -304,6 +549,10 @@ class SpeakerDiarizer:
             segments,
             seg_embeddings,
             similarity_threshold=self.cluster_threshold,
+            sequence_smoothing=self.sequence_smoothing,
+            stay_prob_max=self.stay_prob_max,
+            stay_gap_tau_sec=self.stay_gap_tau_sec,
+            emission_scale=self.emission_scale,
         )
         return DiarizationResult(
             embedding_model=self.embedding_model,

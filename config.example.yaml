@@ -79,6 +79,7 @@ speakers:
   enabled: true
   auto_match_threshold: 0.72  # Cosine similarity to auto-assign an existing speaker
   show_boost: 0.04            # Slight prior boost for speakers already seen on the same show
+  adjacent_chunk_boost: 0.06  # Stronger prior boost for speakers active in an immediately adjacent chunk (supersedes show_boost)
   min_enroll_speech_sec: 2.0  # Minimum clean speech seconds to enroll a new speaker profile
 
 # Optional initial seed glossary (proper nouns, hosts, institutions for Whisper prompt).

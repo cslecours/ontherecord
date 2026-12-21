@@ -296,6 +296,10 @@ func (p *PostgresStore) SaveChunkSpeakers(
 	if showBoost < 0 {
 		showBoost = 0
 	}
+	adjacentBoost := cfg.AdjacentChunkBoost
+	if adjacentBoost < 0 {
+		adjacentBoost = 0
+	}
 	minEnroll := cfg.MinEnrollSpeechSec
 	if minEnroll <= 0 {
 		minEnroll = 2.0
@@ -330,6 +334,37 @@ func (p *PostgresStore) SaveChunkSpeakers(
 	}
 	if _, err := tx.Exec(ctx, `UPDATE transcript_segments SET speaker_id = NULL, speaker_confidence = 0 WHERE chunk_id = $1`, chunkID); err != nil {
 		return 0, err
+	}
+
+	// Fetch speakers active in immediately adjacent chunks on the same station (±5 min around boundaries).
+	adjacentSpeakers := make(map[string]struct{})
+	if adjacentBoost > 0 && chunk.StationID != "" {
+		adjStart := chunk.StartedAtUTC.UTC().Add(-5 * time.Minute)
+		adjEnd := chunk.EndedAtUTC.UTC().Add(5 * time.Minute)
+		adjRows, err := tx.Query(ctx, `
+			SELECT DISTINCT se.speaker_id
+			FROM audio_chunks ac
+			JOIN speaker_embeddings se ON se.chunk_id = ac.id
+			WHERE ac.station_id = $1
+			  AND ac.id <> $2
+			  AND ac.deleted_at_utc IS NULL
+			  AND ac.ended_at_utc >= $3
+			  AND ac.started_at_utc <= $4
+			  AND se.embedding_model = $5
+		`, chunk.StationID, chunkID, adjStart, adjEnd, model)
+		if err != nil {
+			return 0, fmt.Errorf("lookup adjacent chunk speakers: %w", err)
+		}
+		for adjRows.Next() {
+			var sid string
+			if err := adjRows.Scan(&sid); err == nil && sid != "" {
+				adjacentSpeakers[sid] = struct{}{}
+			}
+		}
+		adjRows.Close()
+		if err := adjRows.Err(); err != nil {
+			return 0, fmt.Errorf("scan adjacent chunk speakers: %w", err)
+		}
 	}
 
 	type resolvedLocal struct {
@@ -387,10 +422,14 @@ func (p *PostgresStore) SaveChunkSpeakers(
 			if _, alreadyUsed := usedSpeakers[sid]; alreadyUsed {
 				continue
 			}
-			score := sim
-			if sameShow && chunk.ShowID != "" {
-				score = math.Min(1.0, score+showBoost)
+			bonus := 0.0
+			if sameShow && chunk.ShowID != "" && showBoost > bonus {
+				bonus = showBoost
 			}
+			if _, isAdj := adjacentSpeakers[sid]; isAdj && adjacentBoost > bonus {
+				bonus = adjacentBoost
+			}
+			score := math.Min(1.0, sim+bonus)
 			if score > bestScore {
 				bestScore = score
 				bestID = sid

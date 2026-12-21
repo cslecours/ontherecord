@@ -26,6 +26,7 @@ func newSpeakerTestServer(t *testing.T) (*Server, *store.MemStore) {
 		Speakers: config.SpeakersConfig{
 			AutoMatchThreshold: 0.72,
 			ShowBoost:          0.04,
+			AdjacentChunkBoost: 0.06,
 			MinEnrollSpeechSec: 2.0,
 		},
 		Stations: []config.Station{
@@ -710,5 +711,102 @@ func TestUnifiedPeopleGraphAndSemanticSpeakerFilter(t *testing.T) {
 	_ = json.NewDecoder(rec.Body).Decode(&restoredDetail)
 	if restoredDetail.Mentions == nil || restoredDetail.Mentions.TotalMentions != 2 {
 		t.Fatalf("expected 2 mentions after resetting to Auto, got %+v", restoredDetail.Mentions)
+	}
+}
+
+func TestSpeakersAdjacentChunkContinuity(t *testing.T) {
+	srv, st := newSpeakerTestServer(t)
+	ctx := context.Background()
+
+	t0 := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	chunks := []store.AudioChunk{
+		{
+			ID: "adj-c1", StationID: "radio-1", ShowID: "", ShowName: "",
+			ObjectKey: "radio-1/2026/12/17/adj-c1.ogg", StartedAtUTC: t0, EndedAtUTC: t0.Add(15 * time.Minute),
+			DurationSec: 900, TranscriptStatus: "pending",
+		},
+		{
+			ID: "adj-c2", StationID: "radio-1", ShowID: "", ShowName: "",
+			ObjectKey: "radio-1/2026/12/17/adj-c2.ogg", StartedAtUTC: t0.Add(15 * time.Minute), EndedAtUTC: t0.Add(30 * time.Minute),
+			DurationSec: 900, TranscriptStatus: "pending",
+		},
+		{
+			ID: "adj-c3", StationID: "radio-1", ShowID: "", ShowName: "",
+			ObjectKey: "radio-1/2026/12/17/adj-c3.ogg", StartedAtUTC: t0.Add(4 * time.Hour), EndedAtUTC: t0.Add(4*time.Hour + 15*time.Minute),
+			DurationSec: 900, TranscriptStatus: "pending",
+		},
+		{
+			ID: "adj-show-1", StationID: "radio-1", ShowID: "morning", ShowName: "Morning Show",
+			ObjectKey: "radio-1/2026/12/17/adj-show-1.ogg", StartedAtUTC: t0.Add(6 * time.Hour), EndedAtUTC: t0.Add(6*time.Hour + 15*time.Minute),
+			DurationSec: 900, TranscriptStatus: "pending",
+		},
+		{
+			ID: "adj-show-2", StationID: "radio-1", ShowID: "morning", ShowName: "Morning Show",
+			ObjectKey: "radio-1/2026/12/17/adj-show-2.ogg", StartedAtUTC: t0.Add(6*time.Hour + 15*time.Minute), EndedAtUTC: t0.Add(6*time.Hour + 30*time.Minute),
+			DurationSec: 900, TranscriptStatus: "pending",
+		},
+	}
+	for _, c := range chunks {
+		if err := st.InsertChunk(ctx, c); err != nil {
+			t.Fatalf("insert %s: %v", c.ID, err)
+		}
+		rec := doJSON(t, srv, "POST", "/api/worker/chunks/"+c.ID+"/transcript", map[string]any{
+			"worker_id": "tx-1",
+			"segments": []map[string]any{
+				{"start_sec": 0.0, "end_sec": 10.0, "text": "Broadcast segment for " + c.ID},
+			},
+		}, "test-tok")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("transcript %s: %d %s", c.ID, rec.Code, rec.Body.String())
+		}
+	}
+
+	submit := func(chunkID string, vec []float32) string {
+		t.Helper()
+		segs, err := st.ListChunkTranscriptSegments(ctx, chunkID)
+		if err != nil || len(segs) != 1 {
+			t.Fatalf("list segments %s: %v len=%d", chunkID, err, len(segs))
+		}
+		rec := doJSON(t, srv, "POST", "/api/worker/chunks/"+chunkID+"/speakers", map[string]any{
+			"worker_id":       "d-1",
+			"embedding_model": "wespeaker_resnet34",
+			"speakers": []map[string]any{
+				{"local_id": "SPK_0", "speech_sec": 10.0, "embedding": vec},
+			},
+			"assignments": []map[string]any{
+				{"segment_id": segs[0].ID, "local_speaker": "SPK_0"},
+			},
+		}, "test-tok")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("submit speakers %s: %d %s", chunkID, rec.Code, rec.Body.String())
+		}
+		updated, _ := st.ListChunkTranscriptSegments(ctx, chunkID)
+		return updated[0].SpeakerID
+	}
+
+	// 1. Enroll speaker A on adj-c1 (no show_id).
+	spk1 := submit("adj-c1", []float32{1, 0, 0, 0})
+	if spk1 == "" {
+		t.Fatalf("expected speaker enrolled on adj-c1")
+	}
+
+	// 2. Immediately adjacent adj-c2 has cosine=0.68 with spk1 (<0.72 base, >=0.72 with +0.06 adjacent boost).
+	spk2 := submit("adj-c2", []float32{0.68, 0.7332, 0, 0})
+	if spk2 != spk1 {
+		t.Fatalf("expected adjacent chunk adj-c2 (cos=0.68) to match %s, got %s", spk1, spk2)
+	}
+
+	// 3. Non-adjacent adj-c3 (4 hours later) with cosine=0.67 to spk1 must NOT auto-match.
+	spk3 := submit("adj-c3", []float32{0.67, 0, 0.7423, 0})
+	if spk3 == "" || spk3 == spk1 {
+		t.Fatalf("expected non-adjacent chunk adj-c3 (cos=0.67) to enroll new speaker, got %s (spk1=%s)", spk3, spk1)
+	}
+
+	// 4. Same show + adjacent chunk must supersede (max=0.06), NOT stack to +0.10:
+	// cosine=0.64 + 0.06 = 0.70 < 0.72 -> should remain distinct.
+	spkShow1 := submit("adj-show-1", []float32{0, 0, 0, 1})
+	spkShow2 := submit("adj-show-2", []float32{0, 0.7684, 0, 0.64})
+	if spkShow2 == "" || spkShow2 == spkShow1 {
+		t.Fatalf("expected adjacent+show boosts not to stack (cos=0.64 < 0.72-0.06), got %s (spkShow1=%s)", spkShow2, spkShow1)
 	}
 }
