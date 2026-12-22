@@ -103,4 +103,32 @@ test.describe('Speakers management and modal workflows', () => {
     await expect(page.locator('[data-speaker-id="spk-2"]')).toHaveCount(0);
     await expect(page.locator('[data-speaker-id="spk-4"]')).toHaveCount(0);
   });
+
+  test('previews and applies batch cleanup in SpeakerConsolidateModal', async ({ page }) => {
+    const state = await installMockApi(page);
+    await page.goto('/speakers');
+
+    await page.getByRole('button', { name: /Auto-consolidate/ }).click();
+    const modal = page.locator('#spk-modal');
+    await expect(modal).toHaveJSProperty('open', true);
+
+    // Default 78% threshold matches Alice Martin + Speaker #2 (88%)
+    await expect(modal).toContainText('Alice Martin');
+    await expect(modal).toContainText('+1 merged');
+    await expect(modal).toContainText('Merge 1 duplicate');
+
+    // Lower threshold to 68% -> also picks up Bob Chen + Speaker #4 (71%)
+    await modal.getByRole('button', { name: '68% Aggressive' }).click();
+    await expect(modal).toContainText('Bob Chen');
+    await expect(modal).toContainText('Merge 2 duplicates');
+
+    await modal.getByRole('button', { name: 'Merge 2 duplicates' }).click();
+    await expect(modal).toHaveJSProperty('open', false);
+    expect(state.consolidateCalls).toHaveLength(1);
+    expect(state.consolidateCalls[0].dry_run).toBe(false);
+    await expect(page.locator('[data-speaker-id="spk-2"]')).toHaveCount(0);
+    await expect(page.locator('[data-speaker-id="spk-4"]')).toHaveCount(0);
+    await expect(page.locator('[data-speaker-id="spk-1"]')).toBeVisible();
+    await expect(page.locator('[data-speaker-id="spk-3"]')).toBeVisible();
+  });
 });

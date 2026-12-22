@@ -615,6 +615,8 @@ export class OtrSpeakers extends OtrElement {
           },
           {
             onOpenDuplicates: () => void this.modals.openDuplicatesModal(),
+            onOpenConsolidate: () =>
+              void this.modals.openConsolidateModal(this.stats?.vector_ready ?? true),
             onBackfill: () => void this.handleBackfill(),
             onQueryInput: (val) => this.handleQueryInput(val),
             onNamedFilterChange: (mode) =>

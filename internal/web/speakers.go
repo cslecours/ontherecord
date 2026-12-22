@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -193,6 +194,39 @@ func (s *Server) handleAPIListSpeakerDuplicates(w http.ResponseWriter, r *http.R
 		"count": len(pairs),
 		"pairs": pairs,
 	})
+}
+
+func (s *Server) handleAPIConsolidateSpeakers(w http.ResponseWriter, r *http.Request) {
+	var req store.ConsolidateSpeakersOptions
+	if r.Body != nil {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+			http.Error(w, "invalid JSON body", http.StatusBadRequest)
+			return
+		}
+	}
+	res, err := s.store.ConsolidateSpeakers(r.Context(), req)
+	if err != nil {
+		http.Error(w, "consolidate speakers failed: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if res.PreviewClusters == nil {
+		res.PreviewClusters = []store.ConsolidateClusterPreview{}
+	}
+	if !res.DryRun && (res.SpeakersMerged > 0 || res.SpeakersPruned > 0) {
+		s.log.Info("consolidated speakers",
+			"min_similarity", res.MinSimilarity,
+			"prune_below_sec", res.PruneBelowSpeechSec,
+			"clusters_merged", res.ClustersMerged,
+			"speakers_merged", res.SpeakersMerged,
+			"speakers_pruned", res.SpeakersPruned,
+			"segments_reassigned", res.SegmentsReassigned,
+			"before", res.TotalSpeakersBefore,
+			"after", res.TotalSpeakersAfter,
+			"duration_ms", res.DurationMs,
+		)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(res)
 }
 
 type bulkDeleteSpeakersRequest struct {

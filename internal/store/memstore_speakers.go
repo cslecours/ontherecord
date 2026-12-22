@@ -169,6 +169,13 @@ func (m *MemStore) FailSpeakerJob(_ context.Context, chunkID, workerID, errMsg s
 	if !ok {
 		return ErrNotFound
 	}
+	if rec.speakerStatus != "processing" {
+		return nil
+	}
+	workerID = strings.TrimSpace(workerID)
+	if workerID != "" && rec.speakerClaimedBy != "" && rec.speakerClaimedBy != workerID {
+		return nil
+	}
 	status := "failed"
 	if retryable && rec.speakerAttempts < 3 {
 		status = "pending"
@@ -235,7 +242,7 @@ func (m *MemStore) SaveChunkSpeakers(
 
 	threshold := cfg.AutoMatchThreshold
 	if threshold <= 0 {
-		threshold = 0.72
+		threshold = 0.66
 	}
 	showBoost := cfg.ShowBoost
 	if showBoost < 0 {
@@ -247,7 +254,7 @@ func (m *MemStore) SaveChunkSpeakers(
 	}
 	minEnroll := cfg.MinEnrollSpeechSec
 	if minEnroll <= 0 {
-		minEnroll = 2.0
+		minEnroll = 8.0
 	}
 	model = strings.TrimSpace(model)
 	if model == "" {
@@ -326,9 +333,6 @@ func (m *MemStore) SaveChunkSpeakers(
 			if emb.model != model || emb.dim != len(normVec) {
 				continue
 			}
-			if _, used := usedSpeakers[emb.speakerID]; used {
-				continue
-			}
 			sim := cosineSimilarity(normVec, emb.embedding)
 			ci, exists := cands[emb.speakerID]
 			if !exists {
@@ -341,16 +345,32 @@ func (m *MemStore) SaveChunkSpeakers(
 				ci.sameShow = true
 			}
 		}
+		for sid, spRec := range m.speakers {
+			if spRec.speaker.EmbeddingModel != model || len(spRec.centroid) != len(normVec) {
+				continue
+			}
+			sim := cosineSimilarity(normVec, spRec.centroid)
+			ci, exists := cands[sid]
+			if !exists {
+				ci = &candInfo{maxSim: sim}
+				cands[sid] = ci
+			} else if sim > ci.maxSim {
+				ci.maxSim = sim
+			}
+		}
 
 		bestID := ""
 		bestScore := 0.0
 		for sid, ci := range cands {
+			_, alreadyUsed := usedSpeakers[sid]
 			bonus := 0.0
-			if ci.sameShow && chunk.ShowID != "" && showBoost > bonus {
-				bonus = showBoost
-			}
-			if _, isAdj := adjacentSpeakers[sid]; isAdj && adjacentBoost > bonus {
-				bonus = adjacentBoost
+			if !alreadyUsed {
+				if ci.sameShow && chunk.ShowID != "" && showBoost > bonus {
+					bonus = showBoost
+				}
+				if _, isAdj := adjacentSpeakers[sid]; isAdj && adjacentBoost > bonus {
+					bonus = adjacentBoost
+				}
 			}
 			score := math.Min(1.0, ci.maxSim+bonus)
 			if score > bestScore {
@@ -889,6 +909,134 @@ func (m *MemStore) ListSpeakerDuplicates(_ context.Context, minSimilarity float6
 		pairs = pairs[:limit]
 	}
 	return pairs, nil
+}
+
+func (m *MemStore) ConsolidateSpeakers(_ context.Context, opts ConsolidateSpeakersOptions) (ConsolidateSpeakersResult, error) {
+	started := time.Now()
+	minSim, mergeDupes, pruneBelow, _ := normalizeConsolidateOptions(opts)
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	nodes := make([]consolidationNode, 0, len(m.speakers))
+	for _, spRec := range m.speakers {
+		sp := spRec.speaker
+		nodes = append(nodes, consolidationNode{
+			id:               sp.ID,
+			seqNum:           sp.SeqNum,
+			displayName:      sp.DisplayName,
+			notes:            sp.Notes,
+			linkedEntityNorm: sp.LinkedEntityNorm,
+			verified:         sp.Verified,
+			model:            sp.EmbeddingModel,
+			dim:              len(spRec.centroid),
+			sampleCount:      sp.SampleCount,
+			totalSpeechSec:   sp.TotalSpeechSec,
+			firstSeenAtUTC:   sp.FirstSeenAtUTC,
+			lastSeenAtUTC:    sp.LastSeenAtUTC,
+			centroid:         spRec.centroid,
+		})
+	}
+
+	plan := planSpeakerConsolidation(nodes, opts)
+	totalBefore := len(nodes)
+	totalAfter := totalBefore - len(plan.merges) - len(plan.pruneIDs)
+	if totalAfter < 0 {
+		totalAfter = 0
+	}
+
+	res := ConsolidateSpeakersResult{
+		DryRun:              opts.DryRun,
+		MinSimilarity:       minSim,
+		MergeDuplicates:     mergeDupes,
+		PruneBelowSpeechSec: pruneBelow,
+		TotalSpeakersBefore: totalBefore,
+		TotalSpeakersAfter:  totalAfter,
+		ClustersMerged:      plan.clustersMerged,
+		SpeakersMerged:      len(plan.merges),
+		SpeakersPruned:      len(plan.pruneIDs),
+		PreviewClusters:     plan.previewClusters,
+	}
+
+	if opts.DryRun || (len(plan.merges) == 0 && len(plan.pruneIDs) == 0) {
+		res.DurationMs = time.Since(started).Milliseconds()
+		return res, nil
+	}
+
+	if len(plan.merges) > 0 {
+		srcToDst := make(map[string]consolidationMerge, len(plan.merges))
+		for _, mg := range plan.merges {
+			srcToDst[mg.sourceID] = mg
+		}
+
+		for i := range m.segments {
+			if mg, ok := srcToDst[m.segments[i].SpeakerID]; ok {
+				m.segments[i].SpeakerID = mg.targetID
+				res.SegmentsReassigned++
+			}
+		}
+		for i := range m.speakerEmbeddings {
+			if mg, ok := srcToDst[m.speakerEmbeddings[i].speakerID]; ok {
+				m.speakerEmbeddings[i].speakerID = mg.targetID
+			}
+		}
+		for i := range m.watchlistRules {
+			ids := m.watchlistRules[i].SpeakerIDs
+			if len(ids) == 0 {
+				continue
+			}
+			changed := false
+			replaced := make([]string, 0, len(ids))
+			for _, id := range ids {
+				if mg, ok := srcToDst[strings.TrimSpace(id)]; ok {
+					replaced = append(replaced, mg.targetID)
+					changed = true
+				} else if strings.TrimSpace(id) != "" {
+					replaced = append(replaced, strings.TrimSpace(id))
+				}
+			}
+			if changed {
+				m.watchlistRules[i].SpeakerIDs = cleanSpeakerIDs(replaced)
+			}
+		}
+		for i := range m.watchlistHits {
+			if mg, ok := srcToDst[m.watchlistHits[i].SpeakerID]; ok {
+				m.watchlistHits[i].SpeakerID = mg.targetID
+				if m.watchlistHits[i].MatchKind == "speaker" && mg.targetLabel != "" {
+					m.watchlistHits[i].MatchedTerm = mg.targetLabel
+				}
+			}
+		}
+		for _, upd := range plan.targetUpdates {
+			dst, ok := m.speakers[upd.id]
+			if !ok {
+				continue
+			}
+			if upd.firstSeenAtUTC.Before(dst.speaker.FirstSeenAtUTC) {
+				dst.speaker.FirstSeenAtUTC = upd.firstSeenAtUTC
+			}
+			if upd.lastSeenAtUTC.After(dst.speaker.LastSeenAtUTC) {
+				dst.speaker.LastSeenAtUTC = upd.lastSeenAtUTC
+			}
+			dst.speaker.Notes = upd.notes
+			dst.speaker.LinkedEntityNorm = upd.linkedEntityNorm
+		}
+		for _, mg := range plan.merges {
+			delete(m.speakers, mg.sourceID)
+		}
+		for _, upd := range plan.targetUpdates {
+			m.recomputeSpeakerCentroidLocked(upd.id)
+		}
+	}
+
+	for _, id := range plan.pruneIDs {
+		if _, ok := m.speakers[id]; ok {
+			m.deleteSpeakerLocked(id)
+		}
+	}
+
+	res.DurationMs = time.Since(started).Milliseconds()
+	return res, nil
 }
 
 func (m *MemStore) ReassignSegmentsSpeaker(_ context.Context, segmentIDs []int64, speakerID string) ([]string, error) {

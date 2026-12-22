@@ -1,5 +1,7 @@
 import { requestJSON } from '../lib/http';
 import type {
+  ConsolidateSpeakersRequest,
+  ConsolidateSpeakersResponse,
   Speaker,
   SpeakerDetail,
   SpeakerDuplicatesResponse,
@@ -125,5 +127,17 @@ export function triggerSpeakerBackfill(stationId = ''): Promise<{ queued: number
     method: 'POST',
     json: stationId ? { station_id: stationId } : {},
     fallbackError: 'Failed to queue speaker backfill',
+  });
+}
+
+export function consolidateSpeakers(
+  payload: ConsolidateSpeakersRequest,
+  signal?: AbortSignal,
+): Promise<ConsolidateSpeakersResponse> {
+  return requestJSON<ConsolidateSpeakersResponse>('/api/speakers/consolidate', {
+    method: 'POST',
+    json: payload,
+    signal,
+    fallbackError: 'Failed to consolidate speakers',
   });
 }

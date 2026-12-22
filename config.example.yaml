@@ -77,10 +77,10 @@ embeddings:
 # Newly transcribed chunks enter the diarizer queue automatically when enabled.
 speakers:
   enabled: true
-  auto_match_threshold: 0.72  # Cosine similarity to auto-assign an existing speaker
+  auto_match_threshold: 0.66  # Cosine similarity to auto-assign an existing speaker
   show_boost: 0.04            # Slight prior boost for speakers already seen on the same show
   adjacent_chunk_boost: 0.06  # Stronger prior boost for speakers active in an immediately adjacent chunk (supersedes show_boost)
-  min_enroll_speech_sec: 2.0  # Minimum clean speech seconds to enroll a new speaker profile
+  min_enroll_speech_sec: 8.0  # Minimum clean speech seconds to enroll a new speaker profile (shorter clips still match known speakers)
 
 # Optional initial seed glossary (proper nouns, hosts, institutions for Whisper prompt).
 glossary:

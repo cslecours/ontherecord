@@ -1,6 +1,9 @@
 import type {
   AudioChunkRow,
   ClipsListResponse,
+  ConsolidateClusterPreview,
+  ConsolidateSpeakersRequest,
+  ConsolidateSpeakersResponse,
   EntitySummary,
   JobsResponse,
   MentionsResponse,
@@ -60,6 +63,7 @@ export interface MockApiState {
   savedWatchlistPayloads: WatchlistRule[][];
   savedAliasesPayloads: SearchAlias[][];
   mergedCalls: Array<{ sourceId: string; targetId: string }>;
+  consolidateCalls: ConsolidateSpeakersRequest[];
   deletedIds: string[];
   renamedCalls: Array<{ id: string; display_name: string }>;
 }
@@ -812,6 +816,7 @@ export function createDefaultMockState(): MockApiState {
     savedWatchlistPayloads: [],
     savedAliasesPayloads: [],
     mergedCalls: [],
+    consolidateCalls: [],
     deletedIds: [],
     renamedCalls: [],
   };
@@ -1140,6 +1145,107 @@ export function createMockApiHandler(
         (p) => p.similarity >= minSim && liveIds.has(p.speaker_a.id) && liveIds.has(p.speaker_b.id),
       );
       return jsonRes({ count: pairs.length, pairs });
+    }
+
+    if (path === '/api/speakers/consolidate' && method === 'POST') {
+      const body = parseBody<ConsolidateSpeakersRequest>(req.body);
+      const minSim = body.min_similarity && body.min_similarity > 0 ? body.min_similarity : 0.78;
+      const mergeDupes = body.merge_duplicates !== false;
+      const pruneBelow = body.prune_below_speech_sec ?? 0;
+      const dryRun = Boolean(body.dry_run);
+      const liveById = new Map(state.speakers.map((s) => [s.id, s]));
+
+      const mergedSources = new Set<string>();
+      const clusterMap = new Map<
+        string,
+        { target: Speaker; sources: Speaker[]; minSim: number; maxSim: number }
+      >();
+
+      if (mergeDupes) {
+        for (const pair of state.duplicates) {
+          if (pair.similarity < minSim) continue;
+          const a = liveById.get(pair.speaker_a.id);
+          const b = liveById.get(pair.speaker_b.id);
+          if (!a || !b) continue;
+          if (a.display_name && b.display_name) continue;
+          const target =
+            a.display_name || (!b.display_name && a.total_speech_sec >= b.total_speech_sec) ? a : b;
+          const source = target.id === a.id ? b : a;
+          if (mergedSources.has(source.id) || mergedSources.has(target.id)) continue;
+          mergedSources.add(source.id);
+          const existing = clusterMap.get(target.id);
+          if (existing) {
+            existing.sources.push(source);
+            existing.minSim = Math.min(existing.minSim, pair.similarity);
+            existing.maxSim = Math.max(existing.maxSim, pair.similarity);
+          } else {
+            clusterMap.set(target.id, {
+              target,
+              sources: [source],
+              minSim: pair.similarity,
+              maxSim: pair.similarity,
+            });
+          }
+        }
+      }
+
+      const prunedIds = new Set<string>();
+      if (pruneBelow > 0) {
+        for (const sp of state.speakers) {
+          if (mergedSources.has(sp.id) || clusterMap.has(sp.id)) continue;
+          if (sp.display_name || sp.verified) continue;
+          if (sp.sample_count <= 1 && sp.total_speech_sec < pruneBelow) {
+            prunedIds.add(sp.id);
+          }
+        }
+      }
+
+      const previewClusters: ConsolidateClusterPreview[] = [...clusterMap.values()].map((c) => ({
+        target: c.target,
+        merged_count: c.sources.length,
+        merged_speech_sec: c.sources.reduce((acc, s) => acc + s.total_speech_sec, 0),
+        min_similarity: c.minSim,
+        max_similarity: c.maxSim,
+        sample_merged_labels: c.sources.slice(0, 5).map((s) => s.label),
+      }));
+
+      const totalBefore = state.speakers.length;
+      const totalAfter = Math.max(0, totalBefore - mergedSources.size - prunedIds.size);
+
+      if (!dryRun) {
+        state.consolidateCalls.push(body);
+        for (const [targetId, cluster] of clusterMap) {
+          const target = liveById.get(targetId);
+          if (target) {
+            target.total_speech_sec += cluster.sources.reduce(
+              (acc, s) => acc + s.total_speech_sec,
+              0,
+            );
+            target.sample_count += cluster.sources.reduce((acc, s) => acc + s.sample_count, 0);
+          }
+        }
+        const removed = new Set([...mergedSources, ...prunedIds]);
+        state.speakers = state.speakers.filter((s) => !removed.has(s.id));
+        state.duplicates = state.duplicates.filter(
+          (p) => !removed.has(p.speaker_a.id) && !removed.has(p.speaker_b.id),
+        );
+      }
+
+      const res: ConsolidateSpeakersResponse = {
+        dry_run: dryRun,
+        min_similarity: minSim,
+        merge_duplicates: mergeDupes,
+        prune_below_speech_sec: pruneBelow || undefined,
+        total_speakers_before: totalBefore,
+        total_speakers_after: totalAfter,
+        clusters_merged: clusterMap.size,
+        speakers_merged: mergedSources.size,
+        speakers_pruned: prunedIds.size,
+        segments_reassigned: dryRun ? undefined : mergedSources.size,
+        duration_ms: 4,
+        preview_clusters: previewClusters,
+      };
+      return jsonRes(res);
     }
 
     if (path === '/api/speakers/bulk-delete' && method === 'POST') {

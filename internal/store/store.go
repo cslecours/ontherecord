@@ -502,6 +502,41 @@ type SpeakerDuplicatePair struct {
 	Similarity float64 `json:"similarity"`
 }
 
+// ConsolidateSpeakersOptions configures dry-run preview or execution of batch speaker deduplication & pruning.
+type ConsolidateSpeakersOptions struct {
+	MinSimilarity       float64 `json:"min_similarity"`
+	MergeDuplicates     *bool   `json:"merge_duplicates,omitempty"`
+	PruneBelowSpeechSec float64 `json:"prune_below_speech_sec,omitempty"`
+	DryRun              bool    `json:"dry_run"`
+	MaxPreviewClusters  int     `json:"max_preview_clusters,omitempty"`
+}
+
+// ConsolidateClusterPreview summarizes one target speaker absorbing one or more unnamed duplicate profiles.
+type ConsolidateClusterPreview struct {
+	Target             Speaker  `json:"target"`
+	MergedCount        int      `json:"merged_count"`
+	MergedSpeechSec    float64  `json:"merged_speech_sec"`
+	MinSimilarity      float64  `json:"min_similarity"`
+	MaxSimilarity      float64  `json:"max_similarity"`
+	SampleMergedLabels []string `json:"sample_merged_labels,omitempty"`
+}
+
+// ConsolidateSpeakersResult reports the impact of a dry-run preview or completed speaker consolidation.
+type ConsolidateSpeakersResult struct {
+	DryRun              bool                        `json:"dry_run"`
+	MinSimilarity       float64                     `json:"min_similarity"`
+	MergeDuplicates     bool                        `json:"merge_duplicates"`
+	PruneBelowSpeechSec float64                     `json:"prune_below_speech_sec,omitempty"`
+	TotalSpeakersBefore int                         `json:"total_speakers_before"`
+	TotalSpeakersAfter  int                         `json:"total_speakers_after"`
+	ClustersMerged      int                         `json:"clusters_merged"`
+	SpeakersMerged      int                         `json:"speakers_merged"`
+	SpeakersPruned      int                         `json:"speakers_pruned"`
+	SegmentsReassigned  int64                       `json:"segments_reassigned,omitempty"`
+	DurationMs          int64                       `json:"duration_ms"`
+	PreviewClusters     []ConsolidateClusterPreview `json:"preview_clusters"`
+}
+
 // SpeakerDetail enriches a Speaker with similar merge candidates, recent sample segments,
 // show airtime breakdown, and linked on-air mentions.
 type SpeakerDetail struct {
@@ -666,6 +701,7 @@ type Store interface {
 	FailSpeakerJob(ctx context.Context, chunkID, workerID, errMsg string, retryable bool) error
 	ListSpeakers(ctx context.Context, filter SpeakerFilter) ([]Speaker, int, error)
 	ListSpeakerDuplicates(ctx context.Context, minSimilarity float64, limit int) ([]SpeakerDuplicatePair, error)
+	ConsolidateSpeakers(ctx context.Context, opts ConsolidateSpeakersOptions) (ConsolidateSpeakersResult, error)
 	GetSpeaker(ctx context.Context, id string) (SpeakerDetail, error)
 	UpdateSpeaker(ctx context.Context, id, displayName, notes string, verified *bool, linkedEntityNorm *string) (Speaker, error)
 	MergeSpeakers(ctx context.Context, sourceID, targetID string) (Speaker, error)

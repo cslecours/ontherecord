@@ -15,28 +15,61 @@ import (
 	"github.com/cslecours/ontherecord/internal/config"
 )
 
-func (p *PostgresStore) ensureSpeakerHNSWIndex(ctx context.Context, dim int) {
+func (p *PostgresStore) ensureSpeakerHNSWIndex(dim int) {
 	if !p.vectorReady || dim <= 0 || dim > 2000 {
 		return
 	}
 	if _, loaded := p.speakerHnswDims.LoadOrStore(dim, true); loaded {
 		return
 	}
-	ddl1 := fmt.Sprintf(
-		`CREATE INDEX IF NOT EXISTS idx_speaker_embeddings_hnsw_%d ON speaker_embeddings USING hnsw ((embedding::vector(%d)) vector_cosine_ops) WHERE embedding_dim = %d AND embedding IS NOT NULL`,
-		dim, dim, dim,
-	)
-	ddl2 := fmt.Sprintf(
-		`CREATE INDEX IF NOT EXISTS idx_speakers_centroid_hnsw_%d ON speakers USING hnsw ((centroid::vector(%d)) vector_cosine_ops) WHERE embedding_dim = %d AND centroid IS NOT NULL`,
-		dim, dim, dim,
-	)
-	if _, err := p.pool.Exec(ctx, ddl1); err != nil {
-		p.speakerHnswDims.Delete(dim)
-		return
-	}
-	if _, err := p.pool.Exec(ctx, ddl2); err != nil {
-		p.speakerHnswDims.Delete(dim)
-	}
+	go func() {
+		idxCtx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+
+		indexes := []struct {
+			name string
+			ddl  string
+		}{
+			{
+				name: fmt.Sprintf("idx_speaker_embeddings_hnsw_%d", dim),
+				ddl: fmt.Sprintf(
+					`CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_speaker_embeddings_hnsw_%[1]d ON speaker_embeddings USING hnsw ((embedding::vector(%[1]d)) vector_cosine_ops) WHERE embedding_dim = %[1]d AND embedding IS NOT NULL`,
+					dim,
+				),
+			},
+			{
+				name: fmt.Sprintf("idx_speakers_centroid_hnsw_%d", dim),
+				ddl: fmt.Sprintf(
+					`CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_speakers_centroid_hnsw_%[1]d ON speakers USING hnsw ((centroid::vector(%[1]d)) vector_cosine_ops) WHERE embedding_dim = %[1]d AND centroid IS NOT NULL`,
+					dim,
+				),
+			},
+		}
+
+		for _, idx := range indexes {
+			var valid bool
+			if err := p.pool.QueryRow(idxCtx, `
+				SELECT EXISTS (
+					SELECT 1
+					FROM pg_class c
+					JOIN pg_index i ON i.indexrelid = c.oid
+					WHERE c.relname = $1
+					  AND pg_table_is_visible(c.oid)
+					  AND i.indisvalid
+				)
+			`, idx.name).Scan(&valid); err != nil {
+				p.speakerHnswDims.Delete(dim)
+				return
+			}
+			if valid {
+				continue
+			}
+			if _, err := p.pool.Exec(idxCtx, idx.ddl); err != nil {
+				p.speakerHnswDims.Delete(dim)
+				return
+			}
+		}
+	}()
 }
 
 func (p *PostgresStore) MarkChunkSpeakerPending(ctx context.Context, chunkID string) error {
@@ -199,26 +232,30 @@ func (p *PostgresStore) ClaimNextSpeakerJob(ctx context.Context, workerID string
 }
 
 func (p *PostgresStore) FailSpeakerJob(ctx context.Context, chunkID, workerID, errMsg string, retryable bool) error {
-	status := "failed"
-	if retryable {
-		var attempts int
-		_ = p.pool.QueryRow(ctx, `SELECT speaker_attempts FROM audio_chunks WHERE id = $1`, chunkID).Scan(&attempts)
-		if attempts < 3 {
-			status = "pending"
-		}
-	}
+	workerID = strings.TrimSpace(workerID)
 	_, err := p.pool.Exec(ctx, `
 		UPDATE audio_chunks
-		SET speaker_status = $1,
-		    speaker_claimed_by = CASE WHEN $1 = 'pending' THEN '' ELSE $2 END,
+		SET speaker_status = CASE WHEN $1 AND speaker_attempts < 3 THEN 'pending' ELSE 'failed' END,
+		    speaker_claimed_by = CASE WHEN $1 AND speaker_attempts < 3 THEN '' ELSE $2 END,
 		    speaker_lease_expires_at_utc = NULL,
 		    speaker_error = $3
 		WHERE id = $4
-	`, status, workerID, strings.TrimSpace(errMsg), chunkID)
+		  AND speaker_status = 'processing'
+		  AND ($2 = '' OR speaker_claimed_by = '' OR speaker_claimed_by = $2)
+	`, retryable, workerID, strings.TrimSpace(errMsg), chunkID)
 	return err
 }
 
 func (p *PostgresStore) recomputeSpeakerCentroidTx(ctx context.Context, tx pgx.Tx, speakerID string) error {
+	return p.recomputeSpeakerCentroidWithSeenTx(ctx, tx, speakerID, nil, nil)
+}
+
+func (p *PostgresStore) recomputeSpeakerCentroidWithSeenTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	speakerID string,
+	seenStart, seenEnd *time.Time,
+) error {
 	rows, err := tx.Query(ctx, `
 		SELECT embedding::text, speech_sec
 		FROM speaker_embeddings
@@ -256,20 +293,36 @@ func (p *PostgresStore) recomputeSpeakerCentroidTx(ctx context.Context, tx pgx.T
 			UPDATE speakers
 			SET centroid = $1::vector,
 			    embedding_dim = $2,
-			    sample_count = COALESCE((SELECT COUNT(*) FROM speaker_embeddings WHERE speaker_id = $3), 0),
-			    total_speech_sec = COALESCE((SELECT SUM(speech_sec) FROM speaker_embeddings WHERE speaker_id = $3), 0),
+			    sample_count = agg.cnt,
+			    total_speech_sec = agg.speech,
+			    first_seen_at_utc = COALESCE(LEAST(first_seen_at_utc, $4::timestamptz), first_seen_at_utc),
+			    last_seen_at_utc = COALESCE(GREATEST(last_seen_at_utc, $5::timestamptz), last_seen_at_utc),
 			    updated_at_utc = NOW()
+			FROM (
+				SELECT COUNT(*)::INTEGER AS cnt,
+				       COALESCE(SUM(speech_sec), 0) AS speech
+				FROM speaker_embeddings
+				WHERE speaker_id = $3
+			) agg
 			WHERE id = $3
-		`, formatVector(centroid), len(centroid), speakerID)
+		`, formatVector(centroid), len(centroid), speakerID, seenStart, seenEnd)
 		return err
 	}
 	_, err = tx.Exec(ctx, `
 		UPDATE speakers
-		SET sample_count = COALESCE((SELECT COUNT(*) FROM speaker_embeddings WHERE speaker_id = $1), 0),
-		    total_speech_sec = COALESCE((SELECT SUM(speech_sec) FROM speaker_embeddings WHERE speaker_id = $1), 0),
+		SET sample_count = agg.cnt,
+		    total_speech_sec = agg.speech,
+		    first_seen_at_utc = COALESCE(LEAST(first_seen_at_utc, $2::timestamptz), first_seen_at_utc),
+		    last_seen_at_utc = COALESCE(GREATEST(last_seen_at_utc, $3::timestamptz), last_seen_at_utc),
 		    updated_at_utc = NOW()
+		FROM (
+			SELECT COUNT(*)::INTEGER AS cnt,
+			       COALESCE(SUM(speech_sec), 0) AS speech
+			FROM speaker_embeddings
+			WHERE speaker_id = $1
+		) agg
 		WHERE id = $1
-	`, speakerID)
+	`, speakerID, seenStart, seenEnd)
 	return err
 }
 
@@ -290,7 +343,7 @@ func (p *PostgresStore) SaveChunkSpeakers(
 
 	threshold := cfg.AutoMatchThreshold
 	if threshold <= 0 {
-		threshold = 0.72
+		threshold = 0.66
 	}
 	showBoost := cfg.ShowBoost
 	if showBoost < 0 {
@@ -302,7 +355,7 @@ func (p *PostgresStore) SaveChunkSpeakers(
 	}
 	minEnroll := cfg.MinEnrollSpeechSec
 	if minEnroll <= 0 {
-		minEnroll = 2.0
+		minEnroll = 8.0
 	}
 	model = strings.TrimSpace(model)
 	if model == "" {
@@ -367,6 +420,12 @@ func (p *PostgresStore) SaveChunkSpeakers(
 		}
 	}
 
+	adjIDs := make([]string, 0, len(adjacentSpeakers))
+	for sid := range adjacentSpeakers {
+		adjIDs = append(adjIDs, sid)
+	}
+	sort.Strings(adjIDs)
+
 	type resolvedLocal struct {
 		speakerID  string
 		confidence float64
@@ -374,6 +433,7 @@ func (p *PostgresStore) SaveChunkSpeakers(
 	resolved := make(map[string]resolvedLocal, len(speakers))
 	usedSpeakers := make(map[string]struct{})
 	touchedSpeakers := make(map[string]struct{})
+	matchedSeen := make(map[string]bool)
 	for _, sid := range affectedSpeakers {
 		touchedSpeakers[sid] = struct{}{}
 	}
@@ -393,21 +453,81 @@ func (p *PostgresStore) SaveChunkSpeakers(
 		}
 		vecStr := formatVector(normVec)
 
-		// Query top-10 nearest exemplars across speaker_embeddings with same model & dim.
-		candRows, err := tx.Query(ctx, `
-			SELECT se.speaker_id,
-			       MAX(1.0 - (se.embedding <=> $1::vector)) AS max_sim,
-			       BOOL_OR(se.show_id <> '' AND se.show_id = $4) AS same_show
-			FROM speaker_embeddings se
-			WHERE se.embedding_model = $2
-			  AND se.embedding_dim = $3
-			  AND se.embedding IS NOT NULL
-			GROUP BY se.speaker_id
-			ORDER BY max_sim DESC
-			LIMIT 10
-		`, vecStr, model, len(normVec), chunk.ShowID)
-		if err != nil {
-			return 0, fmt.Errorf("match speaker embeddings: %w", err)
+		// Query top nearest exemplars, speaker centroids, and adjacent-chunk speakers using
+		// HNSW-eligible vector(dim) expressions when dim <= 2000 so matching scales cleanly
+		// past tens of thousands of speakers.
+		var (
+			candRows pgx.Rows
+			candErr  error
+		)
+		vecDim := len(normVec)
+		if vecDim > 0 && vecDim <= 2000 {
+			candSQL := fmt.Sprintf(`
+				WITH top_exemplars AS (
+					SELECT speaker_id,
+					       (1.0 - ((embedding::vector(%[1]d)) <=> $1::vector(%[1]d))) AS sim
+					FROM speaker_embeddings
+					WHERE embedding_dim = %[1]d
+					  AND embedding IS NOT NULL
+					  AND embedding_model = $2
+					ORDER BY (embedding::vector(%[1]d)) <=> $1::vector(%[1]d) ASC
+					LIMIT 64
+				),
+				top_centroids AS (
+					SELECT id AS speaker_id,
+					       (1.0 - ((centroid::vector(%[1]d)) <=> $1::vector(%[1]d))) AS sim
+					FROM speakers
+					WHERE embedding_dim = %[1]d
+					  AND centroid IS NOT NULL
+					  AND embedding_model = $2
+					ORDER BY (centroid::vector(%[1]d)) <=> $1::vector(%[1]d) ASC
+					LIMIT 16
+				),
+				adj_exemplars AS (
+					SELECT speaker_id,
+					       MAX(1.0 - ((embedding::vector(%[1]d)) <=> $1::vector(%[1]d))) AS sim
+					FROM speaker_embeddings
+					WHERE speaker_id = ANY($4::text[])
+					  AND embedding_dim = %[1]d
+					  AND embedding IS NOT NULL
+					  AND embedding_model = $2
+					GROUP BY speaker_id
+				),
+				combined AS (
+					SELECT speaker_id, sim FROM top_exemplars
+					UNION ALL
+					SELECT speaker_id, sim FROM top_centroids
+					UNION ALL
+					SELECT speaker_id, sim FROM adj_exemplars
+				)
+				SELECT c.speaker_id,
+				       MAX(c.sim) AS max_sim,
+				       CASE WHEN $3 <> '' THEN EXISTS (
+				           SELECT 1 FROM speaker_embeddings s2
+				           WHERE s2.speaker_id = c.speaker_id AND s2.show_id = $3
+				       ) ELSE FALSE END AS same_show
+				FROM combined c
+				GROUP BY c.speaker_id
+				ORDER BY max_sim DESC
+				LIMIT 12
+			`, vecDim)
+			candRows, candErr = tx.Query(ctx, candSQL, vecStr, model, chunk.ShowID, adjIDs)
+		} else {
+			candRows, candErr = tx.Query(ctx, `
+				SELECT se.speaker_id,
+				       MAX(1.0 - (se.embedding <=> $1::vector)) AS max_sim,
+				       BOOL_OR(se.show_id <> '' AND se.show_id = $4) AS same_show
+				FROM speaker_embeddings se
+				WHERE se.embedding_model = $2
+				  AND se.embedding_dim = $3
+				  AND se.embedding IS NOT NULL
+				GROUP BY se.speaker_id
+				ORDER BY max_sim DESC
+				LIMIT 12
+			`, vecStr, model, vecDim, chunk.ShowID)
+		}
+		if candErr != nil {
+			return 0, fmt.Errorf("match speaker embeddings: %w", candErr)
 		}
 		bestID := ""
 		bestScore := 0.0
@@ -419,16 +539,19 @@ func (p *PostgresStore) SaveChunkSpeakers(
 				candRows.Close()
 				return 0, err
 			}
-			if _, alreadyUsed := usedSpeakers[sid]; alreadyUsed {
-				continue
-			}
+			_, alreadyUsed := usedSpeakers[sid]
 			bonus := 0.0
-			if sameShow && chunk.ShowID != "" && showBoost > bonus {
-				bonus = showBoost
+			if !alreadyUsed {
+				if sameShow && chunk.ShowID != "" && showBoost > bonus {
+					bonus = showBoost
+				}
+				if _, isAdj := adjacentSpeakers[sid]; isAdj && adjacentBoost > bonus {
+					bonus = adjacentBoost
+				}
 			}
-			if _, isAdj := adjacentSpeakers[sid]; isAdj && adjacentBoost > bonus {
-				bonus = adjacentBoost
-			}
+			// Already-used speakers in the same chunk receive no contextual boost so borderline
+			// different voices don't collide, while genuine intra-chunk over-splits whose raw
+			// similarity clears threshold still coalesce instead of minting duplicate profiles.
 			score := math.Min(1.0, sim+bonus)
 			if score > bestScore {
 				bestScore = score
@@ -442,15 +565,8 @@ func (p *PostgresStore) SaveChunkSpeakers(
 		if bestID != "" && bestScore >= threshold {
 			matchedID = bestID
 			confidence = math.Round(bestScore*1000) / 1000
-			if _, err := tx.Exec(ctx, `
-				UPDATE speakers
-				SET first_seen_at_utc = LEAST(first_seen_at_utc, $1),
-				    last_seen_at_utc = GREATEST(last_seen_at_utc, $2),
-				    updated_at_utc = NOW()
-				WHERE id = $3
-			`, chunk.StartedAtUTC.UTC(), chunk.EndedAtUTC.UTC(), matchedID); err != nil {
-				return 0, err
-			}
+			matchedSeen[matchedID] = true
+			touchedSpeakers[matchedID] = struct{}{}
 		} else if ls.SpeechSec >= minEnroll {
 			matchedID = newSpeakerID()
 			confidence = 1.0
@@ -476,32 +592,65 @@ func (p *PostgresStore) SaveChunkSpeakers(
 		}
 
 		usedSpeakers[matchedID] = struct{}{}
-		touchedSpeakers[matchedID] = struct{}{}
 		resolved[localID] = resolvedLocal{speakerID: matchedID, confidence: confidence}
 	}
 
-	for sid := range touchedSpeakers {
-		if err := p.recomputeSpeakerCentroidTx(ctx, tx, sid); err != nil {
-			return 0, fmt.Errorf("recompute centroid for %s: %w", sid, err)
-		}
-	}
-
-	assignedCount := 0
+	// Batch-update all segment speaker links in a single round-trip before acquiring
+	// row locks on shared speaker profiles.
+	segOrder := make([]int64, 0, len(assignments))
+	segResolved := make(map[int64]resolvedLocal, len(assignments))
 	for _, a := range assignments {
 		res, ok := resolved[strings.TrimSpace(a.LocalSpeaker)]
 		if !ok || res.speakerID == "" || a.SegmentID <= 0 {
 			continue
 		}
+		if _, seen := segResolved[a.SegmentID]; !seen {
+			segOrder = append(segOrder, a.SegmentID)
+		}
+		segResolved[a.SegmentID] = res
+	}
+	assignedCount := 0
+	if len(segOrder) > 0 {
+		segIDs := make([]int64, len(segOrder))
+		spkIDs := make([]string, len(segOrder))
+		confs := make([]float64, len(segOrder))
+		for i, segID := range segOrder {
+			res := segResolved[segID]
+			segIDs[i] = segID
+			spkIDs[i] = res.speakerID
+			confs[i] = res.confidence
+		}
 		tag, err := tx.Exec(ctx, `
-			UPDATE transcript_segments
-			SET speaker_id = $1, speaker_confidence = $2
-			WHERE id = $3 AND chunk_id = $4
-		`, res.speakerID, res.confidence, a.SegmentID, chunkID)
+			UPDATE transcript_segments ts
+			SET speaker_id = v.speaker_id,
+			    speaker_confidence = v.confidence
+			FROM unnest($1::bigint[], $2::text[], $3::double precision[]) AS v(seg_id, speaker_id, confidence)
+			WHERE ts.id = v.seg_id
+			  AND ts.chunk_id = $4
+		`, segIDs, spkIDs, confs, chunkID)
 		if err != nil {
 			return 0, err
 		}
-		if tag.RowsAffected() > 0 {
-			assignedCount++
+		assignedCount = int(tag.RowsAffected())
+	}
+
+	// Update touched speaker centroids and seen timestamps in deterministic sorted ID order
+	// to prevent lock-order deadlocks when parallel diarizers share frequent hosts.
+	touchedIDs := make([]string, 0, len(touchedSpeakers))
+	for sid := range touchedSpeakers {
+		touchedIDs = append(touchedIDs, sid)
+	}
+	sort.Strings(touchedIDs)
+	chunkStart := chunk.StartedAtUTC.UTC()
+	chunkEnd := chunk.EndedAtUTC.UTC()
+	for _, sid := range touchedIDs {
+		var seenStart, seenEnd *time.Time
+		if matchedSeen[sid] {
+			seenStart = &chunkStart
+			seenEnd = &chunkEnd
+		}
+		if err := p.recomputeSpeakerCentroidWithSeenTx(ctx, tx, sid, seenStart, seenEnd); err != nil {
+			return 0, fmt.Errorf("recompute centroid for %s: %w", sid, err)
 		}
 	}
 
@@ -520,7 +669,7 @@ func (p *PostgresStore) SaveChunkSpeakers(
 		return 0, err
 	}
 	if dim > 0 {
-		p.ensureSpeakerHNSWIndex(ctx, dim)
+		p.ensureSpeakerHNSWIndex(dim)
 	}
 	return assignedCount, nil
 }
@@ -574,35 +723,45 @@ func (p *PostgresStore) ListSpeakers(ctx context.Context, f SpeakerFilter) ([]Sp
 	}
 
 	orderSQL := "sp.last_seen_at_utc DESC, sp.seq_num DESC"
+	pageOrderSQL := "p.last_seen_at_utc DESC, p.seq_num DESC"
 	switch strings.ToLower(strings.TrimSpace(f.Sort)) {
 	case "speech":
 		orderSQL = "sp.total_speech_sec DESC, sp.last_seen_at_utc DESC"
+		pageOrderSQL = "p.total_speech_sec DESC, p.last_seen_at_utc DESC"
 	case "name":
 		orderSQL = "CASE WHEN sp.display_name = '' THEN 1 ELSE 0 END ASC, lower(sp.display_name) ASC, sp.seq_num ASC"
+		pageOrderSQL = "CASE WHEN p.display_name = '' THEN 1 ELSE 0 END ASC, lower(p.display_name) ASC, p.seq_num ASC"
 	}
 
 	query := fmt.Sprintf(`
-		SELECT sp.id, sp.seq_num, sp.display_name, sp.notes, sp.linked_entity_norm, sp.verified,
-		       sp.embedding_model, sp.embedding_dim, sp.sample_count, sp.total_speech_sec,
-		       sp.first_seen_at_utc, sp.last_seen_at_utc,
-		       COUNT(*) OVER()::INTEGER AS total_count,
-		       COALESCE((SELECT COUNT(DISTINCT se.chunk_id) FROM speaker_embeddings se WHERE se.speaker_id = sp.id), 0)::INTEGER AS chunk_count,
-		       COALESCE((SELECT ARRAY_AGG(DISTINCT se.station_id) FROM speaker_embeddings se WHERE se.speaker_id = sp.id), ARRAY[]::text[]) AS stations,
+		WITH page AS (
+			SELECT sp.id, sp.seq_num, sp.display_name, sp.notes, sp.linked_entity_norm, sp.verified,
+			       sp.embedding_model, sp.embedding_dim, sp.sample_count, sp.total_speech_sec,
+			       sp.first_seen_at_utc, sp.last_seen_at_utc,
+			       COUNT(*) OVER()::INTEGER AS total_count
+			FROM speakers sp
+			%s
+			ORDER BY %s
+			LIMIT $%d OFFSET $%d
+		)
+		SELECT p.id, p.seq_num, p.display_name, p.notes, p.linked_entity_norm, p.verified,
+		       p.embedding_model, p.embedding_dim, p.sample_count, p.total_speech_sec,
+		       p.first_seen_at_utc, p.last_seen_at_utc, p.total_count,
+		       COALESCE((SELECT COUNT(DISTINCT se.chunk_id) FROM speaker_embeddings se WHERE se.speaker_id = p.id), 0)::INTEGER AS chunk_count,
+		       COALESCE((SELECT ARRAY_AGG(DISTINCT se.station_id) FROM speaker_embeddings se WHERE se.speaker_id = p.id), ARRAY[]::text[]) AS stations,
 		       COALESCE((
 		           SELECT ARRAY_AGG(show_name) FROM (
 		               SELECT ts.show_name
 		               FROM transcript_segments ts
-		               WHERE ts.speaker_id = sp.id AND ts.show_name <> ''
+		               WHERE ts.speaker_id = p.id AND ts.show_name <> ''
 		               GROUP BY ts.show_name
 		               ORDER BY COUNT(*) DESC
 		               LIMIT 3
 		           ) sub
 		       ), ARRAY[]::text[]) AS top_shows
-		FROM speakers sp
-		%s
+		FROM page p
 		ORDER BY %s
-		LIMIT $%d OFFSET $%d
-	`, whereSQL, orderSQL, argN, argN+1)
+	`, whereSQL, orderSQL, argN, argN+1, pageOrderSQL)
 
 	args = append(args, limit, offset)
 	rows, err := p.pool.Query(ctx, query, args...)
@@ -675,36 +834,59 @@ func (p *PostgresStore) GetSpeaker(ctx context.Context, id string) (SpeakerDetai
 	}
 
 	if p.vectorReady && sp.EmbeddingDim > 0 {
-		simRows, err := p.pool.Query(ctx, `
-			SELECT other.id, other.seq_num, other.display_name, other.notes, other.verified,
-			       other.embedding_model, other.embedding_dim, other.sample_count, other.total_speech_sec,
-			       other.first_seen_at_utc, other.last_seen_at_utc,
-			       (1.0 - (other.centroid <=> target.centroid)) AS similarity
-			FROM speakers target
-			JOIN speakers other ON other.id <> target.id
-			WHERE target.id = $1
-			  AND target.centroid IS NOT NULL
-			  AND other.centroid IS NOT NULL
-			  AND other.embedding_model = target.embedding_model
-			  AND other.embedding_dim = target.embedding_dim
-			ORDER BY other.centroid <=> target.centroid ASC
-			LIMIT 8
-		`, id)
-		if err == nil {
-			defer simRows.Close()
-			for simRows.Next() {
-				var cand Speaker
-				var sim float64
-				if err := simRows.Scan(
-					&cand.ID, &cand.SeqNum, &cand.DisplayName, &cand.Notes, &cand.Verified,
-					&cand.EmbeddingModel, &cand.EmbeddingDim, &cand.SampleCount, &cand.TotalSpeechSec,
-					&cand.FirstSeenAtUTC, &cand.LastSeenAtUTC, &sim,
-				); err == nil && sim >= 0.40 {
-					cand.Label = FormatSpeakerLabel(cand.DisplayName, cand.SeqNum)
-					detail.Similar = append(detail.Similar, SimilarSpeaker{
-						Speaker:    cand,
-						Similarity: math.Round(sim*1000) / 1000,
-					})
+		var centroidText string
+		_ = p.pool.QueryRow(ctx, `SELECT COALESCE(centroid::text, '') FROM speakers WHERE id = $1`, id).Scan(&centroidText)
+		if centroidText != "" {
+			var (
+				simRows pgx.Rows
+				simErr  error
+			)
+			if sp.EmbeddingDim <= 2000 {
+				simSQL := fmt.Sprintf(`
+					SELECT other.id, other.seq_num, other.display_name, other.notes, other.verified,
+					       other.embedding_model, other.embedding_dim, other.sample_count, other.total_speech_sec,
+					       other.first_seen_at_utc, other.last_seen_at_utc,
+					       (1.0 - ((other.centroid::vector(%d)) <=> $2::vector(%d))) AS similarity
+					FROM speakers other
+					WHERE other.id <> $1
+					  AND other.centroid IS NOT NULL
+					  AND other.embedding_dim = %d
+					  AND other.embedding_model = $3
+					ORDER BY (other.centroid::vector(%d)) <=> $2::vector(%d) ASC
+					LIMIT 8
+				`, sp.EmbeddingDim, sp.EmbeddingDim, sp.EmbeddingDim, sp.EmbeddingDim, sp.EmbeddingDim)
+				simRows, simErr = p.pool.Query(ctx, simSQL, id, centroidText, sp.EmbeddingModel)
+			} else {
+				simRows, simErr = p.pool.Query(ctx, `
+					SELECT other.id, other.seq_num, other.display_name, other.notes, other.verified,
+					       other.embedding_model, other.embedding_dim, other.sample_count, other.total_speech_sec,
+					       other.first_seen_at_utc, other.last_seen_at_utc,
+					       (1.0 - (other.centroid <=> $2::vector)) AS similarity
+					FROM speakers other
+					WHERE other.id <> $1
+					  AND other.centroid IS NOT NULL
+					  AND other.embedding_model = $3
+					  AND other.embedding_dim = $4
+					ORDER BY other.centroid <=> $2::vector ASC
+					LIMIT 8
+				`, id, centroidText, sp.EmbeddingModel, sp.EmbeddingDim)
+			}
+			if simErr == nil {
+				defer simRows.Close()
+				for simRows.Next() {
+					var cand Speaker
+					var sim float64
+					if err := simRows.Scan(
+						&cand.ID, &cand.SeqNum, &cand.DisplayName, &cand.Notes, &cand.Verified,
+						&cand.EmbeddingModel, &cand.EmbeddingDim, &cand.SampleCount, &cand.TotalSpeechSec,
+						&cand.FirstSeenAtUTC, &cand.LastSeenAtUTC, &sim,
+					); err == nil && sim >= 0.40 {
+						cand.Label = FormatSpeakerLabel(cand.DisplayName, cand.SeqNum)
+						detail.Similar = append(detail.Similar, SimilarSpeaker{
+							Speaker:    cand,
+							Similarity: math.Round(sim*1000) / 1000,
+						})
+					}
 				}
 			}
 		}
@@ -1127,26 +1309,18 @@ func (p *PostgresStore) ListSpeakerDuplicates(ctx context.Context, minSimilarity
 	}
 	minSimilarity, limit = normalizeDuplicateParams(minSimilarity, limit)
 
-	// Fetch speaker centroids in a single simple scan and compute pairwise cosine
-	// similarity in Go instead of a large SQL self-join (avoids Postgres parallel
-	// hash join /dev/shm exhaustion in default 64MB Docker containers).
+	// Scan all speaker centroids in a single pass and use parallel 128-bit SimHash
+	// pre-filtering + bounded min-heaps in Go so duplicate discovery scales cleanly
+	// past 30,000+ speakers without Postgres parallel hash-join /dev/shm exhaustion.
 	rows, err := p.pool.Query(ctx, `
 		SELECT id, embedding_model, embedding_dim, centroid::text
 		FROM speakers
 		WHERE centroid IS NOT NULL AND embedding_dim > 0
-		ORDER BY total_speech_sec DESC, last_seen_at_utc DESC
-		LIMIT 1000
 	`)
 	if err != nil {
 		return nil, err
 	}
-	type spkVec struct {
-		id    string
-		model string
-		dim   int
-		vec   []float32
-	}
-	vecs := make([]spkVec, 0, 128)
+	vecs := make([]dupScanVec, 0, 256)
 	for rows.Next() {
 		var id, model, vecText string
 		var dim int
@@ -1154,8 +1328,8 @@ func (p *PostgresStore) ListSpeakerDuplicates(ctx context.Context, minSimilarity
 			rows.Close()
 			return nil, err
 		}
-		if v := parseVectorText(vecText); len(v) > 0 {
-			vecs = append(vecs, spkVec{id: id, model: model, dim: dim, vec: v})
+		if v := normalizeEmbedding(parseVectorText(vecText)); len(v) > 0 {
+			vecs = append(vecs, dupScanVec{id: id, model: model, dim: len(v), vec: v})
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -1164,46 +1338,9 @@ func (p *PostgresStore) ListSpeakerDuplicates(ctx context.Context, minSimilarity
 	}
 	rows.Close()
 
-	if len(vecs) < 2 {
-		return []SpeakerDuplicatePair{}, nil
-	}
-
-	type rawPair struct {
-		aID string
-		bID string
-		sim float64
-	}
-	rawPairs := make([]rawPair, 0)
-	for i := 0; i < len(vecs); i++ {
-		a := vecs[i]
-		for j := i + 1; j < len(vecs); j++ {
-			b := vecs[j]
-			if a.dim != b.dim || a.model != b.model {
-				continue
-			}
-			sim := cosineSimilarity(a.vec, b.vec)
-			if sim >= minSimilarity {
-				aID, bID := a.id, b.id
-				if aID > bID {
-					aID, bID = bID, aID
-				}
-				rawPairs = append(rawPairs, rawPair{
-					aID: aID,
-					bID: bID,
-					sim: math.Round(sim*1000) / 1000,
-				})
-			}
-		}
-	}
+	rawPairs := findDuplicateSpeakerPairs(vecs, minSimilarity, limit)
 	if len(rawPairs) == 0 {
 		return []SpeakerDuplicatePair{}, nil
-	}
-
-	sort.Slice(rawPairs, func(i, j int) bool {
-		return rawPairs[i].sim > rawPairs[j].sim
-	})
-	if len(rawPairs) > limit {
-		rawPairs = rawPairs[:limit]
 	}
 
 	// Hydrate only the speakers that appear in the top duplicate pairs.
@@ -1273,6 +1410,278 @@ func (p *PostgresStore) ListSpeakerDuplicates(ctx context.Context, minSimilarity
 		})
 	}
 	return out, nil
+}
+
+func rewriteWatchlistRulesBulkTx(ctx context.Context, tx pgx.Tx, srcToDst map[string]string) error {
+	if len(srcToDst) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `SELECT id, speaker_ids_json FROM watchlist_rules WHERE speaker_ids_json <> '[]'::jsonb`)
+	if err != nil {
+		return err
+	}
+	type ruleUpdate struct {
+		id  string
+		raw string
+	}
+	var updates []ruleUpdate
+	for rows.Next() {
+		var ruleID string
+		var rawJSON []byte
+		if err := rows.Scan(&ruleID, &rawJSON); err != nil {
+			rows.Close()
+			return err
+		}
+		var ids []string
+		_ = json.Unmarshal(rawJSON, &ids)
+		changed := false
+		replaced := make([]string, 0, len(ids))
+		for _, id := range ids {
+			trimmed := strings.TrimSpace(id)
+			if dst, ok := srcToDst[trimmed]; ok {
+				replaced = append(replaced, dst)
+				changed = true
+			} else if trimmed != "" {
+				replaced = append(replaced, trimmed)
+			}
+		}
+		if !changed {
+			continue
+		}
+		cleaned := cleanSpeakerIDs(replaced)
+		if cleaned == nil {
+			cleaned = []string{}
+		}
+		encoded, _ := json.Marshal(cleaned)
+		if len(encoded) == 0 || string(encoded) == "null" {
+			encoded = []byte("[]")
+		}
+		updates = append(updates, ruleUpdate{id: ruleID, raw: string(encoded)})
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, u := range updates {
+		if _, err := tx.Exec(ctx, `
+			UPDATE watchlist_rules
+			SET speaker_ids_json = $1::jsonb, updated_at_utc = NOW()
+			WHERE id = $2
+		`, u.raw, u.id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *PostgresStore) ConsolidateSpeakers(ctx context.Context, opts ConsolidateSpeakersOptions) (ConsolidateSpeakersResult, error) {
+	started := time.Now()
+	minSim, mergeDupes, pruneBelow, _ := normalizeConsolidateOptions(opts)
+	if !p.vectorReady {
+		mergeDupes = false
+	}
+	effectiveOpts := opts
+	effectiveOpts.MinSimilarity = minSim
+	effectiveOpts.MergeDuplicates = &mergeDupes
+	effectiveOpts.PruneBelowSpeechSec = pruneBelow
+
+	query := `
+		SELECT id, seq_num, display_name, notes, linked_entity_norm, verified,
+		       embedding_model, embedding_dim, sample_count, total_speech_sec,
+		       first_seen_at_utc, last_seen_at_utc, ''::text
+		FROM speakers
+	`
+	if p.vectorReady {
+		query = `
+			SELECT id, seq_num, display_name, notes, linked_entity_norm, verified,
+			       embedding_model, embedding_dim, sample_count, total_speech_sec,
+			       first_seen_at_utc, last_seen_at_utc, COALESCE(centroid::text, '')
+			FROM speakers
+		`
+	}
+
+	rows, err := p.pool.Query(ctx, query)
+	if err != nil {
+		return ConsolidateSpeakersResult{}, err
+	}
+	nodes := make([]consolidationNode, 0, 256)
+	for rows.Next() {
+		var n consolidationNode
+		var centroidTxt string
+		if err := rows.Scan(
+			&n.id, &n.seqNum, &n.displayName, &n.notes, &n.linkedEntityNorm, &n.verified,
+			&n.model, &n.dim, &n.sampleCount, &n.totalSpeechSec,
+			&n.firstSeenAtUTC, &n.lastSeenAtUTC, &centroidTxt,
+		); err != nil {
+			rows.Close()
+			return ConsolidateSpeakersResult{}, err
+		}
+		if centroidTxt != "" {
+			if v := parseVectorText(centroidTxt); len(v) > 0 {
+				n.centroid = v
+				n.dim = len(v)
+			}
+		}
+		nodes = append(nodes, n)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return ConsolidateSpeakersResult{}, err
+	}
+	rows.Close()
+
+	plan := planSpeakerConsolidation(nodes, effectiveOpts)
+	totalBefore := len(nodes)
+	totalAfter := totalBefore - len(plan.merges) - len(plan.pruneIDs)
+	if totalAfter < 0 {
+		totalAfter = 0
+	}
+
+	res := ConsolidateSpeakersResult{
+		DryRun:              opts.DryRun,
+		MinSimilarity:       minSim,
+		MergeDuplicates:     mergeDupes,
+		PruneBelowSpeechSec: pruneBelow,
+		TotalSpeakersBefore: totalBefore,
+		TotalSpeakersAfter:  totalAfter,
+		ClustersMerged:      plan.clustersMerged,
+		SpeakersMerged:      len(plan.merges),
+		SpeakersPruned:      len(plan.pruneIDs),
+		PreviewClusters:     plan.previewClusters,
+	}
+
+	if opts.DryRun || (len(plan.merges) == 0 && len(plan.pruneIDs) == 0) {
+		res.DurationMs = time.Since(started).Milliseconds()
+		return res, nil
+	}
+
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return ConsolidateSpeakersResult{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if len(plan.merges) > 0 {
+		srcIDs := make([]string, len(plan.merges))
+		dstIDs := make([]string, len(plan.merges))
+		dstLabels := make([]string, len(plan.merges))
+		srcToDst := make(map[string]string, len(plan.merges))
+		for i, m := range plan.merges {
+			srcIDs[i] = m.sourceID
+			dstIDs[i] = m.targetID
+			dstLabels[i] = m.targetLabel
+			srcToDst[m.sourceID] = m.targetID
+		}
+
+		segTag, err := tx.Exec(ctx, `
+			UPDATE transcript_segments ts
+			SET speaker_id = m.dst_id
+			FROM unnest($1::text[], $2::text[]) AS m(src_id, dst_id)
+			WHERE ts.speaker_id = m.src_id
+		`, srcIDs, dstIDs)
+		if err != nil {
+			return ConsolidateSpeakersResult{}, fmt.Errorf("bulk reassign transcript segments: %w", err)
+		}
+		res.SegmentsReassigned = segTag.RowsAffected()
+
+		if _, err := tx.Exec(ctx, `
+			UPDATE speaker_embeddings se
+			SET speaker_id = m.dst_id
+			FROM unnest($1::text[], $2::text[]) AS m(src_id, dst_id)
+			WHERE se.speaker_id = m.src_id
+		`, srcIDs, dstIDs); err != nil {
+			return ConsolidateSpeakersResult{}, fmt.Errorf("bulk reassign speaker embeddings: %w", err)
+		}
+
+		if _, err := tx.Exec(ctx, `
+			UPDATE watchlist_hits wh
+			SET speaker_id = m.dst_id,
+			    matched_term = CASE WHEN wh.match_kind = 'speaker' AND m.dst_label <> '' THEN m.dst_label ELSE wh.matched_term END
+			FROM unnest($1::text[], $2::text[], $3::text[]) AS m(src_id, dst_id, dst_label)
+			WHERE wh.speaker_id = m.src_id
+		`, srcIDs, dstIDs, dstLabels); err != nil {
+			return ConsolidateSpeakersResult{}, fmt.Errorf("bulk rewrite watchlist hits: %w", err)
+		}
+
+		if err := rewriteWatchlistRulesBulkTx(ctx, tx, srcToDst); err != nil {
+			return ConsolidateSpeakersResult{}, fmt.Errorf("bulk rewrite watchlist rules: %w", err)
+		}
+
+		if len(plan.targetUpdates) > 0 {
+			updIDs := make([]string, len(plan.targetUpdates))
+			updFirsts := make([]time.Time, len(plan.targetUpdates))
+			updLasts := make([]time.Time, len(plan.targetUpdates))
+			updNotes := make([]string, len(plan.targetUpdates))
+			updLinked := make([]string, len(plan.targetUpdates))
+			updCentroids := make([]string, len(plan.targetUpdates))
+			updDims := make([]int32, len(plan.targetUpdates))
+			for i, u := range plan.targetUpdates {
+				updIDs[i] = u.id
+				updFirsts[i] = u.firstSeenAtUTC.UTC()
+				updLasts[i] = u.lastSeenAtUTC.UTC()
+				updNotes[i] = u.notes
+				updLinked[i] = u.linkedEntityNorm
+				if len(u.centroid) > 0 {
+					updCentroids[i] = formatVector(u.centroid)
+					updDims[i] = int32(u.dim)
+				}
+			}
+			if p.vectorReady {
+				if _, err := tx.Exec(ctx, `
+					UPDATE speakers sp
+					SET first_seen_at_utc = LEAST(sp.first_seen_at_utc, m.min_first),
+					    last_seen_at_utc = GREATEST(sp.last_seen_at_utc, m.max_last),
+					    notes = m.merged_notes,
+					    linked_entity_norm = m.merged_linked,
+					    centroid = CASE WHEN m.centroid_txt <> '' THEN m.centroid_txt::vector ELSE sp.centroid END,
+					    embedding_dim = CASE WHEN m.emb_dim > 0 THEN m.emb_dim ELSE sp.embedding_dim END,
+					    sample_count = COALESCE(agg.cnt, sp.sample_count),
+					    total_speech_sec = COALESCE(agg.speech, sp.total_speech_sec),
+					    updated_at_utc = NOW()
+					FROM unnest($1::text[], $2::timestamptz[], $3::timestamptz[], $4::text[], $5::text[], $6::text[], $7::integer[])
+					     AS m(dst_id, min_first, max_last, merged_notes, merged_linked, centroid_txt, emb_dim)
+					LEFT JOIN (
+						SELECT speaker_id,
+						       COUNT(*)::INTEGER AS cnt,
+						       COALESCE(SUM(speech_sec), 0) AS speech
+						FROM speaker_embeddings
+						WHERE speaker_id = ANY($1::text[])
+						GROUP BY speaker_id
+					) agg ON agg.speaker_id = m.dst_id
+					WHERE sp.id = m.dst_id
+				`, updIDs, updFirsts, updLasts, updNotes, updLinked, updCentroids, updDims); err != nil {
+					return ConsolidateSpeakersResult{}, fmt.Errorf("bulk update target speakers: %w", err)
+				}
+			}
+		}
+
+		if _, err := tx.Exec(ctx, `DELETE FROM speakers WHERE id = ANY($1::text[])`, srcIDs); err != nil {
+			return ConsolidateSpeakersResult{}, fmt.Errorf("bulk delete merged source speakers: %w", err)
+		}
+	}
+
+	if len(plan.pruneIDs) > 0 {
+		if _, err := tx.Exec(ctx, `
+			UPDATE transcript_segments
+			SET speaker_id = NULL, speaker_confidence = 0
+			WHERE speaker_id = ANY($1::text[])
+		`, plan.pruneIDs); err != nil {
+			return ConsolidateSpeakersResult{}, fmt.Errorf("clear pruned speaker segments: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM speakers WHERE id = ANY($1::text[])`, plan.pruneIDs); err != nil {
+			return ConsolidateSpeakersResult{}, fmt.Errorf("delete pruned speakers: %w", err)
+		}
+		if err := cleanupWatchlistOnSpeakersDeleteTx(ctx, tx, plan.pruneIDs); err != nil {
+			return ConsolidateSpeakersResult{}, fmt.Errorf("cleanup pruned watchlist refs: %w", err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return ConsolidateSpeakersResult{}, err
+	}
+
+	res.DurationMs = time.Since(started).Milliseconds()
+	return res, nil
 }
 
 func mergeSpeakerNotes(targetNotes, sourceNotes string) string {

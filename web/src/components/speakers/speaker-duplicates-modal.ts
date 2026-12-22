@@ -5,7 +5,7 @@ import {
   type Speaker,
   type SpeakerDuplicatePair,
 } from '../../api';
-import { iconClose } from '../../icons';
+import { iconClose, iconSparkles } from '../../icons';
 import { formatHumanDuration } from '../../lib/format';
 import { queryCache, queryKeys } from '../../lib/query';
 import { playerController } from '../../player-controller';
@@ -220,7 +220,16 @@ export class SpeakerDuplicatesModal implements SpeakerModalSession {
               `,
             )}
           </div>
-          <span class="meta">${visible.length} pair${visible.length === 1 ? '' : 's'}</span>
+          <div class="spk-dup-toolbar-right">
+            <span class="meta">${visible.length} pair${visible.length === 1 ? '' : 's'}</span>
+            <button
+              type="button"
+              class="btn sm"
+              @click=${() => this.ctx.openConsolidate()}
+            >
+              ${iconSparkles} Auto-consolidate…
+            </button>
+          </div>
         </div>
 
         ${this.modalErr ? html`<div class="err" role="alert">${this.modalErr}</div>` : null}

@@ -1,7 +1,7 @@
 import { html, type TemplateResult } from 'lit-html';
 import { live } from 'lit-html/directives/live.js';
 import type { SpeakerStats, StationShowRef, StationView } from '../../api';
-import { iconMerge, iconMic } from '../../icons';
+import { iconMerge, iconMic, iconSparkles } from '../../icons';
 import { diarizationProgressPct, type NamedFilter, type SortMode } from './speaker-helpers';
 
 export interface SpeakersToolbarProps {
@@ -23,6 +23,7 @@ export interface SpeakersToolbarProps {
 
 export interface SpeakersToolbarCallbacks {
   onOpenDuplicates(): void;
+  onOpenConsolidate(): void;
   onBackfill(): void;
   onQueryInput(value: string): void;
   onNamedFilterChange(mode: NamedFilter): void;
@@ -86,17 +87,34 @@ export function renderSpeakersToolbar(
               : null
           }
           ${
-            st?.vector_ready && st.total_speakers >= 2
+            st && st.total_speakers >= 2
               ? html`
-                  <button
-                    type="button"
-                    class="btn sm"
-                    @click=${() => cb.onOpenDuplicates()}
-                  >
-                    ${iconMerge} Review duplicates${
-                      duplicateCount != null && duplicateCount > 0 ? ` (${duplicateCount})` : ''
+                  <div class="spk-head-actions">
+                    ${
+                      st.vector_ready
+                        ? html`
+                            <button
+                              type="button"
+                              class="btn sm"
+                              @click=${() => cb.onOpenDuplicates()}
+                            >
+                              ${iconMerge} Review duplicates${
+                                duplicateCount != null && duplicateCount > 0
+                                  ? ` (${duplicateCount})`
+                                  : ''
+                              }
+                            </button>
+                          `
+                        : null
                     }
-                  </button>
+                    <button
+                      type="button"
+                      class="btn sm primary"
+                      @click=${() => cb.onOpenConsolidate()}
+                    >
+                      ${iconSparkles} Auto-consolidate
+                    </button>
+                  </div>
                 `
               : null
           }

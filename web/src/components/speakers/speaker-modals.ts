@@ -12,6 +12,7 @@ import { formatHumanDuration } from '../../lib/format';
 import { queryCache, queryKeys } from '../../lib/query';
 import { playerController } from '../../player-controller';
 import type { SpeakerAudioController } from './speaker-audio';
+import { SpeakerConsolidateModal } from './speaker-consolidate-modal';
 import { SpeakerDuplicatesModal } from './speaker-duplicates-modal';
 import { SpeakerMergeModal } from './speaker-merge-modal';
 
@@ -38,6 +39,7 @@ export interface SpeakerModalContext {
   showDialog(): void;
   close(): void;
   rerender(): void;
+  openConsolidate(): void;
 }
 
 /**
@@ -70,6 +72,7 @@ export class SpeakerModalController {
       showDialog: () => this.showDialog(),
       close: () => this.close(),
       rerender: () => this.rerender(),
+      openConsolidate: () => this.openConsolidateModal(),
     };
   }
 
@@ -113,6 +116,12 @@ export class SpeakerModalController {
 
   public openDuplicatesModal(): void {
     const session = new SpeakerDuplicatesModal(this.ctx);
+    this.activateSession(session);
+    session.start();
+  }
+
+  public openConsolidateModal(vectorReady = true): void {
+    const session = new SpeakerConsolidateModal(this.ctx, vectorReady);
     this.activateSession(session);
     session.start();
   }

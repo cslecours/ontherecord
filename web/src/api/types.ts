@@ -253,6 +253,38 @@ export interface SpeakerDuplicatesResponse {
   pairs: SpeakerDuplicatePair[];
 }
 
+export interface ConsolidateSpeakersRequest {
+  min_similarity?: number;
+  merge_duplicates?: boolean;
+  prune_below_speech_sec?: number;
+  dry_run: boolean;
+  max_preview_clusters?: number;
+}
+
+export interface ConsolidateClusterPreview {
+  target: Speaker;
+  merged_count: number;
+  merged_speech_sec: number;
+  min_similarity: number;
+  max_similarity: number;
+  sample_merged_labels?: string[];
+}
+
+export interface ConsolidateSpeakersResponse {
+  dry_run: boolean;
+  min_similarity: number;
+  merge_duplicates: boolean;
+  prune_below_speech_sec?: number;
+  total_speakers_before: number;
+  total_speakers_after: number;
+  clusters_merged: number;
+  speakers_merged: number;
+  speakers_pruned: number;
+  segments_reassigned?: number;
+  duration_ms: number;
+  preview_clusters: ConsolidateClusterPreview[];
+}
+
 export interface SpeakerDetail {
   speaker: Speaker;
   similar: SimilarSpeaker[];

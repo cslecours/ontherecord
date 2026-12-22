@@ -193,6 +193,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/speakers", s.handleAPIListSpeakers)
 	s.mux.HandleFunc("GET /api/speakers/stats", s.handleAPISpeakerStats)
 	s.mux.HandleFunc("GET /api/speakers/duplicates", s.handleAPIListSpeakerDuplicates)
+	s.mux.HandleFunc("POST /api/speakers/consolidate", s.handleAPIConsolidateSpeakers)
 	s.mux.HandleFunc("POST /api/speakers/backfill", s.handleAPISpeakerBackfill)
 	s.mux.HandleFunc("POST /api/speakers/bulk-delete", s.handleAPIBulkDeleteSpeakers)
 	s.mux.HandleFunc("GET /api/speakers/{id}", s.handleAPIGetSpeaker)

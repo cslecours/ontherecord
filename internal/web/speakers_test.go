@@ -810,3 +810,263 @@ func TestSpeakersAdjacentChunkContinuity(t *testing.T) {
 		t.Fatalf("expected adjacent+show boosts not to stack (cos=0.64 < 0.72-0.06), got %s (spkShow1=%s)", spkShow2, spkShow1)
 	}
 }
+
+func TestSpeakersIntraChunkOverSplitCoalesces(t *testing.T) {
+	srv, st := newSpeakerTestServer(t)
+	ctx := context.Background()
+
+	t0 := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+	c := store.AudioChunk{
+		ID: "oversplit-1", StationID: "radio-1", ShowID: "morning", ShowName: "Morning Show",
+		ObjectKey: "radio-1/2026/12/18/oversplit-1.ogg", StartedAtUTC: t0, EndedAtUTC: t0.Add(15 * time.Minute),
+		DurationSec: 900, TranscriptStatus: "pending",
+	}
+	if err := st.InsertChunk(ctx, c); err != nil {
+		t.Fatalf("insert chunk: %v", err)
+	}
+	rec := doJSON(t, srv, "POST", "/api/worker/chunks/oversplit-1/transcript", map[string]any{
+		"worker_id": "tx-1",
+		"segments": []map[string]any{
+			{"start_sec": 0.0, "end_sec": 12.0, "text": "Host speaking cleanly."},
+			{"start_sec": 13.0, "end_sec": 24.0, "text": "Same host over intro music."},
+			{"start_sec": 25.0, "end_sec": 36.0, "text": "Different voice near threshold with boost only."},
+		},
+	}, "test-tok")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("submit transcript: %d %s", rec.Code, rec.Body.String())
+	}
+	segs, _ := st.ListChunkTranscriptSegments(ctx, "oversplit-1")
+
+	// SPK_0 = [1,0,0,0] enrolls as speaker A.
+	// SPK_1 = [0.85, 0.5268, 0, 0] has raw cosine=0.85 >= 0.72 with SPK_0 -> should coalesce into A!
+	// SPK_2 = [0.70, 0, 0.7141, 0] has raw cosine=0.70 < 0.72 -> already-used speaker gets NO show boost,
+	// so SPK_2 remains a distinct speaker B!
+	rec = doJSON(t, srv, "POST", "/api/worker/chunks/oversplit-1/speakers", map[string]any{
+		"worker_id":       "d-1",
+		"embedding_model": "wespeaker_resnet34",
+		"speakers": []map[string]any{
+			{"local_id": "SPK_0", "speech_sec": 12.0, "embedding": []float32{1, 0, 0, 0}},
+			{"local_id": "SPK_1", "speech_sec": 11.0, "embedding": []float32{0.85, 0.5268, 0, 0}},
+			{"local_id": "SPK_2", "speech_sec": 11.0, "embedding": []float32{0.70, 0, 0.7141, 0}},
+		},
+		"assignments": []map[string]any{
+			{"segment_id": segs[0].ID, "local_speaker": "SPK_0"},
+			{"segment_id": segs[1].ID, "local_speaker": "SPK_1"},
+			{"segment_id": segs[2].ID, "local_speaker": "SPK_2"},
+		},
+	}, "test-tok")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("submit speakers: %d %s", rec.Code, rec.Body.String())
+	}
+
+	updated, _ := st.ListChunkTranscriptSegments(ctx, "oversplit-1")
+	if updated[0].SpeakerID == "" || updated[0].SpeakerID != updated[1].SpeakerID {
+		t.Fatalf("expected SPK_1 over-split to coalesce into SPK_0 (%q), got %q", updated[0].SpeakerID, updated[1].SpeakerID)
+	}
+	if updated[2].SpeakerID == "" || updated[2].SpeakerID == updated[0].SpeakerID {
+		t.Fatalf("expected SPK_2 (raw cos 0.70 < 0.72 without boost) to stay distinct from %q, got %q", updated[0].SpeakerID, updated[2].SpeakerID)
+	}
+}
+
+func TestSpeakersConsolidateDryRunExecuteAndPrune(t *testing.T) {
+	srv, st := newSpeakerTestServer(t)
+	ctx := context.Background()
+
+	t0 := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	chunk := store.AudioChunk{
+		ID: "cons-1", StationID: "radio-1", ShowID: "morning", ShowName: "Morning Show",
+		ObjectKey: "radio-1/2026/12/19/cons-1.ogg", StartedAtUTC: t0, EndedAtUTC: t0.Add(15 * time.Minute),
+		DurationSec: 900, TranscriptStatus: "pending",
+	}
+	if err := st.InsertChunk(ctx, chunk); err != nil {
+		t.Fatalf("insert chunk: %v", err)
+	}
+	rec := doJSON(t, srv, "POST", "/api/worker/chunks/cons-1/transcript", map[string]any{
+		"worker_id": "tx-1",
+		"segments": []map[string]any{
+			{"start_sec": 0.0, "end_sec": 30.0, "text": "Host primary voice."},
+			{"start_sec": 31.0, "end_sec": 50.0, "text": "Host slightly different mic."},
+			{"start_sec": 51.0, "end_sec": 54.0, "text": "Tiny commercial voiceover."},
+		},
+	}, "test-tok")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("submit transcript: %d %s", rec.Code, rec.Body.String())
+	}
+	segs, _ := st.ListChunkTranscriptSegments(ctx, "cons-1")
+
+	// Use cosine=0.70 (<0.72 auto-match so SPK_1 enrolls separately), plus a 3s orthogonal noise speaker.
+	rec = doJSON(t, srv, "POST", "/api/worker/chunks/cons-1/speakers", map[string]any{
+		"worker_id":       "d-1",
+		"embedding_model": "wespeaker_resnet34",
+		"speakers": []map[string]any{
+			{"local_id": "SPK_0", "speech_sec": 30.0, "embedding": []float32{1, 0, 0, 0}},
+			{"local_id": "SPK_1", "speech_sec": 19.0, "embedding": []float32{0.70, 0.7141, 0, 0}},
+			{"local_id": "SPK_2", "speech_sec": 3.0, "embedding": []float32{0, 0, 1, 0}},
+		},
+		"assignments": []map[string]any{
+			{"segment_id": segs[0].ID, "local_speaker": "SPK_0"},
+			{"segment_id": segs[1].ID, "local_speaker": "SPK_1"},
+			{"segment_id": segs[2].ID, "local_speaker": "SPK_2"},
+		},
+	}, "test-tok")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("submit speakers: %d %s", rec.Code, rec.Body.String())
+	}
+
+	segsAfter, _ := st.ListChunkTranscriptSegments(ctx, "cons-1")
+	hostID := segsAfter[0].SpeakerID
+	dupID := segsAfter[1].SpeakerID
+	noiseID := segsAfter[2].SpeakerID
+	if hostID == "" || dupID == "" || noiseID == "" || hostID == dupID {
+		t.Fatalf("expected 3 distinct speakers initially, got %q %q %q", hostID, dupID, noiseID)
+	}
+
+	// Name hostID so consolidation merges dupID into hostID.
+	rec = doJSON(t, srv, "PUT", "/api/speakers/"+hostID, map[string]any{
+		"display_name": "Marie Tremblay",
+		"notes":        "Anchor",
+	}, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("rename host: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 1. Dry-run preview at 0.68 similarity + prune < 5s.
+	rec = doJSON(t, srv, "POST", "/api/speakers/consolidate", map[string]any{
+		"min_similarity":         0.68,
+		"prune_below_speech_sec": 5.0,
+		"dry_run":                true,
+	}, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("consolidate dry_run: %d %s", rec.Code, rec.Body.String())
+	}
+	var dryRes store.ConsolidateSpeakersResult
+	if err := json.NewDecoder(rec.Body).Decode(&dryRes); err != nil {
+		t.Fatalf("decode dry_run: %v", err)
+	}
+	if !dryRes.DryRun || dryRes.TotalSpeakersBefore != 3 || dryRes.TotalSpeakersAfter != 1 || dryRes.SpeakersMerged != 1 || dryRes.SpeakersPruned != 1 {
+		t.Fatalf("unexpected dry_run result: %+v", dryRes)
+	}
+	if len(dryRes.PreviewClusters) != 1 || dryRes.PreviewClusters[0].Target.ID != hostID {
+		t.Fatalf("unexpected preview clusters: %+v", dryRes.PreviewClusters)
+	}
+
+	// Verify DB was untouched by dry_run.
+	stats, _ := st.SpeakerStats(ctx)
+	if stats.TotalSpeakers != 3 {
+		t.Fatalf("expected 3 speakers after dry_run, got %d", stats.TotalSpeakers)
+	}
+
+	// 2. Execute consolidation.
+	rec = doJSON(t, srv, "POST", "/api/speakers/consolidate", map[string]any{
+		"min_similarity":         0.68,
+		"prune_below_speech_sec": 5.0,
+		"dry_run":                false,
+	}, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("consolidate execute: %d %s", rec.Code, rec.Body.String())
+	}
+	var execRes store.ConsolidateSpeakersResult
+	if err := json.NewDecoder(rec.Body).Decode(&execRes); err != nil {
+		t.Fatalf("decode execute: %v", err)
+	}
+	if execRes.DryRun || execRes.TotalSpeakersAfter != 1 || execRes.SpeakersMerged != 1 || execRes.SpeakersPruned != 1 || execRes.SegmentsReassigned != 1 {
+		t.Fatalf("unexpected execute result: %+v", execRes)
+	}
+
+	stats, _ = st.SpeakerStats(ctx)
+	if stats.TotalSpeakers != 1 {
+		t.Fatalf("expected 1 speaker remaining after consolidation, got %d", stats.TotalSpeakers)
+	}
+	finalSegs, _ := st.ListChunkTranscriptSegments(ctx, "cons-1")
+	if finalSegs[0].SpeakerID != hostID || finalSegs[1].SpeakerID != hostID || finalSegs[2].SpeakerID != "" {
+		t.Fatalf("expected segs 0&1 -> %s and seg 2 cleared, got %+v", hostID, finalSegs)
+	}
+}
+
+func TestSpeakersFailDoesNotClobberDoneOrOtherWorkerLease(t *testing.T) {
+	srv, st := newSpeakerTestServer(t)
+	ctx := context.Background()
+
+	t0 := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	chunk := store.AudioChunk{
+		ID: "fail-guard-1", StationID: "radio-1", ShowID: "morning", ShowName: "Morning Show",
+		ObjectKey: "radio-1/2026/12/20/fail-guard-1.ogg", StartedAtUTC: t0, EndedAtUTC: t0.Add(15 * time.Minute),
+		DurationSec: 900, TranscriptStatus: "pending",
+	}
+	if err := st.InsertChunk(ctx, chunk); err != nil {
+		t.Fatalf("insert chunk: %v", err)
+	}
+	rec := doJSON(t, srv, "POST", "/api/worker/chunks/fail-guard-1/transcript", map[string]any{
+		"worker_id": "tx-1",
+		"segments": []map[string]any{
+			{"start_sec": 0.0, "end_sec": 12.0, "text": "Morning broadcast intro."},
+		},
+	}, "test-tok")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("submit transcript: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 1. Worker diar-1 claims the chunk.
+	rec = doJSON(t, srv, "POST", "/api/worker/speakers/claim", map[string]any{"worker_id": "diar-1"}, "test-tok")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("claim: %d %s", rec.Code, rec.Body.String())
+	}
+	var job store.ClaimedSpeakerJob
+	if err := json.NewDecoder(rec.Body).Decode(&job); err != nil {
+		t.Fatalf("decode job: %v", err)
+	}
+
+	// 2. A different worker (diar-2) calling /speakers/fail must NOT disturb diar-1's active lease.
+	rec = doJSON(t, srv, "POST", "/api/worker/chunks/fail-guard-1/speakers/fail", map[string]any{
+		"worker_id": "diar-2",
+		"error":     "stale timeout",
+		"retryable": true,
+	}, "test-tok")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("stale fail: %d %s", rec.Code, rec.Body.String())
+	}
+	// Queue should still have nothing claimable because diar-1 still holds the lease.
+	rec = doJSON(t, srv, "POST", "/api/worker/speakers/claim", map[string]any{"worker_id": "diar-3"}, "test-tok")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 while diar-1 owns lease, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. Owning worker (diar-1) reports retryable failure -> requeued to pending and claimable again.
+	rec = doJSON(t, srv, "POST", "/api/worker/chunks/fail-guard-1/speakers/fail", map[string]any{
+		"worker_id": "diar-1",
+		"error":     "transient error",
+		"retryable": true,
+	}, "test-tok")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("owner fail: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, srv, "POST", "/api/worker/speakers/claim", map[string]any{"worker_id": "diar-3"}, "test-tok")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("re-claim after owner fail: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 4. diar-3 completes diarization -> status is 'done'.
+	rec = doJSON(t, srv, "POST", "/api/worker/chunks/fail-guard-1/speakers", map[string]any{
+		"worker_id":       "diar-3",
+		"embedding_model": "wespeaker_resnet34",
+		"speakers":        []map[string]any{{"local_id": "SPK_0", "speech_sec": 12.0, "embedding": []float32{1, 0, 0, 0}}},
+		"assignments":     []map[string]any{{"segment_id": job.Segments[0].ID, "local_speaker": "SPK_0"}},
+	}, "test-tok")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("submit speakers: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 5. Late /speakers/fail from diar-3 (e.g. after client read timeout) must NOT overwrite 'done' back to 'pending'.
+	rec = doJSON(t, srv, "POST", "/api/worker/chunks/fail-guard-1/speakers/fail", map[string]any{
+		"worker_id": "diar-3",
+		"error":     "read timed out",
+		"retryable": true,
+	}, "test-tok")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("late fail: %d %s", rec.Code, rec.Body.String())
+	}
+	stats, _ := st.SpeakerStats(ctx)
+	if stats.DiarizedChunks != 1 || stats.PendingChunks != 0 || stats.FailedChunks != 0 {
+		t.Fatalf("expected chunk to remain done after late fail, got stats=%+v", stats)
+	}
+}

@@ -37,6 +37,7 @@ export {
 } from './api/shows';
 export {
   bulkDeleteSpeakers,
+  consolidateSpeakers,
   deleteSpeaker,
   fetchSpeakerDetail,
   fetchSpeakerDuplicates,

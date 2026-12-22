@@ -34,7 +34,7 @@ func OpenPostgres(ctx context.Context, dsn string) (*PostgresStore, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse postgres dsn: %w", err)
 	}
-	poolCfg.MaxConns = 12
+	poolCfg.MaxConns = 20
 	poolCfg.MinConns = 1
 
 	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)

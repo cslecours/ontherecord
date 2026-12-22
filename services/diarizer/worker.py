@@ -51,6 +51,8 @@ class DiarizerConfig:
         self.poll_sec = max(2.0, float(os.getenv("POLL_INTERVAL_SEC", "5" if is_mac else "10")))
         self.ping_interval_sec = max(10.0, float(os.getenv("PING_INTERVAL_SEC", "60")))
         self.lease_minutes = max(5, int(os.getenv("LEASE_MINUTES", "20")))
+        self.submit_timeout_sec = max(30.0, float(os.getenv("SUBMIT_TIMEOUT_SEC", "120")))
+        self.submit_retries = max(1, int(os.getenv("SUBMIT_RETRIES", "3")))
         self.threads = max(1, int(os.getenv("DIARIZE_THREADS", "4" if is_mac else "2")))
         self.cluster_threshold = float(os.getenv("DIARIZE_CLUSTER_THRESHOLD", "0.62"))
         self.sequence_smoothing = os.getenv("DIARIZE_SEQUENCE_SMOOTHING", "true").lower() in (
@@ -240,6 +242,47 @@ class DiarizerWorker:
         resp.raise_for_status()
         return resp.json()
 
+    def submit_speakers(self, chunk_id: str, payload: Dict[str, Any]) -> None:
+        url = f"{self.cfg.api_url}/api/worker/chunks/{chunk_id}/speakers"
+        retryable_statuses = {408, 429, 500, 502, 503, 504}
+        attempts = self.cfg.submit_retries
+        for attempt in range(1, attempts + 1):
+            try:
+                resp = self.session.post(
+                    url,
+                    json=payload,
+                    timeout=self.cfg.submit_timeout_sec,
+                )
+                if resp.status_code in retryable_statuses and attempt < attempts:
+                    delay = min(15.0, 2.0 * (2 ** (attempt - 1)))
+                    log.warning(
+                        "Submit speakers attempt %d/%d got HTTP %d for chunk=%s; retrying in %.0fs",
+                        attempt,
+                        attempts,
+                        resp.status_code,
+                        chunk_id,
+                        delay,
+                    )
+                    if self.stop_event.wait(delay):
+                        resp.raise_for_status()
+                    continue
+                resp.raise_for_status()
+                return
+            except (requests.Timeout, requests.ConnectionError) as exc:
+                if attempt >= attempts or self.stop_event.is_set():
+                    raise
+                delay = min(15.0, 2.0 * (2 ** (attempt - 1)))
+                log.warning(
+                    "Submit speakers attempt %d/%d failed for chunk=%s (%s); retrying in %.0fs",
+                    attempt,
+                    attempts,
+                    chunk_id,
+                    exc,
+                    delay,
+                )
+                if self.stop_event.wait(delay):
+                    raise
+
     def process_job(self, job: Dict[str, Any]) -> None:
         assert self.diarizer is not None
         chunk = job["chunk"]
@@ -295,12 +338,7 @@ class DiarizerWorker:
                 ],
                 "assignments": assignments,
             }
-            resp = self.session.post(
-                f"{self.cfg.api_url}/api/worker/chunks/{chunk_id}/speakers",
-                json=payload,
-                timeout=30,
-            )
-            resp.raise_for_status()
+            self.submit_speakers(chunk_id, payload)
             log.info(
                 "Completed diarization chunk=%s station=%s speakers=%d assigned=%d/%d wall=%.1fs (%.2fx RT)",
                 chunk_id,
